@@ -1,0 +1,80 @@
+---
+status: active
+owner_mode: goal
+objective: "grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0"
+updated_at: 2026-09-08T14:45:35-03:00
+adapter_id: monitoramento-eleitoral-goal
+---
+
+# Active Goal State
+
+## Objective
+
+grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0
+
+## Authority Sources
+
+- No explicit goal document was provided during bootstrap.
+
+## Operating Contract
+
+- Treat this file as the durable goal state for future agent ticks.
+- Treat the authority sources above as the first context to inspect before acting.
+- Read current project evidence before choosing the next action.
+- Run a bounded progress segment when useful; it does not have to be one tiny step.
+- Keep private evidence, credentials, local paths, and raw logs out of public commits.
+- End each tick with changed files, validation, residual risk, and the next action.
+
+## Execution Profile
+
+- `cadence=bounded_progress_segment minimum=multi_surface_or_implementation include=coherent_artifact,targeted_validation,state_writeback spend_rule=spend_only_after_artifact_validation_writeback small_streak_threshold=2`
+- Repeated small-scale follow-through should expand the next delivery batch or report a blocker before spending quota.
+
+## Non-Goals
+
+- Do not perform irreversible production operations without explicit approval.
+- Do not publish private project evidence.
+- Do not optimize for activity if no useful artifact or decision can be produced.
+
+
+## User Todo / Owner Review Reading Queue
+
+## Agent Todo
+
+- [x] [P1] Run `loopx check` against the project registry and record the first project-specific adapter signal or an explicit no-follow-up rationale.
+  <!-- loopx:todo todo_id=todo_fa501099a20c status=done task_class=advancement_task action_kind=onboarding_connection_validation claimed_by=antigravity completed_at=2026-09-08T17:25:23-03:00 updated_at=2026-09-08T17:25:23-03:00 -->
+- [x] [P0] Implementar novo Frontend executivo 'War Room' (Zero-Build, Design Tokens, Visao Hibrida, Termometro 30s)
+  <!-- loopx:todo todo_id=todo_warroom_fe status=done task_class=advancement_task action_kind=write_code claimed_by=antigravity evidence=web%2Fstyle.css%20%2B%20web%2Fshared.js%20%2B%20web%2Findex.html%20%2B%20web%2Fcadastro.html%3B%20validado%20via%20browser%20subagent%20com%20screenshot%20e%2010%2F10%20testes%20passando completed_at=2026-09-08T17:33:00-03:00 updated_at=2026-09-08T17:33:00-03:00 -->
+- [x] [P0] Validar Painel Modal de Motores de I.A. (Gemini, OpenAI, Anthropic, DeepSeek, Kimi, OpenRouter, NVIDIA) via Browser Subagent
+  <!-- loopx:todo todo_id=todo_ai_panel status=done task_class=advancement_task action_kind=validation claimed_by=antigravity evidence=ai_modal_providers_1788901413543.png%20%2B%20ai_semantic_analysis_result_1788901606586.png%3B%207%20motores%20alternando%20modelos%20e%20diagnostico%20eleitoral%20validado completed_at=2026-09-08T18:07:00-03:00 updated_at=2026-09-08T18:07:00-03:00 -->
+- [x] [P0] Gravar as 9 mudancas acordadas na entrevista em docs/SPEC.md
+  <!-- loopx:todo todo_id=todo_e3cc37feccc0 status=done task_class=advancement_task action_kind=edit_docs claimed_by=fase0-fundacao no_followup=true evidence=docs%2FSPEC.md%20v1.1:%20539-%3E707%20linhas%2C%20secao%200%20com%20as%209%20mudancas completed_at=2026-09-08T11:09:47-03:00 updated_at=2026-09-08T11:09:47-03:00 -->
+- [x] [P0] Atualizar CLAUDE.md: invariantes novas, decisoes fechadas, orcamento corrigido
+  <!-- loopx:todo todo_id=todo_6ac7bb6b6c7d status=done task_class=advancement_task action_kind=edit_docs claimed_by=fase0-fundacao no_followup=true evidence=CLAUDE.md%20144-%3E162%20linhas:%20invariantes%209-11%20e%20decisoes%20novas completed_at=2026-09-08T11:09:48-03:00 updated_at=2026-09-08T11:09:48-03:00 -->
+- [x] [P0] Fase 0: migracao SQL do esquema (tabelas, RLS, views)
+  <!-- loopx:todo todo_id=todo_705c4db02c4a status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao no_followup=true evidence=supabase%2Fmigrations%2F0001_fundacao.sql:%2011%20tabelas%2C%203%20views%2C%20RLS%2C%20append-only%20por%20REVOKE completed_at=2026-09-08T11:09:50-03:00 updated_at=2026-09-08T11:09:50-03:00 -->
+- [x] [P1] Fase 0: coletor YouTube via API oficial com gravacao idempotente
+  <!-- loopx:todo todo_id=todo_84d19723207d status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao no_followup=true evidence=supabase%2Ffunctions%2Fcollect-youtube%2F%7Bindex%2Clogic%2Clogic_test%7D.ts%20%2B%20migrations%2F0002_agendamento.sql%3B%2010%2F10%20testes%20passando%20com%20node%20--test completed_at=2026-09-08T11:21:39-03:00 updated_at=2026-09-08T11:21:39-03:00 -->
+- [x] [P1] Fase 0: tela crua com numeros reais + trava de orcamento USD 5
+  <!-- loopx:todo todo_id=todo_26a2c289506e status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao no_followup=true evidence=web%2Findex.html:%20saude%2C%20ranking%2C%20posts%3B%20trava%20de%20orcamento%20via%20budget_stage%28%29%20e%20cap_usd%20default%205.00%20na%200001 completed_at=2026-09-08T11:27:35-03:00 updated_at=2026-09-08T11:27:35-03:00 -->
+- [x] [P1] Painel de cadastro de contas monitoradas (rede, @, papel, UF) sem terminal
+  <!-- loopx:todo todo_id=todo_822550007160 status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao no_followup=true evidence=web%2Fcadastro.html%20%2B%20migrations%2F0003_cadastro.sql%20%28policies%20insert%2Fupdate%2C%20sem%20delete%29 completed_at=2026-09-08T11:27:33-03:00 updated_at=2026-09-08T11:27:33-03:00 -->
+- [x] [P0] Aplicar migracoes no Supabase e verificar invariantes
+  <!-- loopx:todo todo_id=todo_48c848c97a5d status=done task_class=advancement_task action_kind=deploy claimed_by=fase0-fundacao no_followup=true evidence=0001%2B0003%2B0002%2B0004%20aplicadas%20em%20zzifjkovmgnxfsmrjqbd%3B%2011%20tabelas%2C%203%20views%2C%2012%20policies%2C%202%20cron%20jobs%3B%20inv.1%20provada%20%28update%2Fdelete%20bloqueados%20como%20postgres%29%2C%20inv.8%20provada%20%28REST%20401%20sem%20sessao%29%3B%20zero%20residuo%20de%20teste completed_at=2026-09-08T14:45:35-03:00 updated_at=2026-09-08T14:45:35-03:00 -->
+
+## Next Action
+
+- [P0] Cadastrar os primeiros canais de YouTube alvos na interface (/cadastro.html) e disparar a primeira rodada de coleta real (executar-coleta-youtube.mjs).
+
+## Recent User Feedback
+
+- Usuário solicitou inclusão do motor Kimi (Moonshot AI) junto com os demais (Gemini, OpenAI, Anthropic, DeepSeek, OpenRouter, NVIDIA) no modal de chaves.
+- Verificação visual e interativa realizada com sucesso via subagente de browser.
+
+## Progress Ledger
+
+- Implementado novo frontend War Room com design tokens escuros, tipografia tabular JetBrains Mono e Plus Jakarta Sans, termômetro executivo e drawer lateral de alvos.
+- Implementado e verificado via subagente de browser o Painel Modal de Motores de I.A. suportando 7 engines: Gemini, OpenAI, Anthropic, DeepSeek, Kimi (Moonshot), OpenRouter e NVIDIA.
+- Validado o teste de conexão e o fluxo de classificação semântica no Laboratório de Diagnóstico Eleitoral.
+
+

@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contas Monitoradas — War Room 2026</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div id="app"></div>
+
+<script type="module">
+import { db, esc, horaSP, ICONS, networkIcon, exigirLogin } from "./shared.js";
+
+const REDES = ["youtube", "instagram", "tiktok", "x", "facebook"];
+const FASE_1 = new Set(["youtube", "instagram", "tiktok"]);
+
+const PAPEIS = {
+  proprio: "Nossa conta (Titular da Campanha)",
+  par: "Par — Mesmo porte, mesma disputa",
+  lider: "Líder — Referência de teto",
+  mesmo_eleitor: "Mesmo eleitor — Disputa a mesma base",
+};
+
+exigirLogin(async (alvo) => {
+  alvo.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:1.5rem; flex-wrap:wrap; gap:1rem;">
+      <div>
+        <h2 style="font-size:1.4rem; font-weight:800; color:#fff; display:flex; align-items:center; gap:0.5rem;">
+          ${ICONS.settings} Gestão de Contas & Alvos Monitorados
+        </h2>
+        <p style="color:var(--text-secondary); font-size:0.88rem; margin-top:0.25rem;">
+          Definição da candidatura própria e dos concorrentes. A coleta automática busca apenas contas ativas.
+        </p>
+      </div>
+      <a href="./index.html" class="btn-primary" style="text-decoration:none;">
+        ${ICONS.barChart} Voltar para o Dashboard
+      </a>
+    </div>
+
+    <div style="display:grid; grid-template-columns: 1fr 340px; gap:1.5rem; align-items:flex-start;" id="cadastro-grid">
+      <div id="lista"></div>
+
+      <div class="form-card">
+        <h3 style="font-size:0.95rem; font-weight:700; color:#fff;">Cadastrar Nova Conta</h3>
+        <p style="font-size:0.75rem; color:var(--text-muted);">
+          Cadastrar aqui ativa a coleta no próximo ciclo de 3h.
+        </p>
+        <form id="nova" style="display:flex; flex-direction:column; gap:0.85rem;">
+          <div class="form-row">
+            <label>Rede Social</label>
+            <select class="form-select" name="network" required>
+              ${REDES.map((r) => `<option value="${r}">${r.toUpperCase()}${
+                FASE_1.has(r) ? "" : " (fonte instável — Fase 2)"}</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-row">
+            <label>@ do Canal ou ID</label>
+            <input class="form-input" name="handle" required placeholder="@candidatoficial">
+          </div>
+          <div class="form-row">
+            <label>Nome de Exibição</label>
+            <input class="form-input" name="display_name" placeholder="Dep. Fulano de Tal">
+          </div>
+          <div class="form-row">
+            <label>Papel Estratégico</label>
+            <select class="form-select" name="role" required>
+              ${Object.entries(PAPEIS).map(([v, t]) =>
+                `<option value="${v}">${t}</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-row">
+            <label>UF</label>
+            <input class="form-input" name="uf" maxlength="2" placeholder="SP" style="width:5rem; text-transform:uppercase;">
+          </div>
+          <button type="submit" class="btn-primary" style="justify-content:center; margin-top:0.35rem;">
+            Cadastrar Conta
+          </button>
+          <p id="msg" style="color:var(--status-danger); font-size:0.75rem; min-height:1.2em;" role="alert"></p>
+        </form>
+      </div>
+    </div>
+  `;
+
+  await desenharLista();
+
+  document.getElementById("nova").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target));
+    const msg = document.getElementById("msg");
+
+    f.handle = f.handle.trim();
+    f.uf = (f.uf || "").trim().toUpperCase() || null;
+    f.display_name = f.display_name.trim() || null;
+
+    const { error } = await db.from("monitored_accounts").insert(f);
+    if (error) {
+      msg.textContent = error.code === "23505"
+        ? "Essa conta já está cadastrada nessa rede."
+        : "Não foi possível cadastrar: " + error.message;
+      return;
+    }
+    ev.target.reset();
+    msg.textContent = "";
+    await desenharLista();
+  });
+});
+
+async function desenharLista() {
+  const { data, error } = await db.from("monitored_accounts")
+    .select("*").order("active", { ascending: false }).order("role").order("handle");
+
+  const lista = document.getElementById("lista");
+  if (error) {
+    lista.innerHTML = `<div class="account-card" style="border-color:var(--status-danger);"><p style="color:var(--status-danger); font-weight:600;">Erro ao carregar contas: ${esc(error.message)}</p></div>`;
+    return;
+  }
+  if (!data.length) {
+    lista.innerHTML = `<div class="account-card" style="text-align:center; padding:2rem;"><p style="color:var(--text-muted);">Nenhuma conta cadastrada ainda. Use o formulário ao lado para adicionar a primeira.</p></div>`;
+    return;
+  }
+
+  lista.innerHTML = `
+    <div class="table-wrapper">
+      <table class="war-table">
+        <thead>
+          <tr>
+            <th>Rede</th>
+            <th>@ / Identificador</th>
+            <th>Nome</th>
+            <th>Papel</th>
+            <th>UF</th>
+            <th>Status</th>
+            <th>Cadastrada</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${data.map((c) => `
+            <tr class="${c.active ? (c.role === 'proprio' ? 'row-proprio' : '') : 'stale-row'}">
+              <td>
+                <div style="display:flex; align-items:center; gap:0.4rem;">
+                  ${networkIcon(c.network)}
+                  <span style="font-size:0.75rem; text-transform:uppercase;">${esc(c.network)}</span>
+                </div>
+              </td>
+              <td><strong>${esc(c.handle)}</strong></td>
+              <td>${esc(c.display_name ?? "—")}</td>
+              <td><span class="role-tag">${esc(c.role)}</span></td>
+              <td>${esc(c.uf ?? "—")}</td>
+              <td>
+                <span class="kpi-badge ${c.active ? 'high' : 'neutral'}">
+                  ${c.active ? 'Monitorando' : 'Pausada'}
+                </span>
+              </td>
+              <td style="font-family:var(--font-mono); font-size:0.75rem;">${esc(horaSP(c.created_at))}</td>
+              <td>
+                <button class="btn-ghost" data-id="${esc(c.id)}" data-ativo="${c.active}" style="font-size:0.72rem; padding:0.25rem 0.6rem;">
+                  ${c.active ? "Pausar" : "Reativar"}
+                </button>
+              </td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    </div>
+    <p style="color:var(--text-muted); font-size:0.75rem; margin-top:0.75rem;">
+      * Nota de integridade: Não existe exclusão de contas, por desenho. Pausar desativa a coleta futura mas preserva todo o histórico de séries temporais já medido.
+    </p>
+  `;
+
+  for (const b of lista.querySelectorAll("button[data-id]")) {
+    b.addEventListener("click", async () => {
+      await db.from("monitored_accounts")
+        .update({ active: b.dataset.ativo !== "true" }).eq("id", b.dataset.id);
+      await desenharLista();
+    });
+  }
+}
+</script>
+</body>
+</html>

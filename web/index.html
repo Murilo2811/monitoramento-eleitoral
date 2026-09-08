@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Monitor de Engajamento Eleitoral — War Room 2026</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div id="app"></div>
+
+<script type="module">
+import {
+  db, esc, num, taxa, horaSP, estaVelho,
+  ICONS, networkIcon, calcularTermometroExecutivo, exigirLogin
+} from "./shared.js";
+
+exigirLogin(async (alvo) => {
+  // Consultas em paralelo para performance máxima e resiliência (M10: falha de uma não derruba o resto)
+  const [contas, saude, ranking, posts] = await Promise.all([
+    db.from("monitored_accounts").select("id, network, handle, display_name, role, active, uf"),
+    db.from("v_network_health").select("*"),
+    db.from("v_normalized_ranking").select("*"),
+    db.from("v_post_latest").select("*").order("published_at", { ascending: false }).limit(40),
+  ]);
+
+  const legendas = new Map();
+  if (posts.data?.length) {
+    const { data } = await db.from("posts").select("id, caption, url, format, removed_at")
+      .in("id", posts.data.map((p) => p.post_id));
+    for (const p of data ?? []) legendas.set(p.id, p);
+  }
+
+  alvo.innerHTML = `
+    ${renderizarAlertaSaude(saude.data, contas.data)}
+    ${renderizarTermometroExecutivo(ranking.data, contas.data, saude.data)}
+    ${renderizarSeletorConfronto(ranking.data, contas.data)}
+    ${renderizarSecaoDemonstracaoIA()}
+    ${renderizarGaleriaConteudos(posts.data, legendas, contas.data)}
+  `;
+
+  configurarInteracoes(alvo, ranking.data, contas.data, posts.data, legendas);
+  configurarDemonstracaoIA();
+});
+
+// ---------------------------------------------------------------- Saúde da Coleta (M8)
+function renderizarAlertaSaude(saude, contas) {
+  if (!saude) return "";
+  const ativas = new Set((contas ?? []).filter((c) => c.active).map((c) => c.network));
+  const linhas = saude.filter((s) => ativas.has(s.network));
+  const quebradas = linhas.filter((s) => s.consecutive_failures >= 2);
+
+  if (quebradas.length === 0) return "";
+
+  return `
+    <div class="health-alert-banner" role="alert">
+      <div class="health-alert-content">
+        <span style="color:var(--status-danger); display:flex;">${ICONS.alert}</span>
+        <span>Atenção: Coleta com falha consecutiva em <strong>${esc(quebradas.map((q) => q.network).join(", "))}</strong>. Dados podem estar desatualizados há mais de um ciclo.</span>
+      </div>
+      <button class="btn-ghost" onclick="document.getElementById('btn-abrir-drawer').click()" style="color:#fca5a5; border-color:rgba(239,68,68,0.4);">
+        Verificar
+      </button>
+    </div>
+  `;
+}
+
+// ---------------------------------------------------------------- Termômetro Executivo (Primeiros 30s)
+function renderizarTermometroExecutivo(ranking, contas, saude) {
+  const termometro = calcularTermometroExecutivo(ranking);
+  const proprio = termometro.proprio;
+  const totalPosts7d = (ranking ?? []).reduce((acc, curr) => acc + (curr.posts_7d || 0), 0);
+
+  // Última coleta válida
+  const ultimasColetas = (saude ?? [])
+    .map((s) => s.last_success_at)
+    .filter(Boolean)
+    .sort()
+    .reverse();
+  const ultimaData = ultimasColetas[0] ? horaSP(ultimasColetas[0]) : "Aguardando";
+
+  return `
+    <section class="executive-brief">
+      <div class="brief-header">
+        <div class="brief-meta">
+          <span class="brief-tag">SÍNTESE EXECUTIVA DA SEMANA</span>
+          <h2 class="brief-headline">${esc(termometro.headline)}</h2>
+          <p class="brief-narrative">${esc(termometro.narrativa)}</p>
+        </div>
+        <div class="brief-stamp">
+          Última Leitura: <strong>${esc(ultimaData)}</strong>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-header">
+            <span class="kpi-title">Mobilização (Nossa Campanha)</span>
+            <span class="kpi-icon">${ICONS.flame}</span>
+          </div>
+          <div class="kpi-value-block">
+            <span class="kpi-value">${proprio ? taxa(proprio.mobilizacao_pct) : '<span class="sem-dados">sem dados</span>'}</span>
+            ${termometro.dif ? `<span class="kpi-badge ${termometro.dif >= 0 ? 'high' : 'neutral'}">${termometro.dif >= 0 ? '+' : ''}${termometro.dif.toFixed(0)}% vs rivais</span>` : ''}
+          </div>
+          <span class="kpi-subtext">Comentários e compartilhamentos por seguidor</span>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-header">
+            <span class="kpi-title">Taxa de Vaidade (Nossa Campanha)</span>
+            <span class="kpi-icon">${ICONS.barChart}</span>
+          </div>
+          <div class="kpi-value-block">
+            <span class="kpi-value">${proprio ? taxa(proprio.vaidade_pct) : '<span class="sem-dados">sem dados</span>'}</span>
+          </div>
+          <span class="kpi-subtext">Curtidas superficiais por seguidor</span>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-header">
+            <span class="kpi-title">Volume Produzido (Últimos 7 dias)</span>
+            <span class="kpi-icon">${ICONS.arrowUpRight}</span>
+          </div>
+          <div class="kpi-value-block">
+            <span class="kpi-value">${proprio ? num(proprio.posts_7d) : '0'}</span>
+            <span class="kpi-badge neutral">Total geral: ${num(totalPosts7d)}</span>
+          </div>
+          <span class="kpi-subtext">Cadência de publicações da nossa equipe</span>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-header">
+            <span class="kpi-title">Alvos Monitorados</span>
+            <span class="kpi-icon">${ICONS.users}</span>
+          </div>
+          <div class="kpi-value-block">
+            <span class="kpi-value">${num((contas ?? []).filter(c => c.active).length)}</span>
+            <span class="kpi-badge high">Coleta 100% Ativa</span>
+          </div>
+          <span class="kpi-subtext">Candidatura própria + concorrentes diretos</span>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+// ---------------------------------------------------------------- Seção de Confronto
+function renderizarSeletorConfronto(ranking, contas) {
+  if (!ranking || ranking.length === 0) {
+    return `
+      <section>
+        <div class="section-head">
+          <h3 class="section-title">${ICONS.barChart} Confronto de Desempenho</h3>
+        </div>
+        <div class="account-card" style="text-align:center; padding:2.5rem 1rem;">
+          <p style="color:#fff; font-weight:600; font-size:1rem; margin-bottom:0.5rem;">Nenhum dado comparativo disponível ainda</p>
+          <p style="color:var(--text-muted); font-size:0.85rem; max-width:480px; margin:0 auto 1.25rem;">
+            Cadastre as contas de YouTube no botão superior direito ou execute a primeira coleta para ver a comparação em tempo real.
+          </p>
+          <button class="btn-primary" onclick="document.getElementById('btn-abrir-drawer').click()" style="margin:0 auto;">
+            ${ICONS.settings} Cadastrar Contas Agora
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  return `
+    <section>
+      <div class="section-head">
+        <h3 class="section-title">
+          ${ICONS.barChart} Confronto Direto de Candidaturas
+        </h3>
+        <div class="section-actions">
+          <div class="view-toggle">
+            <button id="view-cards-btn" class="view-btn active">${ICONS.users} Cards</button>
+            <button id="view-table-btn" class="view-btn">${ICONS.barChart} Tabela Detalhada</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="confronto-container">
+        <!-- Renderizado dinamicamente via JS -->
+      </div>
+    </section>
+  `;
+}
+
+// Renderiza os Cards de Confronto
+function renderizarCardsConfronto(ranking) {
+  const maxMob = Math.max(...ranking.map((r) => r.mobilizacao_pct || 0), 0.01);
+  const maxVaid = Math.max(...ranking.map((r) => r.vaidade_pct || 0), 0.01);
+
+  // Coloca a nossa conta em primeiro lugar
+  const ordenados = [...ranking].sort((a, b) => (b.role === "proprio" ? 1 : 0) - (a.role === "proprio" ? 1 : 0));
+
+  return `
+    <div class="confronto-grid">
+      ${ordenados.map((r) => {
+        const isProprio = r.role === "proprio";
+        const mobVal = r.mobilizacao_pct ?? 0;
+        const vaidVal = r.vaidade_pct ?? 0;
+        const pctMob = Math.min((mobVal / maxMob) * 100, 100);
+        const pctVaid = Math.min((vaidVal / maxVaid) * 100, 100);
+
+        return `
+          <div class="account-card ${isProprio ? 'proprio' : ''}">
+            <div class="card-account-header">
+              <div class="account-network-icon">
+                ${networkIcon(r.network)}
+              </div>
+              <div class="account-meta-text">
+                <span class="account-name">${esc(r.display_name || r.handle)}</span>
+                <div class="account-handle-row">
+                  <span>${esc(r.handle)}</span>
+                  ${r.uf ? `<span class="role-tag">${esc(r.uf)}</span>` : ''}
+                  <span class="role-tag">${esc(r.role === 'proprio' ? 'Titular' : r.role)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="card-stats-row">
+              <div class="stat-item">
+                <span class="stat-label">Seguidores</span>
+                <span class="stat-num">${num(r.followers)}</span>
+              </div>
+              <div class="stat-item">
+                <span class="stat-label">Posts (7d)</span>
+                <span class="stat-num">${num(r.posts_7d)}</span>
+              </div>
+              <div class="stat-item">
+                <span class="stat-label">Total Vídeos</span>
+                <span class="stat-num">${num(r.posts_count)}</span>
+              </div>
+            </div>
+
+            <div class="rate-bars">
+              <div class="rate-bar-item">
+                <div class="rate-bar-label">
+                  <span>Mobilização</span>
+                  <span>${taxa(r.mobilizacao_pct)}</span>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill mob" style="width: ${pctMob}%;"></div>
+                </div>
+              </div>
+
+              <div class="rate-bar-item">
+                <div class="rate-bar-label">
+                  <span>Taxa de Vaidade</span>
+                  <span>${taxa(r.vaidade_pct)}</span>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill vaidade" style="width: ${pctVaid}%;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+// Renderiza a Tabela Detalhada
+function renderizarTabelaConfronto(ranking) {
+  return `
+    <div class="table-wrapper">
+      <table class="war-table">
+        <thead>
+          <tr>
+            <th>Candidato / Perfil</th>
+            <th>Papel</th>
+            <th>Rede</th>
+            <th class="n">Seguidores</th>
+            <th class="n">Posts (7d)</th>
+            <th class="n">Taxa Vaidade</th>
+            <th class="n">Taxa Mobilização</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${ranking.map((r) => `
+            <tr class="${r.role === 'proprio' ? 'row-proprio' : ''}">
+              <td>
+                <div style="display:flex; align-items:center; gap:0.5rem;">
+                  ${networkIcon(r.network)}
+                  <div>
+                    <div style="font-weight:700; color:#fff;">${esc(r.display_name || r.handle)}</div>
+                    <div style="font-size:0.75rem; color:var(--text-muted);">${esc(r.handle)}</div>
+                  </div>
+                </div>
+              </td>
+              <td><span class="role-tag">${esc(r.role)}</span></td>
+              <td>${esc(r.network)}</td>
+              <td class="n">${num(r.followers)}</td>
+              <td class="n">${num(r.posts_7d)}</td>
+              <td class="n" style="color:#c084fc;">${taxa(r.vaidade_pct)}</td>
+              <td class="n" style="color:#67e8f9; font-weight:700;">${taxa(r.mobilizacao_pct)}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+// ---------------------------------------------------------------- Galeria de Conteúdos e Posts Recentes
+function renderizarGaleriaConteudos(posts, legendas, contas) {
+  if (!posts || posts.length === 0) {
+    return "";
+  }
+
+  const mapContas = new Map((contas ?? []).map((c) => [c.id, c]));
+
+  return `
+    <section>
+      <div class="section-head">
+        <h3 class="section-title">
+          ${ICONS.arrowUpRight} Desempenho de Conteúdos Recentes
+        </h3>
+        <div class="filter-bar">
+          <button class="filter-chip active" data-filter="todos">Todos os Formatos</button>
+          <button class="filter-chip" data-filter="proprio">Só Nossa Conta</button>
+          <button class="filter-chip" data-filter="shorts">Só Shorts / Reels</button>
+          <button class="filter-chip" data-filter="engajados">Mais Mobilizados</button>
+        </div>
+      </div>
+
+      <div class="posts-grid" id="posts-grid-container">
+        ${renderizarCardsPosts(posts, legendas, mapContas, "todos")}
+      </div>
+    </section>
+  `;
+}
+
+function renderizarCardsPosts(posts, legendas, mapContas, filtro) {
+  let filtrados = [...posts];
+
+  if (filtro === "proprio") {
+    filtrados = filtrados.filter((p) => {
+      const c = mapContas.get(p.account_id);
+      return c && c.role === "proprio";
+    });
+  } else if (filtro === "shorts") {
+    filtrados = filtrados.filter((p) => {
+      const leg = legendas.get(p.post_id);
+      return leg && (leg.format === "short" || leg.format === "reel");
+    });
+  } else if (filtro === "engajados") {
+    filtrados = filtrados.sort((a, b) => (b.comments || 0) - (a.comments || 0));
+  }
+
+  return filtrados.slice(0, 24).map((p) => {
+    const leg = legendas.get(p.post_id) || {};
+    const conta = mapContas.get(p.account_id) || {};
+    const isRemovido = Boolean(leg.removed_at);
+    const dataPub = p.published_at ? horaSP(p.published_at) : "sem data";
+    const isVelho = estaVelho(p.collected_at);
+
+    return `
+      <a href="${esc(leg.url || '#')}" target="_blank" rel="noopener noreferrer" class="post-card ${isRemovido ? 'stale-row' : ''}">
+        <div class="post-card-top">
+          <div class="post-author-badge">
+            ${networkIcon(p.network || 'youtube')}
+            <span style="font-weight:600; color:#fff;">${esc(conta.display_name || conta.handle || 'Perfil')}</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:0.35rem;">
+            ${isRemovido ? '<span class="removed-tag">Removido (Congelado)</span>' : ''}
+            <span class="format-pill ${leg.format === 'short' ? 'shorts' : ''}">${esc(leg.format || 'vídeo')}</span>
+          </div>
+        </div>
+
+        <p class="post-caption">${esc(leg.caption || 'Sem título disponível')}</p>
+
+        <div class="post-metrics-row">
+          <div class="metric-pill" title="Visualizações">
+            ${ICONS.users} <span>${num(p.views)}</span>
+          </div>
+          <div class="metric-pill" title="Curtidas">
+            ${ICONS.barChart} <span>${num(p.likes)}</span>
+          </div>
+          <div class="metric-pill" title="Comentários">
+            ${ICONS.flame} <span>${num(p.comments)}</span>
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.7rem; color:var(--text-muted); margin-top:0.3rem;">
+          <span>Pub: ${esc(dataPub)}</span>
+          ${isVelho ? '<span class="stale-warning">coleta >26h</span>' : ''}
+        </div>
+      </a>
+    `;
+  }).join("");
+}
+
+// ---------------------------------------------------------------- Interações
+function configurarInteracoes(alvo, ranking, contas, posts, legendas) {
+  const containerConfronto = document.getElementById("confronto-container");
+  const btnCards = document.getElementById("view-cards-btn");
+  const btnTable = document.getElementById("view-table-btn");
+
+  if (containerConfronto && ranking && ranking.length > 0) {
+    containerConfronto.innerHTML = renderizarCardsConfronto(ranking);
+
+    btnCards?.addEventListener("click", () => {
+      btnCards.classList.add("active");
+      btnTable.classList.remove("active");
+      containerConfronto.innerHTML = renderizarCardsConfronto(ranking);
+    });
+
+    btnTable?.addEventListener("click", () => {
+      btnTable.classList.add("active");
+      btnCards.classList.remove("active");
+      containerConfronto.innerHTML = renderizarTabelaConfronto(ranking);
+    });
+  }
+
+  // Filtros de Posts
+  const chips = alvo.querySelectorAll(".filter-chip");
+  const postsGrid = document.getElementById("posts-grid-container");
+  const mapContas = new Map((contas ?? []).map((c) => [c.id, c]));
+
+  chips.forEach((c) => {
+    c.addEventListener("click", () => {
+      chips.forEach((x) => x.classList.remove("active"));
+      c.classList.add("active");
+      const filtro = c.dataset.filter;
+      if (postsGrid && posts) {
+        postsGrid.innerHTML = renderizarCardsPosts(posts, legendas, mapContas, filtro);
+      }
+    });
+  });
+}
+
+// ---------------------------------------------------------------- Laboratório de Demonstração de IA
+function renderizarSecaoDemonstracaoIA() {
+  return `
+    <section style="background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius-lg); padding:1.5rem; position:relative; overflow:hidden;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:1rem; margin-bottom:1.25rem;">
+        <div>
+          <div style="display:flex; align-items:center; gap:0.5rem;">
+            <span style="color:#818cf8; display:flex;">${ICONS.cpu}</span>
+            <span style="font-family:var(--font-mono); font-size:0.7rem; font-weight:700; color:#818cf8; text-transform:uppercase; letter-spacing:0.06em;">INTELIGÊNCIA QUALITATIVA ELEITORAL</span>
+          </div>
+          <h3 style="font-size:1.15rem; font-weight:700; color:#fff; margin-top:0.25rem;">
+            Análise Semântica de Comentários & Sinal Geográfico
+          </h3>
+          <p style="font-size:0.85rem; color:var(--text-secondary); max-width:800px; margin-top:0.2rem;">
+            Demonstração da rubrica política em tempo real: classifica apoio, oposição, ironia e extrai pistas de localização da audiência sem persistir texto bruto (LGPD).
+          </p>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:0.6rem;">
+          <button class="btn-ghost" onclick="document.getElementById('btn-abrir-ai-modal').click()">
+            ${ICONS.key} Trocar Motor de I.A.
+          </button>
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1.25rem;" id="ai-demo-grid">
+        <div style="display:flex; flex-direction:column; gap:0.85rem;">
+          <label style="font-size:0.75rem; font-weight:700; color:var(--text-muted); text-transform:uppercase;">
+            Digite ou selecione um comentário de eleitor para teste:
+          </label>
+          <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+            <button type="button" class="btn-ghost btn-sample-ai" data-text="Parabéns pelo trabalho na saúde aqui em Campinas! Tem meu voto garantido!" style="font-size:0.72rem; padding:0.25rem 0.6rem;">
+              Exemplo 1 (Apoio + SP)
+            </button>
+            <button type="button" class="btn-ghost btn-sample-ai" data-text="Aham sei... mais um político prometendo hospital em Santos kkkkk vergonha pura" style="font-size:0.72rem; padding:0.25rem 0.6rem;">
+              Exemplo 2 (Ironia / Ataque)
+            </button>
+            <button type="button" class="btn-ghost btn-sample-ai" data-text="Qual a proposta de vocês para a segurança pública e os professores?" style="font-size:0.72rem; padding:0.25rem 0.6rem;">
+              Exemplo 3 (Cobrança Temática)
+            </button>
+          </div>
+          <textarea id="ai-demo-input" class="form-input" rows="3" style="resize:vertical; font-family:inherit; font-size:0.88rem;" placeholder="Ex: Excelente posicionamento! Aqui em Ribeirão Preto estamos precisando muito disso..."></textarea>
+          <button id="btn-executar-ai-demo" type="button" class="btn-primary" style="justify-content:center; padding:0.6rem;">
+            ${ICONS.flame} Classificar com o Motor de I.A. Ativo
+          </button>
+        </div>
+
+        <div id="ai-demo-result" style="background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:1.15rem; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; min-height:160px;">
+          <span style="color:var(--text-muted); font-size:0.82rem;">
+            Clique em 'Classificar' para ver o resultado da rubrica política processada pelo motor configurado.
+          </span>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+function configurarDemonstracaoIA() {
+  const btnExec = document.getElementById("btn-executar-ai-demo");
+  const input = document.getElementById("ai-demo-input");
+  const resultBox = document.getElementById("ai-demo-result");
+  const sampleBtns = document.querySelectorAll(".btn-sample-ai");
+
+  sampleBtns.forEach((b) => {
+    b.addEventListener("click", () => {
+      if (input) input.value = b.dataset.text;
+    });
+  });
+
+  btnExec?.addEventListener("click", async () => {
+    const txt = (input?.value || "").trim();
+    if (!txt) {
+      alert("Por favor, digite ou selecione um comentário de eleitor para classificar.");
+      return;
+    }
+
+    const { carregarConfigIA, analisarAmostraPolitica } = await import("./ai-service.js");
+    const cfg = carregarConfigIA();
+
+    resultBox.innerHTML = `
+      <div style="display:flex; flex-direction:column; align-items:center; gap:0.5rem;">
+        <span style="color:var(--brand-blue);">${ICONS.refresh}</span>
+        <span style="font-size:0.85rem; color:var(--text-secondary);">Processando rubrica política com ${esc(cfg.provider.toUpperCase())}…</span>
+      </div>
+    `;
+
+    try {
+      const res = await analisarAmostraPolitica(txt, cfg);
+      const corSentimento = res.sentimento === "apoio" ? "var(--status-ok)" : (res.sentimento === "oposicao" ? "var(--status-danger)" : "var(--status-warning)");
+
+      resultBox.innerHTML = `
+        <div style="width:100%; text-align:left; display:flex; flex-direction:column; gap:0.75rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-subtle); padding-bottom:0.5rem;">
+            <span style="font-family:var(--font-mono); font-size:0.72rem; color:var(--text-muted);">
+              MOTOR: <strong style="color:#fff;">${esc(res.engine)}</strong>
+            </span>
+            <span style="font-family:var(--font-mono); font-size:0.72rem; color:var(--status-ok);">✓ Processado</span>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:0.5rem;">
+            <div style="background:var(--bg-surface-elevated); padding:0.5rem; border-radius:var(--radius-sm); text-align:center;">
+              <div style="font-size:0.65rem; color:var(--text-muted); text-transform:uppercase;">Sentimento</div>
+              <div style="font-weight:700; color:${corSentimento}; font-size:0.85rem; text-transform:uppercase; margin-top:0.15rem;">
+                ${esc(res.sentimento)}
+              </div>
+            </div>
+
+            <div style="background:var(--bg-surface-elevated); padding:0.5rem; border-radius:var(--radius-sm); text-align:center;">
+              <div style="font-size:0.65rem; color:var(--text-muted); text-transform:uppercase;">Sinal Geográfico</div>
+              <div style="font-weight:700; color:#fff; font-size:0.82rem; margin-top:0.15rem;">
+                ${esc(res.localidade || 'Não detectado')}
+              </div>
+            </div>
+
+            <div style="background:var(--bg-surface-elevated); padding:0.5rem; border-radius:var(--radius-sm); text-align:center;">
+              <div style="font-size:0.65rem; color:var(--text-muted); text-transform:uppercase;">Tema Político</div>
+              <div style="font-weight:700; color:#67e8f9; font-size:0.82rem; margin-top:0.15rem;">
+                ${esc(res.tema)}
+              </div>
+            </div>
+          </div>
+
+          <div style="background:rgba(255,255,255,0.03); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:0.6rem; font-size:0.82rem; color:var(--text-secondary);">
+            <strong>Diagnóstico Estratégico:</strong> ${esc(res.resumo)} ${res.ironico ? '<span style="color:var(--status-warning); font-weight:600;">(Alerta de Ironia identificado)</span>' : ''}
+          </div>
+        </div>
+      `;
+    } catch (err) {
+      resultBox.innerHTML = `<span style="color:var(--status-danger); font-size:0.85rem;">Erro na análise: ${esc(err.message)}</span>`;
+    }
+  });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+# Environment and secrets
+.env
+.env*.local
+!.env.example
+
+# Logs and debug
+*.log
+npm-debug.log*
+yarn-debug.log*
+
+# Dependencies
+node_modules/
+
+# OS and temporary files
+.DS_Store
+Thumbs.db
+*.tmp
+supabase/.temp/
+
+# LoopX local-private registry & runtime
+.loopx/
