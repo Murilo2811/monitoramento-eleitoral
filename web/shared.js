@@ -9,7 +9,7 @@ import {
   testarConexaoIA,
   buscarModelosDoProvedor,
   analisarAmostraPolitica
-} from "./ai-service.js";
+} from "./ai-service.js?v=2.1";
 
 export { AI_PROVIDERS, carregarConfigIA, salvarConfigIA, testarConexaoIA, buscarModelosDoProvedor, analisarAmostraPolitica };
 
