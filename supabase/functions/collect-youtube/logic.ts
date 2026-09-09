@@ -1,33 +1,19 @@
 // Lógica pura do coletor de YouTube. Sem rede, sem banco — para poder ser testada
 // sozinha (ver logic_test.ts). Tudo que decide alguma coisa mora aqui.
+//
+// O que vale para todas as redes (idempotência, camadas, remoção) mora em
+// ../_shared/coleta.ts e é reexportado aqui, para quem consome não mudar.
 
-export interface DbPost {
-  id: string;
-  external_id: string;
-  published_at: string; // ISO 8601 UTC
-  missing_runs: number;
-}
-
-export interface RemovalPlan {
-  reset: string[];                                     // reapareceram: zera missing_runs
-  incremented: { id: string; missing_runs: number }[]; // sumiram pela 1a vez
-  removed: string[];                                   // sumiram 2x seguidas: removed_at
-}
-
-/**
- * Instante de coleta, truncado para a hora cheia em UTC.
- *
- * É o que torna a coleta idempotente (invariante 6): post_metrics tem
- * UNIQUE (post_id, collected_at), então reexecutar o mesmo ciclo dentro da mesma
- * hora colide e é ignorado, em vez de duplicar medição e envenenar a curva.
- *
- * Com cadência de 3h cada execução agendada cai numa hora distinta.
- */
-export function hourBucket(d: Date): string {
-  const b = new Date(d);
-  b.setUTCMinutes(0, 0, 0);
-  return b.toISOString();
-}
+export {
+  camadaDoPost,
+  detectRemovals,
+  deveRemedir,
+  hourBucket,
+  toCount,
+  type Camada,
+  type DbPost,
+  type RemovalPlan,
+} from "../_shared/coleta.ts";
 
 /** Duração ISO 8601 do YouTube (PT1H2M3S) em segundos. Devolve 0 se não parsear. */
 export function parseIsoDuration(iso: string): number {
@@ -51,40 +37,6 @@ export function classifyFormat(durationSec: number): "short" | "video" {
 }
 
 /**
- * Decide o que sumiu, a partir do que veio nesta coleta.
- *
- * A armadilha que esta função existe para evitar: a playlist de uploads devolve
- * só os N vídeos mais recentes. Um canal com 200 vídeos e uma busca de 50 faria
- * os outros 150 parecerem "sumidos" — e o sistema marcaria como removido o acervo
- * inteiro do candidato. Por isso só é candidato a sumiço o post publicado DEPOIS
- * do mais antigo que veio nesta janela.
- *
- * Duas coletas seguidas sem o post antes de declarar remoção: uma só pode ser
- * falha do coletor, e declarar remoção por engano tira o post das telas atuais.
- */
-export function detectRemovals(
-  dbPosts: DbPost[],
-  fetchedIds: Set<string>,
-  oldestFetchedAt: Date | null,
-): RemovalPlan {
-  const plan: RemovalPlan = { reset: [], incremented: [], removed: [] };
-
-  for (const p of dbPosts) {
-    if (fetchedIds.has(p.external_id)) {
-      if (p.missing_runs > 0) plan.reset.push(p.id);
-      continue;
-    }
-    // Fora da janela observada: ausência aqui não é evidência de nada.
-    if (!oldestFetchedAt || new Date(p.published_at) < oldestFetchedAt) continue;
-
-    const n = p.missing_runs + 1;
-    if (n >= 2) plan.removed.push(p.id);
-    else plan.incremented.push({ id: p.id, missing_runs: n });
-  }
-  return plan;
-}
-
-/**
  * Quais vídeos remedir nesta execução.
  *
  * A coleta em camadas do M3 existe para economizar dinheiro, e o YouTube não
@@ -96,11 +48,4 @@ export function detectRemovals(
 export function shouldMeasure(publishedAt: Date, now: Date): boolean {
   const days = (now.getTime() - publishedAt.getTime()) / 86_400_000;
   return days <= 30;
-}
-
-/** Número do YouTube vem como string, e ausente quando o dono esconde a métrica. */
-export function toCount(v: string | undefined | null): number | null {
-  if (v === undefined || v === null || v === "") return null;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
 }
