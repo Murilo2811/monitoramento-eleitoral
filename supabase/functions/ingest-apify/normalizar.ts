@@ -11,7 +11,7 @@
 
 import { toCount } from "../_shared/coleta.ts";
 
-export type Rede = "instagram" | "tiktok";
+export type Rede = "instagram" | "tiktok" | "x";
 
 export interface PostNormalizado {
   externalId: string;
@@ -120,6 +120,26 @@ function postTiktok(item: Record<string, unknown>): PostNormalizado | null {
   };
 }
 
+function postTwitter(item: Record<string, unknown>): PostNormalizado | null {
+  const externalId = String(primeiro(item, ["id", "id_str", "tweet_id", "tweetId"]) ?? "");
+  const publishedAt = dataValida(primeiro(item, ["created_at", "createdAt", "timestamp"]));
+  if (!externalId || !publishedAt) return null;
+
+  return {
+    externalId,
+    publishedAt,
+    format: "texto",
+    caption: String(primeiro(item, ["full_text", "text", "caption"]) ?? ""),
+    url: String(primeiro(item, ["url", "twitterUrl"]) ?? `https://x.com/i/status/${externalId}`),
+    hashtags: hashtagsDe(item),
+    likes: toCount(primeiro(item, ["favorite_count", "like_count", "likes", "favoriteCount"])),
+    comments: toCount(primeiro(item, ["reply_count", "replyCount", "replies", "comments"])),
+    shares: toCount(primeiro(item, ["retweet_count", "retweetCount", "retweets", "shares"])),
+    views: toCount(primeiro(item, ["view_count", "viewCount", "views", "impressionCount"])),
+    saves: toCount(primeiro(item, ["bookmark_count", "bookmarkCount", "bookmarks"])),
+  };
+}
+
 /** Post cujas métricas são todas ausentes não vira medição: seria zero disfarçado. */
 export function postValido(p: PostNormalizado): boolean {
   return [p.likes, p.comments, p.shares, p.views, p.saves].some((v) => v !== null);
@@ -146,11 +166,11 @@ export function normalizarDataset(rede: Rede, itens: unknown[]): ContaNormalizad
 
   for (const bruto of itens ?? []) {
     const item = (bruto ?? {}) as Record<string, unknown>;
-    const autor = (item.authorMeta ?? item.author ?? item.owner ?? {}) as Record<string, unknown>;
+    const autor = (item.authorMeta ?? item.author ?? item.owner ?? item.user ?? {}) as Record<string, unknown>;
 
     const handle = normalizarHandle(
-      primeiro(item, ["username", "ownerUsername", "userName"]) ??
-        primeiro(autor, ["name", "userName", "username", "uniqueId"]),
+      primeiro(item, ["username", "ownerUsername", "userName", "screen_name"]) ??
+        primeiro(autor, ["name", "userName", "username", "uniqueId", "screen_name"]),
     );
     if (!handle) continue;
 
@@ -158,14 +178,15 @@ export function normalizarDataset(rede: Rede, itens: unknown[]): ContaNormalizad
 
     const followers = toCount(
       primeiro(item, ["followersCount", "fans", "followers"]) ??
-        primeiro(autor, ["fans", "followersCount", "followerCount"]),
+        primeiro(autor, ["fans", "followersCount", "followerCount", "followers_count"]),
     );
     const following = toCount(
       primeiro(item, ["followsCount", "following"]) ??
-        primeiro(autor, ["following", "followingCount"]),
+        primeiro(autor, ["following", "followingCount", "friends_count"]),
     );
     const postsCount = toCount(
-      primeiro(item, ["postsCount", "videoCount"]) ?? primeiro(autor, ["video", "videoCount"]),
+      primeiro(item, ["postsCount", "videoCount", "statuses_count"]) ??
+        primeiro(autor, ["video", "videoCount", "statuses_count"]),
     );
     if (followers !== null) c.followers = followers;
     if (following !== null) c.following = following;
@@ -175,9 +196,15 @@ export function normalizarDataset(rede: Rede, itens: unknown[]): ContaNormalizad
     const candidatos = Array.isArray(embutidos) && embutidos.length > 0 ? embutidos : [item];
 
     for (const cru of candidatos) {
-      const p = rede === "instagram"
-        ? postInstagram((cru ?? {}) as Record<string, unknown>)
-        : postTiktok((cru ?? {}) as Record<string, unknown>);
+      let p: PostNormalizado | null = null;
+      if (rede === "instagram") {
+        p = postInstagram((cru ?? {}) as Record<string, unknown>);
+      } else if (rede === "tiktok") {
+        p = postTiktok((cru ?? {}) as Record<string, unknown>);
+      } else if (rede === "x") {
+        p = postTwitter((cru ?? {}) as Record<string, unknown>);
+      }
+
       if (p && postValido(p) && !c.posts.some((q) => q.externalId === p.externalId)) {
         c.posts.push(p);
       }

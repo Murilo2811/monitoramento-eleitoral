@@ -145,7 +145,7 @@ async function persist(acc, snap, runId, collectedAt) {
     });
   }
 
-  await sbRest("account_metrics", {
+  await sbRest("account_metrics?on_conflict=account_id,collected_at", {
     method: "POST",
     headers: { "Prefer": "resolution=ignore-duplicates" },
     body: {
@@ -159,7 +159,7 @@ async function persist(acc, snap, runId, collectedAt) {
   });
 
   if (snap.videos.length > 0) {
-    await sbRest("posts", {
+    await sbRest("posts?on_conflict=network,external_id", {
       method: "POST",
       headers: { "Prefer": "resolution=ignore-duplicates" },
       body: snap.videos.map((v) => ({
@@ -193,7 +193,7 @@ async function persist(acc, snap, runId, collectedAt) {
       }));
 
     if (rows.length > 0) {
-      await sbRest("post_metrics", {
+      await sbRest("post_metrics?on_conflict=post_id,collected_at", {
         method: "POST",
         headers: { "Prefer": "resolution=ignore-duplicates" },
         body: rows,
@@ -203,24 +203,28 @@ async function persist(acc, snap, runId, collectedAt) {
   }
 
   const fetchedIds = new Set(snap.videos.map((v) => v.externalId));
-  const actions = detectRemovals(dbPosts ?? [], fetchedIds, snap.videos.length > 0);
-  for (const a of actions) {
-    if (a.kind === "declare_removed") {
-      await sbRest(`posts?id=eq.${a.postId}`, {
-        method: "PATCH",
-        body: { removed_at: a.removedAt.toISOString(), missing_runs: a.missingRuns },
-      });
-    } else if (a.kind === "increment_missing") {
-      await sbRest(`posts?id=eq.${a.postId}`, {
-        method: "PATCH",
-        body: { missing_runs: a.missingRuns },
-      });
-    } else if (a.kind === "reset_missing") {
-      await sbRest(`posts?id=eq.${a.postId}`, {
-        method: "PATCH",
-        body: { missing_runs: 0 },
-      });
-    }
+  const oldest = snap.videos.length > 0
+    ? new Date(Math.min(...snap.videos.map((v) => v.publishedAt.getTime())))
+    : null;
+  const plan = detectRemovals(dbPosts ?? [], fetchedIds, oldest);
+
+  for (const p of plan.incremented) {
+    await sbRest(`posts?id=eq.${p.id}`, {
+      method: "PATCH",
+      body: { missing_runs: p.missing_runs },
+    });
+  }
+  for (const id of plan.reset) {
+    await sbRest(`posts?id=eq.${id}`, {
+      method: "PATCH",
+      body: { missing_runs: 0 },
+    });
+  }
+  for (const id of plan.removed) {
+    await sbRest(`posts?id=eq.${id}`, {
+      method: "PATCH",
+      body: { removed_at: new Date().toISOString(), missing_runs: 2 },
+    });
   }
 
   return written;
@@ -235,8 +239,8 @@ async function run() {
     method: "POST",
     body: {
       network: "youtube",
-      source: SOURCE,
-      status: "em_andamento",
+      target: SOURCE,
+      status: "parcial",
       cost_usd: 0,
     },
   });
@@ -250,7 +254,7 @@ async function run() {
       console.log("Cadastre as contas primeiro via web/cadastro.html ou no Supabase.");
       await sbRest(`collection_runs?id=eq.${runId}`, {
         method: "PATCH",
-        body: { status: "sucesso", items_collected: 0, completed_at: new Date().toISOString() },
+        body: { status: "sucesso", items_collected: 0, finished_at: new Date().toISOString() },
       });
       return;
     }
@@ -270,7 +274,7 @@ async function run() {
       body: {
         status: "sucesso",
         items_collected: totalVideos,
-        completed_at: new Date().toISOString(),
+        finished_at: new Date().toISOString(),
       },
     });
 
@@ -282,7 +286,7 @@ async function run() {
       body: {
         status: "falha",
         error_message: err.message.slice(0, 500),
-        completed_at: new Date().toISOString(),
+        finished_at: new Date().toISOString(),
       },
     });
     process.exit(1);

@@ -24,3 +24,6 @@ supabase/.temp/
 __pycache__/
 *.pyc
 *.lock.holder.json
+
+# Automação e testes locais
+.playwright-mcp/

@@ -2,7 +2,7 @@
 status: active
 owner_mode: goal
 objective: "grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0"
-updated_at: 2026-09-09T11:24:46-03:00
+updated_at: 2026-09-09T11:56:01-03:00
 adapter_id: monitoramento-eleitoral-goal
 ---
 
@@ -78,10 +78,10 @@ grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0
   <!-- loopx:todo todo_id=todo_825066880e65 status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao successor_todo_ids=todo_f0645ae515da completion_continuation=successor evidence=commit%202be5c0c:%20_shared%2Famostragem.ts%20%2B%20analyze-comments%20%2B%20migracao%200009%3B%20post_geo_signals%20passa%20a%20ser%20alimentada completed_at=2026-09-09T10:55:21-03:00 updated_at=2026-09-09T10:55:21-03:00 completion_turn_key=local_completion_d93cb14c4ec089e7854350882b3cace5 -->
 - [x] [P1] Tela: exibir sentimento e sinal geografico usando v_post_sentiment, com o total de analisados ao lado e comentario original a um clique; nunca percentual sobre amostra minuscula
   <!-- loopx:todo todo_id=todo_f0645ae515da status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao unblocks_todo_id=todo_825066880e65 completion_continuation=active_goal evidence=commit%20ac8ef3e:%20resumirSentimento%28%29%20%2B%20faixa%20no%20card%20%2B%20v_post_sentiment%3B%20piso%20de%2010%20e%20ausencia%20distinta%20de%20zero completed_at=2026-09-09T11:24:15-03:00 updated_at=2026-09-09T11:24:15-03:00 completion_turn_key=local_completion_bfe67744d1cecbeed662a9840ec55442 -->
-- [ ] [P1] Fase 2: curva das primeiras 6 horas (view sobre post_metrics + bloco na tela) — nao depende de credencial nenhuma
-  <!-- loopx:todo todo_id=todo_d81a629a2324 status=open task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao updated_at=2026-09-09T11:24:44-03:00 -->
-- [ ] [P2] Fase 4: expurgo pos-eleicao agendado (comentarios e mencoes em 02/01/2027, agregados preservados)
-  <!-- loopx:todo todo_id=todo_2026fa87118d status=open task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao updated_at=2026-09-09T11:24:45-03:00 -->
+- [x] [P1] Fase 2: curva das primeiras 6 horas (view sobre post_metrics + bloco na tela) — nao depende de credencial nenhuma
+  <!-- loopx:todo todo_id=todo_d81a629a2324 status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao completion_continuation=active_goal evidence=commit%2090a5bdd:%20migracao%200010%20%28v_post_arranque%20%2B%20mediana%20da%20conta%29%20e%20selo%20no%20card%20via%20compararArranque%28%29 completed_at=2026-09-09T11:55:48-03:00 updated_at=2026-09-09T11:55:48-03:00 completion_turn_key=local_completion_5b8f6182cda643abb50b94ed05c2943c -->
+- [x] [P2] Fase 4: expurgo pos-eleicao agendado (comentarios e mencoes em 02/01/2027, agregados preservados)
+  <!-- loopx:todo todo_id=todo_2026fa87118d status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao completion_continuation=active_goal evidence=commit%2090a5bdd:%20migracao%200011%2C%20expurgar_dados_pessoais%28%29%20com%20data%20vinda%20de%20campanha.data_1_turno%20e%20cron%20diario completed_at=2026-09-09T11:56:01-03:00 updated_at=2026-09-09T11:56:01-03:00 completion_turn_key=local_completion_d0b0896390e4a0098045c9c83c9b9429 -->
 
 ## Next Action
 
