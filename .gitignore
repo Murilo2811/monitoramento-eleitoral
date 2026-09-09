@@ -19,3 +19,8 @@ supabase/.temp/
 
 # LoopX local-private registry & runtime
 .loopx/
+
+# Python bytecode e lock local do LoopX
+__pycache__/
+*.pyc
+*.lock.holder.json
