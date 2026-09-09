@@ -3,179 +3,372 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Contas Monitoradas — War Room</title>
-  <link rel="stylesheet" href="./style.css">
+  <title>Cadastro da Campanha e dos Concorrentes</title>
+  <link rel="stylesheet" href="./style.css?v=3.2">
 </head>
 <body>
 <div id="app"></div>
 
 <script type="module">
-import { db, esc, horaSP, ICONS, networkIcon, exigirLogin } from "./shared.js";
+import { db, esc, horaSP, ICONS, networkIcon, exigirLogin } from "./shared.js?v=2.8";
 
 const REDES = ["youtube", "instagram", "tiktok", "x", "facebook"];
 const FASE_1 = new Set(["youtube", "instagram", "tiktok"]);
 
-const PAPEIS = {
-  proprio: "Nossa conta (Titular da Campanha)",
-  par: "Par — Mesmo porte, mesma disputa",
-  lider: "Líder — Referência de teto",
-  mesmo_eleitor: "Mesmo eleitor — Disputa a mesma base",
+// Papéis de CONCORRENTE. "proprio" não está aqui de propósito: a candidatura da
+// campanha tem cadastro próprio, no bloco de cima. Enquanto os dois moravam no
+// mesmo formulário, transformar a campanha num adversário — ou cadastrar dois
+// titulares — era um clique errado num select.
+const PAPEIS_CONCORRENTE = {
+  par: "Par — mesmo porte, mesma disputa",
+  lider: "Líder — referência de teto",
+  mesmo_eleitor: "Mesmo eleitor — disputa a mesma base",
 };
+
+const CARGOS = {
+  presidente: "Presidente",
+  governador: "Governador",
+  senador: "Senador",
+  deputado_federal: "Deputado Federal",
+  deputado_estadual: "Deputado Estadual",
+  prefeito: "Prefeito",
+  vereador: "Vereador",
+};
+
+let campanha = null;
+let contas = [];
 
 exigirLogin(async (alvo) => {
   alvo.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:1.5rem; flex-wrap:wrap; gap:1rem;">
+    <div class="cadastro-head">
       <div>
-        <h2 style="font-size:1.4rem; font-weight:800; color:#fff; display:flex; align-items:center; gap:0.5rem;">
-          ${ICONS.settings} Gestão de Contas & Alvos Monitorados
-        </h2>
-        <p style="color:var(--text-secondary); font-size:0.88rem; margin-top:0.25rem;">
-          Definição da candidatura própria e dos concorrentes. A coleta automática busca apenas contas ativas.
-        </p>
+        <h2>${ICONS.settings} Cadastro da campanha e dos concorrentes</h2>
+        <p>A candidatura que contratou a plataforma tem cadastro próprio. Concorrentes entram
+           separadamente, e não há como promover um deles a titular por engano.</p>
       </div>
       <a href="./index.html" class="btn-primary" style="text-decoration:none;">
-        ${ICONS.barChart} Voltar para o Dashboard
+        ${ICONS.barChart} Voltar para o painel
       </a>
     </div>
+    <div id="avisos"></div>
+    <div id="bloco-campanha"></div>
+    <div id="bloco-concorrentes"></div>
+  `;
 
-    <div style="display:grid; grid-template-columns: 1fr 340px; gap:1.5rem; align-items:flex-start;" id="cadastro-grid">
-      <div id="lista"></div>
+  await recarregar();
+});
 
-      <div class="form-card">
-        <h3 style="font-size:0.95rem; font-weight:700; color:#fff;">Cadastrar Nova Conta</h3>
-        <p style="font-size:0.75rem; color:var(--text-muted);">
-          Cadastrar aqui ativa a coleta no próximo ciclo de 3h.
-        </p>
-        <form id="nova" style="display:flex; flex-direction:column; gap:0.85rem;">
+async function recarregar() {
+  const [c, a] = await Promise.all([
+    db.from("campanha").select("*").limit(1).maybeSingle(),
+    db.from("monitored_accounts").select("*")
+      .order("active", { ascending: false }).order("network").order("handle"),
+  ]);
+
+  if (a.error) {
+    document.getElementById("avisos").innerHTML = erroBox("Não foi possível carregar as contas: " + a.error.message);
+    return;
+  }
+  campanha = c.data ?? null;
+  contas = a.data ?? [];
+
+  desenharAvisos();
+  desenharBlocoCampanha();
+  desenharBlocoConcorrentes();
+  ligarEventos();
+}
+
+function erroBox(txt) {
+  return `<div class="account-card" style="border-color:var(--status-danger);">
+    <p style="color:var(--status-danger); font-weight:600; margin:0;">${esc(txt)}</p></div>`;
+}
+
+const proprias = () => contas.filter((c) => c.role === "proprio");
+const concorrentes = () => contas.filter((c) => c.role !== "proprio");
+
+// ---------------------------------------------------------------- avisos
+//
+// Dois estados quebram o painel inteiro e seriam invisíveis nesta tela sem
+// aviso: sem conta própria não há âncora de comparação (o confronto por porte
+// mede os outros contra a conta da campanha), e nome divergente entre a
+// campanha e as contas próprias faz a vitrine agrupar por pessoa errada.
+function desenharAvisos() {
+  const avisos = [];
+
+  if (!campanha || !campanha.candidato) {
+    avisos.push(["danger", "A campanha ainda não foi identificada. Preencha o bloco abaixo — sem isso o painel não sabe de quem é."]);
+  }
+  if (proprias().length === 0) {
+    avisos.push(["danger", "Nenhuma conta da campanha cadastrada. Sem ela o painel não tem com o que comparar os concorrentes, e o bloco de confronto não renderiza."]);
+  }
+  if (campanha?.candidato && proprias().length) {
+    const divergentes = [...new Set(proprias().map((c) => c.display_name).filter((n) => n && n !== campanha.candidato))];
+    if (divergentes.length) {
+      avisos.push(["warning", `O nome da campanha é "${campanha.candidato}", mas há conta própria como ${divergentes.map((d) => `"${d}"`).join(", ")}. A vitrine agrupa por nome — nomes diferentes viram pessoas diferentes.`]);
+    }
+  }
+  if (campanha && campanha.total_candidatos_disputa === null) {
+    avisos.push(["warning", "O total de candidatos na disputa está vazio. Sem ele o painel diz apenas “entre os perfis monitorados”, sem o tamanho real da disputa."]);
+  }
+
+  document.getElementById("avisos").innerHTML = avisos.length ? `
+    <div class="avisos-cadastro">
+      ${avisos.map(([tipo, txt]) => `
+        <div class="aviso-linha ${tipo}">
+          <span class="aviso-icone">${tipo === "danger" ? ICONS.alert : ICONS.info}</span>
+          <span>${esc(txt)}</span>
+        </div>`).join("")}
+    </div>` : "";
+}
+
+// ---------------------------------------------------------------- bloco 1: a campanha
+function desenharBlocoCampanha() {
+  const c = campanha ?? {};
+  document.getElementById("bloco-campanha").innerHTML = `
+    <section class="bloco-cadastro titular">
+      <div class="bloco-head">
+        <span class="bloco-etiqueta titular">Candidatura própria</span>
+        <h3>A sua campanha</h3>
+        <p>Quem a plataforma monitora em favor. Uma instalação serve uma campanha.</p>
+      </div>
+
+      <div class="bloco-corpo">
+        <form id="form-campanha" class="form-conta">
+          <h4>Identificação</h4>
           <div class="form-row">
-            <label>Rede Social</label>
-            <select class="form-select" name="network" required>
-              ${REDES.map((r) => `<option value="${r}">${r.toUpperCase()}${
-                FASE_1.has(r) ? "" : " (fonte instável — Fase 2)"}</option>`).join("")}
+            <label for="cand">Nome do candidato</label>
+            <input class="form-input" id="cand" name="candidato" required
+                   placeholder="Nome como aparece na urna" value="${esc(c.candidato ?? "")}">
+          </div>
+          <div class="form-row">
+            <label for="cargo">Cargo em disputa</label>
+            <select class="form-select" id="cargo" name="cargo" required>
+              <option value="">Selecione…</option>
+              ${Object.entries(CARGOS).map(([v, t]) =>
+                `<option value="${v}" ${c.cargo === v ? "selected" : ""}>${t}</option>`).join("")}
             </select>
           </div>
           <div class="form-row">
-            <label>@ do Canal ou ID</label>
-            <input class="form-input" name="handle" required placeholder="@candidatoficial">
+            <label for="terr">Território</label>
+            <input class="form-input" id="terr" name="territorio"
+                   placeholder="São Paulo" value="${esc(c.territorio ?? "")}">
           </div>
           <div class="form-row">
-            <label>Nome de Exibição</label>
-            <input class="form-input" name="display_name" placeholder="Dep. Fulano de Tal">
+            <label for="turno1">Data do 1º turno</label>
+            <input class="form-input" id="turno1" name="data_1_turno" type="date"
+                   value="${esc(c.data_1_turno ?? "")}">
           </div>
           <div class="form-row">
-            <label>Papel Estratégico</label>
-            <select class="form-select" name="role" required>
-              ${Object.entries(PAPEIS).map(([v, t]) =>
+            <label for="total">Candidatos na disputa</label>
+            <input class="form-input" id="total" name="total_candidatos_disputa" type="number" min="1"
+                   placeholder="deixe vazio se não souber"
+                   value="${c.total_candidatos_disputa ?? ""}">
+            <span class="form-ajuda">É o denominador: "à frente de 3 dos 5 monitorados" engana numa
+              disputa com mil candidatos. Vazio é melhor que um número chutado.</span>
+          </div>
+          <button type="submit" class="btn-primary" style="justify-content:center;">Salvar dados da campanha</button>
+          <p id="msg-campanha" class="form-msg" role="status"></p>
+        </form>
+
+        <div class="contas-do-bloco">
+          <h4>Contas da campanha <span class="contagem">${proprias().length}</span></h4>
+          ${listaDeContas(proprias(), "Nenhuma conta própria cadastrada ainda.")}
+
+          <form id="form-propria" class="form-conta-inline">
+            <div class="form-row">
+              <label for="p-net">Rede</label>
+              <select class="form-select" id="p-net" name="network" required>${opcoesDeRede()}</select>
+            </div>
+            <div class="form-row">
+              <label for="p-handle">@ do perfil</label>
+              <input class="form-input" id="p-handle" name="handle" required placeholder="@candidato">
+            </div>
+            <button type="submit" class="btn-primary" style="justify-content:center;">Adicionar conta da campanha</button>
+            <p id="msg-propria" class="form-msg" role="alert"></p>
+          </form>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+// ---------------------------------------------------------------- bloco 2: concorrentes
+function desenharBlocoConcorrentes() {
+  document.getElementById("bloco-concorrentes").innerHTML = `
+    <section class="bloco-cadastro rival">
+      <div class="bloco-head">
+        <span class="bloco-etiqueta rival">Concorrentes</span>
+        <h3>Quem a campanha está medindo contra</h3>
+        <p>O papel diz como cada perfil entra na comparação. Nenhum deles pode virar titular por aqui.</p>
+      </div>
+
+      <div class="bloco-corpo">
+        <div class="contas-do-bloco">
+          <h4>Concorrentes monitorados <span class="contagem">${concorrentes().length}</span></h4>
+          ${listaDeContas(concorrentes(), "Nenhum concorrente cadastrado ainda.")}
+        </div>
+
+        <form id="form-rival" class="form-conta">
+          <h4>Cadastrar concorrente</h4>
+          <div class="form-row">
+            <label for="r-net">Rede</label>
+            <select class="form-select" id="r-net" name="network" required>${opcoesDeRede()}</select>
+          </div>
+          <div class="form-row">
+            <label for="r-handle">@ do perfil</label>
+            <input class="form-input" id="r-handle" name="handle" required placeholder="@concorrente">
+          </div>
+          <div class="form-row">
+            <label for="r-nome">Nome de exibição</label>
+            <input class="form-input" id="r-nome" name="display_name" placeholder="Dep. Fulano de Tal">
+          </div>
+          <div class="form-row">
+            <label for="r-papel">Papel na comparação</label>
+            <select class="form-select" id="r-papel" name="role" required>
+              ${Object.entries(PAPEIS_CONCORRENTE).map(([v, t]) =>
                 `<option value="${v}">${t}</option>`).join("")}
             </select>
           </div>
           <div class="form-row">
-            <label>UF</label>
-            <input class="form-input" name="uf" maxlength="2" placeholder="SP" style="width:5rem; text-transform:uppercase;">
+            <label for="r-uf">UF</label>
+            <input class="form-input" id="r-uf" name="uf" maxlength="2" placeholder="SP"
+                   style="width:5rem; text-transform:uppercase;">
           </div>
-          <button type="submit" class="btn-primary" style="justify-content:center; margin-top:0.35rem;">
-            Cadastrar Conta
-          </button>
-          <p id="msg" style="color:var(--status-danger); font-size:0.75rem; min-height:1.2em;" role="alert"></p>
+          <button type="submit" class="btn-primary" style="justify-content:center;">Cadastrar concorrente</button>
+          <p id="msg-rival" class="form-msg" role="alert"></p>
         </form>
       </div>
-    </div>
+    </section>
+
+    <p class="nota-integridade">
+      ${ICONS.shield} Não existe exclusão de conta, por desenho. Pausar interrompe a coleta futura e
+      preserva toda a série já medida — apagar uma conta apagaria medição, e medição não se apaga.
+    </p>
   `;
+}
 
-  await desenharLista();
+function opcoesDeRede() {
+  return REDES.map((r) =>
+    `<option value="${r}">${r.toUpperCase()}${FASE_1.has(r) ? "" : " (fonte instável — Fase 2)"}</option>`
+  ).join("");
+}
 
-  document.getElementById("nova").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const f = Object.fromEntries(new FormData(ev.target));
-    const msg = document.getElementById("msg");
-
-    f.handle = f.handle.trim();
-    f.uf = (f.uf || "").trim().toUpperCase() || null;
-    f.display_name = f.display_name.trim() || null;
-
-    const { error } = await db.from("monitored_accounts").insert(f);
-    if (error) {
-      msg.textContent = error.code === "23505"
-        ? "Essa conta já está cadastrada nessa rede."
-        : "Não foi possível cadastrar: " + error.message;
-      return;
-    }
-    ev.target.reset();
-    msg.textContent = "";
-    await desenharLista();
-  });
-});
-
-async function desenharLista() {
-  const { data, error } = await db.from("monitored_accounts")
-    .select("*").order("active", { ascending: false }).order("role").order("handle");
-
-  const lista = document.getElementById("lista");
-  if (error) {
-    lista.innerHTML = `<div class="account-card" style="border-color:var(--status-danger);"><p style="color:var(--status-danger); font-weight:600;">Erro ao carregar contas: ${esc(error.message)}</p></div>`;
-    return;
-  }
-  if (!data.length) {
-    lista.innerHTML = `<div class="account-card" style="text-align:center; padding:2rem;"><p style="color:var(--text-muted);">Nenhuma conta cadastrada ainda. Use o formulário ao lado para adicionar a primeira.</p></div>`;
-    return;
-  }
-
-  lista.innerHTML = `
+function listaDeContas(linhas, vazio) {
+  if (!linhas.length) return `<p class="lista-vazia">${esc(vazio)}</p>`;
+  return `
     <div class="table-wrapper">
       <table class="war-table">
         <thead>
-          <tr>
-            <th>Rede</th>
-            <th>@ / Identificador</th>
-            <th>Nome</th>
-            <th>Papel</th>
-            <th>UF</th>
-            <th>Status</th>
-            <th>Cadastrada</th>
-            <th>Ações</th>
-          </tr>
+          <tr><th>Rede</th><th>@</th><th>Nome</th><th>Papel</th><th>Status</th><th>Cadastrada</th><th></th></tr>
         </thead>
         <tbody>
-          ${data.map((c) => `
-            <tr class="${c.active ? (c.role === 'proprio' ? 'row-proprio' : '') : 'stale-row'}">
+          ${linhas.map((c) => `
+            <tr class="${c.active ? (c.role === "proprio" ? "row-proprio" : "") : "stale-row"}">
               <td>
                 <div style="display:flex; align-items:center; gap:0.4rem;">
                   ${networkIcon(c.network)}
-                  <span style="font-size:0.75rem; text-transform:uppercase;">${esc(c.network)}</span>
+                  <span style="font-size:0.72rem; text-transform:uppercase;">${esc(c.network)}</span>
                 </div>
               </td>
               <td><strong>${esc(c.handle)}</strong></td>
               <td>${esc(c.display_name ?? "—")}</td>
-              <td><span class="role-tag">${esc(c.role)}</span></td>
-              <td>${esc(c.uf ?? "—")}</td>
+              <td><span class="role-tag">${esc(c.role === "proprio" ? "titular" : c.role)}</span></td>
+              <td><span class="kpi-badge ${c.active ? "high" : "neutral"}">${c.active ? "Monitorando" : "Pausada"}</span></td>
+              <td style="font-family:var(--font-mono); font-size:0.72rem;">${esc(horaSP(c.created_at))}</td>
               <td>
-                <span class="kpi-badge ${c.active ? 'high' : 'neutral'}">
-                  ${c.active ? 'Monitorando' : 'Pausada'}
-                </span>
-              </td>
-              <td style="font-family:var(--font-mono); font-size:0.75rem;">${esc(horaSP(c.created_at))}</td>
-              <td>
-                <button class="btn-ghost" data-id="${esc(c.id)}" data-ativo="${c.active}" style="font-size:0.72rem; padding:0.25rem 0.6rem;">
+                <button class="btn-ghost" data-id="${esc(c.id)}" data-ativo="${c.active}"
+                        style="font-size:0.7rem; padding:0.25rem 0.6rem;">
                   ${c.active ? "Pausar" : "Reativar"}
                 </button>
               </td>
-            </tr>
-          `).join("")}
+            </tr>`).join("")}
         </tbody>
       </table>
-    </div>
-    <p style="color:var(--text-muted); font-size:0.75rem; margin-top:0.75rem;">
-      * Nota de integridade: Não existe exclusão de contas, por desenho. Pausar desativa a coleta futura mas preserva todo o histórico de séries temporais já medido.
-    </p>
-  `;
+    </div>`;
+}
 
-  for (const b of lista.querySelectorAll("button[data-id]")) {
+// ---------------------------------------------------------------- eventos
+function ligarEventos() {
+  document.getElementById("form-campanha").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const msg = document.getElementById("msg-campanha");
+    const f = Object.fromEntries(new FormData(ev.target));
+
+    const patch = {
+      candidato: f.candidato.trim() || null,
+      cargo: f.cargo || null,
+      territorio: f.territorio.trim() || null,
+      data_1_turno: f.data_1_turno || null,
+      // Vazio vira NULL, nunca zero: "não sei quantos candidatos disputam" e
+      // "disputam zero candidatos" são afirmações diferentes (invariante 7).
+      total_candidatos_disputa: f.total_candidatos_disputa === ""
+        ? null : Number(f.total_candidatos_disputa),
+    };
+
+    const { error } = await db.from("campanha").update(patch).eq("id", true);
+    if (error) {
+      msg.className = "form-msg erro";
+      msg.textContent = "Não foi possível salvar: " + error.message;
+      return;
+    }
+    msg.className = "form-msg ok";
+    msg.textContent = "Dados da campanha salvos.";
+    await recarregar();
+  });
+
+  document.getElementById("form-propria").addEventListener("submit", (ev) =>
+    cadastrarConta(ev, "msg-propria", {
+      role: "proprio",
+      // O nome vem da campanha, não é redigitado: nome divergente entre as
+      // contas próprias faz a vitrine tratá-las como pessoas diferentes.
+      display_name: campanha?.candidato ?? null,
+      uf: null,
+    }));
+
+  document.getElementById("form-rival").addEventListener("submit", (ev) =>
+    cadastrarConta(ev, "msg-rival", null));
+
+  for (const b of document.querySelectorAll("button[data-id]")) {
     b.addEventListener("click", async () => {
       await db.from("monitored_accounts")
         .update({ active: b.dataset.ativo !== "true" }).eq("id", b.dataset.id);
-      await desenharLista();
+      await recarregar();
     });
   }
+}
+
+async function cadastrarConta(ev, idMsg, fixos) {
+  ev.preventDefault();
+  const msg = document.getElementById(idMsg);
+  const f = Object.fromEntries(new FormData(ev.target));
+
+  const linha = {
+    network: f.network,
+    handle: f.handle.trim(),
+    display_name: (f.display_name ?? "").trim() || null,
+    role: f.role,
+    uf: (f.uf ?? "").trim().toUpperCase() || null,
+    ...(fixos ?? {}),
+  };
+
+  if (linha.role === "proprio" && !campanha?.candidato) {
+    msg.className = "form-msg erro";
+    msg.textContent = "Preencha o nome do candidato acima antes de adicionar contas da campanha.";
+    return;
+  }
+
+  const { error } = await db.from("monitored_accounts").insert(linha);
+  if (error) {
+    msg.className = "form-msg erro";
+    msg.textContent = error.code === "23505"
+      ? "Essa conta já está cadastrada nessa rede."
+      : "Não foi possível cadastrar: " + error.message;
+    return;
+  }
+  ev.target.reset();
+  msg.className = "form-msg";
+  msg.textContent = "";
+  await recarregar();
 }
 </script>
 </body>

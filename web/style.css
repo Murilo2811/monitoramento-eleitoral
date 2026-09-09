@@ -2131,3 +2131,128 @@ table.war-table td.n {
   .vitrine-rivais { border-left: 0; padding-left: 0; padding-top: 1.1rem; border-top: 1px solid var(--border-subtle); }
   .vitrine-nome { font-size: 1.5rem; }
 }
+
+/* ============================================================
+   Cadastro separado: a candidatura própria e os concorrentes.
+   A distinção é visual e estrutural, não só um rótulo — o bloco
+   titular tem moldura de destaque e o de concorrentes é neutro.
+   Quem opera precisa ver, sem ler, que são dois cadastros.
+   ============================================================ */
+
+.cadastro-head {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem;
+}
+.cadastro-head h2 {
+  font-size: 1.35rem; font-weight: 800; color: var(--text-primary);
+  display: flex; align-items: center; gap: 0.5rem; margin: 0;
+}
+.cadastro-head p {
+  color: var(--text-secondary); font-size: 0.85rem; margin: 0.3rem 0 0;
+  max-width: 62ch; line-height: 1.5; text-wrap: pretty;
+}
+
+/* --- avisos de estado quebrado --- */
+.avisos-cadastro { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1.35rem; }
+.aviso-linha {
+  display: flex; align-items: flex-start; gap: 0.6rem;
+  padding: 0.7rem 0.9rem; border-radius: var(--radius-md);
+  font-size: 0.8rem; line-height: 1.5;
+  border: 1px solid var(--border-subtle);
+}
+.aviso-linha.danger {
+  background: var(--status-danger-bg); border-color: rgba(239, 68, 68, 0.35);
+  color: #fecaca;
+}
+.aviso-linha.warning {
+  background: var(--status-warning-bg); border-color: rgba(245, 158, 11, 0.32);
+  color: #fde68a;
+}
+.aviso-icone { display: flex; flex-shrink: 0; margin-top: 1px; }
+
+/* --- os dois blocos --- */
+.bloco-cadastro {
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
+  background: var(--bg-surface); margin-bottom: 1.5rem; overflow: hidden;
+}
+.bloco-cadastro.titular {
+  border-color: var(--border-accent);
+  box-shadow: var(--border-glow);
+}
+
+.bloco-head {
+  padding: 1.15rem 1.4rem 1rem;
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.015);
+}
+.bloco-head h3 {
+  font-size: 1.15rem; font-weight: 700; color: var(--text-primary);
+  margin: 0.4rem 0 0.25rem;
+}
+.bloco-head p { font-size: 0.8rem; color: var(--text-secondary); margin: 0; line-height: 1.5; }
+
+.bloco-etiqueta {
+  display: inline-block; font-size: 0.66rem; font-weight: 800;
+  text-transform: uppercase; letter-spacing: 0.1em;
+  padding: 0.2rem 0.5rem; border-radius: var(--radius-sm);
+}
+.bloco-etiqueta.titular {
+  color: var(--brand-cyan); background: rgba(6, 182, 212, 0.12);
+  border: 1px solid rgba(6, 182, 212, 0.32);
+}
+.bloco-etiqueta.rival {
+  color: var(--text-secondary); background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-strong);
+}
+
+.bloco-corpo {
+  display: grid; grid-template-columns: 320px minmax(0, 1fr);
+  gap: 1.5rem; padding: 1.35rem 1.4rem 1.5rem; align-items: start;
+}
+.bloco-cadastro.rival .bloco-corpo { grid-template-columns: minmax(0, 1fr) 320px; }
+
+.contas-do-bloco h4,
+.form-conta h4 {
+  font-size: 0.9rem; font-weight: 700; color: var(--text-primary);
+  margin: 0 0 0.75rem; display: flex; align-items: center; gap: 0.5rem;
+}
+.contagem {
+  font-family: var(--font-mono); font-size: 0.72rem; font-weight: 600;
+  color: var(--text-muted); background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle); border-radius: 99px;
+  padding: 0.1rem 0.45rem;
+}
+
+.form-conta, .form-conta-inline {
+  display: flex; flex-direction: column; gap: 0.8rem;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md); padding: 1.1rem 1.15rem;
+}
+.form-conta-inline { margin-top: 1rem; }
+
+.form-ajuda {
+  font-size: 0.7rem; line-height: 1.45; color: var(--text-muted);
+  margin-top: 0.3rem; display: block;
+}
+
+.form-msg { font-size: 0.75rem; min-height: 1.2em; margin: 0; }
+.form-msg.erro { color: var(--status-danger); }
+.form-msg.ok { color: var(--status-ok); }
+
+.lista-vazia {
+  font-size: 0.8rem; color: var(--text-muted); margin: 0;
+  padding: 1.2rem; text-align: center;
+  border: 1px dashed var(--border-strong); border-radius: var(--radius-md);
+}
+
+.nota-integridade {
+  display: flex; align-items: flex-start; gap: 0.55rem;
+  font-size: 0.75rem; line-height: 1.55; color: var(--text-muted);
+  margin: 0 0 2rem; padding: 0 0.25rem;
+}
+
+@media (max-width: 900px) {
+  .bloco-corpo,
+  .bloco-cadastro.rival .bloco-corpo { grid-template-columns: minmax(0, 1fr); }
+}
