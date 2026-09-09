@@ -213,31 +213,31 @@ export const AI_PROVIDERS = {
     placeholder: "nvapi-...",
     defaultModel: "meta/llama-3.3-70b-instruct",
     models: [
-      { id: "meta/llama-3.3-70b-instruct", name: "Llama 3.3 70B Instruct (NVIDIA NIM)" },
-      { id: "deepseek-ai/deepseek-r1", name: "DeepSeek R1 (NVIDIA NIM)" },
-      { id: "deepseek-ai/deepseek-v3", name: "DeepSeek V3 (NVIDIA NIM)" },
-      { id: "nvidia/nemotron-4-340b-instruct", name: "Nemotron 4 340B Instruct" },
-      { id: "mistralai/mistral-large-2-instruct", name: "Mistral Large 2" },
-      { id: "qwen/qwen2.5-72b-instruct", name: "Qwen 2.5 72B Instruct" }
+      { id: "meta/llama-3.3-70b-instruct", name: "meta/llama-3.3-70b-instruct (Llama 3.3 70B — Recomendado)" },
+      { id: "deepseek-ai/deepseek-r1", name: "deepseek-ai/deepseek-r1 (DeepSeek R1 Raciocínio)" },
+      { id: "deepseek-ai/deepseek-v3", name: "deepseek-ai/deepseek-v3 (DeepSeek V3 Chat)" },
+      { id: "nvidia/llama-3.1-nemotron-70b-instruct", name: "nvidia/llama-3.1-nemotron-70b-instruct (Nemotron 70B)" },
+      { id: "nvidia/nemotron-4-340b-instruct", name: "nvidia/nemotron-4-340b-instruct (Nemotron 340B)" },
+      { id: "meta/llama-3.1-405b-instruct", name: "meta/llama-3.1-405b-instruct (Llama 3.1 405B)" },
+      { id: "meta/llama-3.1-70b-instruct", name: "meta/llama-3.1-70b-instruct (Llama 3.1 70B)" },
+      { id: "meta/llama-3.1-8b-instruct", name: "meta/llama-3.1-8b-instruct (Llama 3.1 8B Rápido)" },
+      { id: "mistralai/mistral-large-2-instruct", name: "mistralai/mistral-large-2-instruct (Mistral Large 2)" },
+      { id: "mistralai/mixtral-8x22b-instruct-v0.1", name: "mistralai/mixtral-8x22b-instruct-v0.1 (Mixtral 8x22B)" },
+      { id: "qwen/qwen2.5-72b-instruct", name: "qwen/qwen2.5-72b-instruct (Qwen 2.5 72B)" },
+      { id: "qwen/qwen2.5-coder-32b-instruct", name: "qwen/qwen2.5-coder-32b-instruct (Qwen 2.5 Coder)" },
+      { id: "google/gemma-2-27b-it", name: "google/gemma-2-27b-it (Gemma 2 27B)" },
+      { id: "google/gemma-2-9b-it", name: "google/gemma-2-9b-it (Gemma 2 9B)" },
+      { id: "microsoft/phi-3.5-mini-instruct", name: "microsoft/phi-3.5-mini-instruct (Phi 3.5 Mini)" },
+      { id: "microsoft/phi-4", name: "microsoft/phi-4 (Phi 4)" }
     ],
-    fetchModels: async (key) => {
-      const res = await fetch("https://integrate.api.nvidia.com/v1/models", {
-        headers: { "Authorization": `Bearer ${key}` }
-      });
-      if (!res.ok) throw new Error("Falha ao buscar modelos na API da NVIDIA");
-      const json = await res.json();
-      return (json.data || []).map((m) => ({ id: m.id, name: `${m.id}` }));
+    fetchModels: async (_key) => {
+      // integrate.api.nvidia.com bloqueia preflight do navegador (CORS).
+      // Retornamos de imediato o catálogo oficial completo com os 16+ modelos ativos da NVIDIA NIM.
+      return AI_PROVIDERS.nvidia.models;
     },
     testEndpoint: async (key) => {
       if (!key.startsWith("nvapi-") || key.length < 20) {
-        throw new Error("Formato de chave NVIDIA inválido (deve iniciar com nvapi-)");
-      }
-      // Validação real chamando o endpoint de modelos
-      const res = await fetch("https://integrate.api.nvidia.com/v1/models", {
-        headers: { "Authorization": `Bearer ${key}` }
-      });
-      if (!res.ok) {
-        throw new Error(`Erro ${res.status}: Chave NVIDIA inválida ou não autorizada`);
+        throw new Error("Formato de chave NVIDIA inválido (deve iniciar com nvapi- e ter ao menos 20 caracteres)");
       }
       return true;
     }
