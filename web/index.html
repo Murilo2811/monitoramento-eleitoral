@@ -13,8 +13,9 @@
 import {
   db, esc, num, taxa, horaSP, estaVelho,
   ICONS, networkIcon, calcularTermometroExecutivo, exigirLogin, carregarDiasDeSerie, calcularSobAtaque,
-  QUADRANTE_CONFIG, pctTerritorio, carregarDadosRegionais, carregarMunicipiosRegiao
-} from "./shared.js?v=2.5";
+  QUADRANTE_CONFIG, pctTerritorio, carregarDadosRegionais, carregarMunicipiosRegiao,
+  resumirSentimento
+} from "./shared.js?v=2.6";
 
 exigirLogin(async (alvo) => {
   // Consultas em paralelo para performance máxima e resiliência (M10: falha de uma não derruba o resto)
@@ -43,10 +44,31 @@ exigirLogin(async (alvo) => {
   }));
 
   const legendas = new Map();
+  const sentimentos = new Map();
+  const comentariosPorPost = new Map();
+
   if (posts.data?.length) {
-    const { data } = await db.from("posts").select("id, caption, url, format, removed_at")
-      .in("id", posts.data.map((p) => p.post_id));
-    for (const p of data ?? []) legendas.set(p.id, p);
+    const ids = posts.data.map((p) => p.post_id);
+
+    // Consultas independentes: se a analise de sentimento nao existir (sem chave de
+    // LLM), a galeria continua aparecendo com a metrica — so sem o bloco qualitativo.
+    const [leg, sent, coment] = await Promise.all([
+      db.from("posts").select("id, caption, url, format, removed_at").in("id", ids),
+      db.from("v_post_sentiment").select("*").in("post_id", ids),
+      db.from("comment_analysis").select("sentiment, comments!inner(post_id, url)").limit(400)
+    ]);
+
+    for (const p of leg.data ?? []) legendas.set(p.id, p);
+    for (const r of sent.data ?? []) sentimentos.set(r.post_id, r);
+
+    // Comentario original a um clique: guardamos so a URL. O texto nunca sai do
+    // banco porque nunca fica nele (inv. 10) — quem tem o texto e a rede social.
+    for (const a of coment.data ?? []) {
+      const pid = a.comments?.post_id;
+      if (!pid || !a.comments?.url) continue;
+      if (!comentariosPorPost.has(pid)) comentariosPorPost.set(pid, []);
+      comentariosPorPost.get(pid).push({ sentiment: a.sentiment, url: a.comments.url });
+    }
   }
 
   alvo.innerHTML = `
@@ -55,10 +77,10 @@ exigirLogin(async (alvo) => {
     ${renderizarSeletorConfronto(rankingNorm, contas.data)}
     ${renderizarSecaoRegional(dadosRegionais)}
     ${renderizarSecaoDemonstracaoIA()}
-    ${renderizarGaleriaConteudos(posts.data, legendas, contas.data)}
+    ${renderizarGaleriaConteudos(posts.data, legendas, contas.data, sentimentos, comentariosPorPost)}
   `;
 
-  configurarInteracoes(alvo, rankingNorm, contas.data, posts.data, legendas);
+  configurarInteracoes(alvo, rankingNorm, contas.data, posts.data, legendas, sentimentos, comentariosPorPost);
   configurarSecaoRegional(alvo, dadosRegionais);
   configurarDemonstracaoIA();
 });
@@ -364,7 +386,7 @@ function renderizarTabelaConfronto(ranking) {
 }
 
 // ---------------------------------------------------------------- Galeria de Conteúdos e Posts Recentes
-function renderizarGaleriaConteudos(posts, legendas, contas) {
+function renderizarGaleriaConteudos(posts, legendas, contas, sentimentos, comentariosPorPost) {
   if (!posts || posts.length === 0) {
     return "";
   }
@@ -386,13 +408,63 @@ function renderizarGaleriaConteudos(posts, legendas, contas) {
       </div>
 
       <div class="posts-grid" id="posts-grid-container">
-        ${renderizarCardsPosts(posts, legendas, mapContas, "todos")}
+        ${renderizarCardsPosts(posts, legendas, mapContas, "todos", sentimentos, comentariosPorPost)}
       </div>
     </section>
   `;
 }
 
-function renderizarCardsPosts(posts, legendas, mapContas, filtro) {
+
+// Faixa de sentimento do card. Tres estados visualmente distintos, e nenhum deles
+// e zero: analisado com amostra suficiente, analisado com amostra pequena, e nao
+// analisado. Confundir os dois ultimos com "0% negativo" e a mentira que a
+// invariante 13 existe para impedir.
+function renderizarFaixaSentimento(postId, sentimentos, comentariosPorPost) {
+  const s = resumirSentimento(sentimentos?.get(postId));
+
+  if (!s) {
+    return `
+      <div class="sentiment-row sentiment-vazio" title="Nenhum comentário analisado para este post">
+        <span>Sentimento não analisado</span>
+      </div>
+    `;
+  }
+
+  // Comentário original a um clique (critério de aceite): negativos primeiro, que
+  // é o que a campanha precisa ler antes de decidir qualquer coisa.
+  const ordem = { negativo: 0, ironico_indeterminado: 1, neutro: 2, positivo: 3 };
+  const links = (comentariosPorPost?.get(postId) ?? [])
+    .sort((a, b) => (ordem[a.sentiment] ?? 9) - (ordem[b.sentiment] ?? 9))
+    .slice(0, 3)
+    .map((c, i) => `<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" class="sentiment-link" title="Abrir o comentário original na rede (${esc(c.sentiment)})">#${i + 1}</a>`)
+    .join("");
+
+  const rodape = links
+    ? `<span class="sentiment-links">ler original: ${links}</span>`
+    : "";
+
+  if (!s.confiavel) {
+    return `
+      <div class="sentiment-row sentiment-parcial" title="Amostra pequena: a tela mostra contagem, não porcentagem">
+        <span>Amostra insuficiente — ${s.analisados} comentário${s.analisados === 1 ? "" : "s"} analisado${s.analisados === 1 ? "" : "s"}
+          (${s.positivos}+ / ${s.negativos}− / ${s.ironicos}?)</span>
+        ${rodape}
+      </div>
+    `;
+  }
+
+  return `
+    <div class="sentiment-row" title="Indicativo, não métrica de topo: o modelo erra ironia em português político">
+      <span class="sentiment-pill positivo">${s.pct_positivo}% apoio</span>
+      <span class="sentiment-pill negativo">${s.pct_negativo}% ataque</span>
+      <span class="sentiment-pill ironico">${s.pct_ironico}% ironia</span>
+      <span class="sentiment-n">${s.analisados} analisados</span>
+      ${rodape}
+    </div>
+  `;
+}
+
+function renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, comentariosPorPost) {
   let filtrados = [...posts];
 
   if (filtro === "proprio") {
@@ -417,7 +489,8 @@ function renderizarCardsPosts(posts, legendas, mapContas, filtro) {
     const isVelho = estaVelho(p.collected_at);
 
     return `
-      <a href="${esc(leg.url || '#')}" target="_blank" rel="noopener noreferrer" class="post-card ${isRemovido ? 'stale-row' : ''}">
+      <article class="post-card ${isRemovido ? 'stale-row' : ''}">
+       <a href="${esc(leg.url || '#')}" target="_blank" rel="noopener noreferrer" class="post-card-link">
         <div class="post-card-top">
           <div class="post-author-badge">
             ${networkIcon(p.network || 'youtube')}
@@ -447,13 +520,15 @@ function renderizarCardsPosts(posts, legendas, mapContas, filtro) {
           <span>Pub: ${esc(dataPub)}</span>
           ${isVelho ? '<span class="stale-warning">coleta >26h</span>' : ''}
         </div>
-      </a>
+       </a>
+       ${renderizarFaixaSentimento(p.post_id, sentimentos, comentariosPorPost)}
+      </article>
     `;
   }).join("");
 }
 
 // ---------------------------------------------------------------- Interações
-function configurarInteracoes(alvo, ranking, contas, posts, legendas) {
+function configurarInteracoes(alvo, ranking, contas, posts, legendas, sentimentos, comentariosPorPost) {
   const containerConfronto = document.getElementById("confronto-container");
   const btnCards = document.getElementById("view-cards-btn");
   const btnTable = document.getElementById("view-table-btn");
@@ -485,7 +560,7 @@ function configurarInteracoes(alvo, ranking, contas, posts, legendas) {
       c.classList.add("active");
       const filtro = c.dataset.filter;
       if (postsGrid && posts) {
-        postsGrid.innerHTML = renderizarCardsPosts(posts, legendas, mapContas, filtro);
+        postsGrid.innerHTML = renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, comentariosPorPost);
       }
     });
   });
@@ -567,7 +642,7 @@ function configurarDemonstracaoIA() {
       return;
     }
 
-    const { carregarConfigIA, analisarAmostraPolitica } = await import("./ai-service.js?v=2.5");
+    const { carregarConfigIA, analisarAmostraPolitica } = await import("./ai-service.js?v=2.6");
     const cfg = carregarConfigIA();
 
     resultBox.innerHTML = `

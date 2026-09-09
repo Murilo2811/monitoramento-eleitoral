@@ -1789,3 +1789,69 @@ table.war-table td.n {
   font-family: var(--font-mono, monospace);
   color: var(--text-muted, #94a3b8);
 }
+
+/* ------------------------------------------------ faixa de sentimento do card */
+/* O card virou <article> com um <a> dentro: link dentro de link e HTML invalido,
+   e a faixa de sentimento precisa dos proprios links para o comentario original. */
+.post-card-link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  text-decoration: none;
+  color: inherit;
+}
+
+.sentiment-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+}
+
+/* Ausencia de analise nao pode parecer um numero baixo: sem cor de metrica, em
+   itálico, e com o texto dizendo o que e (invariante 7). */
+.sentiment-vazio {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.sentiment-parcial {
+  color: var(--status-warning);
+}
+
+.sentiment-pill {
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--radius-sm);
+  font-weight: 700;
+  font-family: var(--font-mono);
+}
+
+.sentiment-pill.positivo { background: rgba(34, 197, 94, 0.12);  color: var(--status-ok); }
+.sentiment-pill.negativo { background: rgba(239, 68, 68, 0.12);  color: var(--status-danger); }
+.sentiment-pill.ironico  { background: rgba(234, 179, 8, 0.12);  color: var(--status-warning); }
+
+.sentiment-n {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.sentiment-links {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+  color: var(--text-muted);
+}
+
+.sentiment-link {
+  color: var(--brand-blue);
+  text-decoration: none;
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.sentiment-link:hover { text-decoration: underline; }

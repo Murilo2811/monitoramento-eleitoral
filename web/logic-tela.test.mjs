@@ -41,3 +41,34 @@ const comNulos = [...normais, { id: "z", likes: null, comments: null }];
 assert.deepEqual(calcularSobAtaque(comNulos), []);
 
 console.log("logic-tela: todos os testes passaram");
+
+// ---------------------------------------------------------------- sentimento
+{
+  const { resumirSentimento, PISO_SENTIMENTO } = await import("./logic-tela.js");
+
+  // Sem análise: null. Quem chama mostra ausência, nunca zero.
+  assert.equal(resumirSentimento(null), null);
+  assert.equal(resumirSentimento({ analisados: 0 }), null);
+
+  // Abaixo do piso: contagem sim, percentual não.
+  const pouco = resumirSentimento({ analisados: 3, positivos: 0, negativos: 3, ironicos: 0 });
+  assert.equal(pouco.confiavel, false);
+  assert.equal(pouco.pct_negativo, undefined, "percentual sobre amostra minuscula nao pode existir");
+  assert.equal(pouco.negativos, 3);
+
+  const ok = resumirSentimento({ analisados: 20, positivos: 12, negativos: 5, ironicos: 3 });
+  assert.equal(ok.confiavel, true);
+  assert.equal(ok.pct_positivo, 60);
+  assert.equal(ok.dominante, "positivo");
+
+  const atacado = resumirSentimento({ analisados: 20, positivos: 4, negativos: 14, ironicos: 2 });
+  assert.equal(atacado.dominante, "negativo");
+
+  // Ironia dominante não é lida como negativo: o modelo erra ironia de propósito
+  // declarado, e a categoria de duvida existe para isso.
+  const ironico = resumirSentimento({ analisados: 20, positivos: 5, negativos: 6, ironicos: 9 });
+  assert.equal(ironico.dominante, "ironico_indeterminado");
+
+  assert.ok(PISO_SENTIMENTO >= 10);
+  console.log("sentimento: piso e dominancia ok");
+}

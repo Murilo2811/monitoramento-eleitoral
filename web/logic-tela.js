@@ -41,3 +41,47 @@ export function modoDaTela(diasDeSerie, temRanking) {
   if (diasDeSerie === null || diasDeSerie === undefined) return "semanal";
   return diasDeSerie < DIAS_PARA_VEREDITO_SEMANAL ? "reta_final" : "semanal";
 }
+
+// Piso de exibição de sentimento. Abaixo disto a tela diz "amostra insuficiente"
+// e mostra a contagem crua — nunca percentual. Dois comentários negativos em dois
+// analisados dariam "100% negativo", que é aritmeticamente correto e factualmente
+// uma invenção. É a mesma regra do piso geográfico (§ 2.4 da spec).
+export const PISO_SENTIMENTO = 10;
+
+/**
+ * Resume uma linha de v_post_sentiment para a tela.
+ *
+ * Devolve `null` quando não há análise nenhuma — e ausência não é zero, então quem
+ * chama tem de renderizar "não analisado", não "0% negativo". Com análise abaixo do
+ * piso, devolve `confiavel: false` e sem percentual: a contagem aparece, a
+ * porcentagem não.
+ */
+export function resumirSentimento(linha, { piso = PISO_SENTIMENTO } = {}) {
+  const n = Number(linha?.analisados ?? 0);
+  if (!linha || !(n > 0)) return null;
+
+  const parte = (v) => Math.round((Number(v ?? 0) / n) * 100);
+  const positivos = Number(linha.positivos ?? 0);
+  const negativos = Number(linha.negativos ?? 0);
+  const ironicos = Number(linha.ironicos ?? 0);
+
+  if (n < piso) {
+    return { analisados: n, confiavel: false, positivos, negativos, ironicos };
+  }
+
+  return {
+    analisados: n,
+    confiavel: true,
+    positivos,
+    negativos,
+    ironicos,
+    pct_positivo: parte(positivos),
+    pct_negativo: parte(negativos),
+    pct_ironico: parte(ironicos),
+    // Ironia dominante não vira "negativo": o modelo erra ironia em português
+    // político, e é justamente por isso que a categoria de dúvida existe.
+    dominante: ironicos >= Math.max(positivos, negativos)
+      ? "ironico_indeterminado"
+      : (negativos > positivos ? "negativo" : "positivo"),
+  };
+}

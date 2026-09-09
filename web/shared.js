@@ -9,7 +9,7 @@ import {
   testarConexaoIA,
   buscarModelosDoProvedor,
   analisarAmostraPolitica
-} from "./ai-service.js?v=2.5";
+} from "./ai-service.js?v=2.6";
 
 export { AI_PROVIDERS, carregarConfigIA, salvarConfigIA, testarConexaoIA, buscarModelosDoProvedor, analisarAmostraPolitica };
 
@@ -88,8 +88,20 @@ export function networkIcon(net) {
 // semanal compara com a semana anterior, e semana anterior que não existe não
 // pode ser comparada. Sem isto, uma instalação recém-ligada mostraria "semana
 // estável" — uma afirmação sobre um período que ninguém mediu.
-import { DIAS_PARA_VEREDITO_SEMANAL, calcularSobAtaque, modoDaTela } from "./logic-tela.js";
-export { DIAS_PARA_VEREDITO_SEMANAL, calcularSobAtaque, modoDaTela };
+import {
+  DIAS_PARA_VEREDITO_SEMANAL,
+  PISO_SENTIMENTO,
+  calcularSobAtaque,
+  modoDaTela,
+  resumirSentimento,
+} from "./logic-tela.js";
+export {
+  DIAS_PARA_VEREDITO_SEMANAL,
+  PISO_SENTIMENTO,
+  calcularSobAtaque,
+  modoDaTela,
+  resumirSentimento,
+};
 
 export async function carregarDiasDeSerie() {
   const { data, error } = await db

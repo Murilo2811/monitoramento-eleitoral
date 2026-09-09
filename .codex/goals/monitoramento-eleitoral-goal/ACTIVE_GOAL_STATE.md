@@ -2,7 +2,7 @@
 status: active
 owner_mode: goal
 objective: "grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0"
-updated_at: 2026-09-09T10:46:35-03:00
+updated_at: 2026-09-09T10:55:21-03:00
 adapter_id: monitoramento-eleitoral-goal
 ---
 
@@ -72,8 +72,10 @@ grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0
   <!-- loopx:todo todo_id=todo_d40a749ad906 status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao completion_continuation=active_goal evidence=commit%20665987e:%20supabase%2Ffunctions%2Fingest-apify%20%2B%20_shared%2Fcoleta.ts%20%2B%20migracao%200008%20%2B%20send-alerts completed_at=2026-09-09T10:46:33-03:00 updated_at=2026-09-09T10:46:33-03:00 completion_turn_key=local_completion_9c75d9107978382ff58d414327c2cadd -->
 - [x] [P1] Fase 1: alerta por e-mail apos 2 falhas seguidas da mesma rede, em funcao isolada e trocavel
   <!-- loopx:todo todo_id=todo_1c6e46e37c24 status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao completion_continuation=active_goal evidence=commit%20665987e:%20supabase%2Ffunctions%2Fingest-apify%20%2B%20_shared%2Fcoleta.ts%20%2B%20migracao%200008%20%2B%20send-alerts completed_at=2026-09-09T10:46:34-03:00 updated_at=2026-09-09T10:46:34-03:00 completion_turn_key=local_completion_7fff57b2fc39d49bea4a993438c6a018 -->
-- [ ] [P2] Fase 2: pipeline de comentarios (comment_queue por 7 dias) alimentando comment_analysis e post_geo_signals, para o modulo regional deixar de ter sinal zero
-  <!-- loopx:todo todo_id=todo_825066880e65 status=open task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao updated_at=2026-09-09T10:29:16-03:00 -->
+- [x] [P2] Fase 2: pipeline de comentarios (comment_queue por 7 dias) alimentando comment_analysis e post_geo_signals, para o modulo regional deixar de ter sinal zero
+  <!-- loopx:todo todo_id=todo_825066880e65 status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao successor_todo_ids=todo_f0645ae515da completion_continuation=successor evidence=commit%202be5c0c:%20_shared%2Famostragem.ts%20%2B%20analyze-comments%20%2B%20migracao%200009%3B%20post_geo_signals%20passa%20a%20ser%20alimentada completed_at=2026-09-09T10:55:21-03:00 updated_at=2026-09-09T10:55:21-03:00 completion_turn_key=local_completion_d93cb14c4ec089e7854350882b3cace5 -->
+- [ ] [P1] Tela: exibir sentimento e sinal geografico usando v_post_sentiment, com o total de analisados ao lado e comentario original a um clique; nunca percentual sobre amostra minuscula
+  <!-- loopx:todo todo_id=todo_f0645ae515da status=open task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao unblocks_todo_id=todo_825066880e65 updated_at=2026-09-09T10:55:21-03:00 -->
 
 ## Next Action
 
