@@ -106,8 +106,8 @@ export function graficoBarras({
   }).join("");
 
   return `
-    <svg viewBox="0 0 ${largura} ${altura}" width="100%" height="auto" role="img"
-         font-family="system-ui, -apple-system, sans-serif" style="overflow:visible;">
+    <svg viewBox="0 0 ${largura} ${altura}" width="100%" role="img"
+         font-family="system-ui, -apple-system, sans-serif" style="height:auto; overflow:visible;">
       <g transform="translate(0,14)">
         <line x1="${margemEsq}" y1="-8" x2="${margemEsq}" y2="${fundo + 6}"
               stroke="rgba(255,255,255,0.16)" stroke-width="1"></line>
@@ -180,8 +180,8 @@ export function graficoColunas({
     </g>`;
 
   return `
-    <svg viewBox="0 0 ${largura} ${altura}" width="100%" height="auto" role="img"
-         font-family="system-ui, -apple-system, sans-serif" style="overflow:visible;">
+    <svg viewBox="0 0 ${largura} ${altura}" width="100%" role="img"
+         font-family="system-ui, -apple-system, sans-serif" style="height:auto; overflow:visible;">
       <line x1="${margemEsq}" y1="${alturaPlot}" x2="${largura - margemDir}" y2="${alturaPlot}"
             stroke="rgba(255,255,255,0.16)" stroke-width="1"></line>
       ${colunas}

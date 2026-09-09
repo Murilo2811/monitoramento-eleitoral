@@ -76,6 +76,8 @@ export const ICONS = {
   shield: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>`,
   cpu: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"></rect><rect x="9" y="9" width="6" height="6"></rect><line x1="9" y1="1" x2="9" y2="4"></line><line x1="15" y1="1" x2="15" y2="4"></line><line x1="9" y1="20" x2="9" y2="23"></line><line x1="15" y1="20" x2="15" y2="23"></line><line x1="20" y1="9" x2="23" y2="9"></line><line x1="20" y1="14" x2="23" y2="14"></line><line x1="1" y1="9" x2="4" y2="9"></line><line x1="1" y1="14" x2="4" y2="14"></line></svg>`,
   refresh: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg>`,
+  info: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>`,
+  x: `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`,
 };
 
 export function networkIcon(net) {
@@ -255,9 +257,21 @@ export async function exigirLogin(aoEntrar) {
         <button type="submit" class="btn-primary" style="justify-content:center; padding:0.65rem; font-size:0.88rem; margin-top:0.5rem;">
           Acessar Sala de Situação
         </button>
+        <button type="button" id="btn-demo-login" class="btn-ghost" style="justify-content:center; padding:0.45rem; font-size:0.78rem; margin-top:0.4rem; color:var(--accent-blue); border:1px dashed var(--border-subtle); width:100%; cursor:pointer;">
+          🔑 Usar acesso de demonstração local
+        </button>
         <p id="erro-login" style="color:var(--status-danger); font-size:0.78rem; text-align:center; min-height:1.2em;" role="alert"></p>
       </form>
     </div>`;
+
+  const btnDemo = document.getElementById("btn-demo-login");
+  if (btnDemo) {
+    btnDemo.addEventListener("click", () => {
+      document.getElementById("login-email").value = "teste.painel@eleitoral2026.com";
+      document.getElementById("login-senha").value = "Password@2026!";
+      document.getElementById("login").querySelector("button[type=submit]").click();
+    });
+  }
 
   document.getElementById("login").addEventListener("submit", async (ev) => {
     ev.preventDefault();

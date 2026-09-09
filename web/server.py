@@ -85,13 +85,29 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
 
 def main():
     socketserver.TCPServer.allow_reuse_address = True
-    with socketserver.TCPServer(("", PORT), LocalAppHandler) as httpd:
-        print(f"Servidor Eleitoral ativo em http://127.0.0.1:{PORT}")
-        print("Proxy de IA ativo para contornar CORS de APIs remotas.")
-        try:
-            httpd.serve_forever()
-        except KeyboardInterrupt:
-            print("\nServidor encerrado.")
+    try:
+        with socketserver.TCPServer(("", PORT), LocalAppHandler) as httpd:
+            print(f"Servidor Eleitoral ativo em http://127.0.0.1:{PORT}")
+            print("Proxy de IA ativo para contornar CORS de APIs remotas.")
+            print("Pressione Ctrl+C para encerrar.")
+            try:
+                httpd.serve_forever()
+            except KeyboardInterrupt:
+                print("\nServidor encerrado.")
+    except OSError as e:
+        if "10048" in str(e) or "already in use" in str(e).lower():
+            print(f"\n=======================================================")
+            print(f"Servidor Eleitoral ja esta ATIVO em http://127.0.0.1:{PORT}")
+            print(f"O painel ja pode ser acessado no seu navegador.")
+            print(f"=======================================================\n")
+            try:
+                import time
+                while True:
+                    time.sleep(1)
+            except KeyboardInterrupt:
+                pass
+        else:
+            raise e
 
 if __name__ == '__main__':
     main()
