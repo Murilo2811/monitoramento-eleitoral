@@ -1873,3 +1873,132 @@ table.war-table td.n {
 /* Sem regua de comparacao: cinza, sem cor de veredito. O numero existe, o
    julgamento nao — e cor de status sugeriria um julgamento que ninguem fez. */
 .arranque-selo.neutro    { background: rgba(255, 255, 255, 0.04); color: var(--text-muted); }
+
+/* ============================================================
+   Confronto por rede e porte (invariante 12), cards de 3 abas,
+   gráficos em SVG e calor do mapa.
+   Tom sóbrio de propósito: a urgência da tela mora num lugar só
+   (o bloco "sob ataque agora"). Vermelho em toda parte vira ruído.
+   ============================================================ */
+
+.confronto-grupos { display: flex; flex-direction: column; gap: 1.75rem; }
+
+.grupo-rede {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 1.25rem 1.35rem 1.4rem;
+}
+
+.grupo-rede-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.35rem; }
+.grupo-rede-head h4 { font-size: 1.02rem; font-weight: 700; color: var(--text-primary); margin: 0; }
+.grupo-rede-contagem {
+  margin-left: auto; font-size: 0.72rem; color: var(--text-muted);
+  font-family: var(--font-mono); letter-spacing: 0.01em;
+}
+
+.grafico-wrap { margin: 0.9rem 0 0.5rem; padding: 0.5rem 0.25rem 0.25rem; overflow-x: auto; }
+
+.nota-comparabilidade {
+  font-size: 0.79rem; line-height: 1.55; color: var(--text-secondary);
+  margin: 0.7rem 0 0; padding-left: 0.7rem;
+  border-left: 2px solid var(--border-strong);
+}
+.nota-comparabilidade.destaque { border-left-color: var(--status-warning); color: var(--text-primary); }
+.nota-comparabilidade strong { color: var(--text-primary); font-weight: 600; }
+
+/* --- cards de conta --- */
+.account-card.fora-de-faixa { opacity: 0.82; border-style: dashed; }
+.role-tag.alerta { color: var(--status-warning); border-color: rgba(245, 158, 11, 0.4); }
+
+.card-abas {
+  display: flex; gap: 0.25rem; margin: 0.9rem 0 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.card-aba {
+  flex: 1; appearance: none; background: none; border: 0; cursor: pointer;
+  padding: 0.5rem 0.3rem; font-family: inherit; font-size: 0.74rem; font-weight: 600;
+  color: var(--text-muted); border-bottom: 2px solid transparent;
+  transition: color var(--transition-fast), border-color var(--transition-fast);
+}
+.card-aba:hover { color: var(--text-secondary); }
+.card-aba.ativa { color: var(--text-primary); border-bottom-color: var(--brand-blue); }
+
+.card-aba-painel { display: none; padding-top: 0.9rem; }
+.card-aba-painel.ativo { display: block; }
+
+.metrica-explicada { margin-bottom: 0.85rem; }
+.metrica-topo { display: flex; align-items: baseline; gap: 0.5rem; }
+.metrica-valor {
+  font-family: var(--font-mono); font-size: 1.35rem; font-weight: 700;
+  color: var(--text-primary); letter-spacing: -0.01em;
+}
+.metrica-nome {
+  font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.06em; color: var(--text-muted);
+}
+.metrica-glossa {
+  font-size: 0.75rem; line-height: 1.5; color: var(--text-secondary);
+  margin: 0.25rem 0 0;
+}
+
+.card-veredito {
+  margin: 0.9rem 0 0; padding-top: 0.75rem;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.79rem; line-height: 1.5; color: var(--text-primary); font-weight: 500;
+}
+
+/* Estado de ausência DESENHADO: não é erro, é a condição de destravamento.
+   É o que permite a aba existir sem inventar número (invariante 13). */
+.aguardando {
+  border: 1px dashed var(--border-strong); border-radius: var(--radius-md);
+  padding: 0.95rem 1rem; background: rgba(255, 255, 255, 0.015);
+}
+.aguardando-titulo {
+  display: block; font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.06em; color: var(--text-secondary); margin-bottom: 0.5rem;
+}
+.aguardando p { font-size: 0.76rem; line-height: 1.55; color: var(--text-secondary); margin: 0 0 0.5rem; }
+.aguardando p:last-child { margin-bottom: 0; }
+.aguardando strong { color: var(--text-primary); font-weight: 600; }
+.aguardando-condicao {
+  padding-top: 0.5rem; border-top: 1px solid var(--border-subtle);
+  color: var(--brand-cyan) !important;
+}
+.aguardando-condicao strong { color: var(--brand-cyan) !important; }
+
+/* --- calor do mapa --- */
+.mapa-seletor { display: flex; gap: 0.4rem; margin-bottom: 0.85rem; flex-wrap: wrap; }
+.mapa-var {
+  appearance: none; cursor: pointer; font-family: inherit;
+  font-size: 0.72rem; font-weight: 600; padding: 0.38rem 0.7rem;
+  border-radius: var(--radius-sm); border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated); color: var(--text-secondary);
+  transition: all var(--transition-fast);
+}
+.mapa-var:hover:not(:disabled) { color: var(--text-primary); border-color: var(--border-strong); }
+.mapa-var.ativa {
+  color: var(--text-primary); border-color: var(--border-accent);
+  background: rgba(59, 130, 246, 0.14);
+}
+.mapa-var:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.regiao-path { cursor: pointer; transition: stroke var(--transition-fast); }
+.regiao-path:hover { stroke: var(--text-primary); stroke-width: 1.6; }
+
+.legend-titulo {
+  display: block; font-size: 0.72rem; font-weight: 700; color: var(--text-secondary);
+  text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.5rem;
+}
+.rampa-calor { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem; }
+.rampa-faixa {
+  flex: 1; height: 8px; border-radius: 4px;
+  background: linear-gradient(90deg, rgba(59,130,246,0.12), rgba(59,130,246,0.92));
+}
+.rampa-extremo { font-size: 0.68rem; color: var(--text-muted); }
+.map-legend-hachura {
+  width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0;
+  border: 1px solid var(--border-strong);
+  background: repeating-linear-gradient(45deg,
+    rgba(148,163,184,0.34) 0 1.4px, rgba(148,163,184,0.06) 1.4px 6px);
+}

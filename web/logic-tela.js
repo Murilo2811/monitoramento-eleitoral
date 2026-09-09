@@ -131,3 +131,114 @@ export function compararArranque(arranque, medianaDaConta, { minPosts = MIN_POST
     veredito: diferenca >= 20 ? "acima" : (diferenca <= -20 ? "abaixo" : "no_padrao"),
   };
 }
+
+// ---------------------------------------------------------------- invariante 12
+
+// Duas contas só são páreo quando estão na mesma ordem de grandeza de
+// seguidores. A view `v_normalized_ranking` já entrega `faixa` =
+// floor(log10(seguidores)), mas comparar por igualdade de faixa cria um
+// artefato de fronteira: 899.200 (faixa 5) e 1.100.000 (faixa 6) seriam
+// "incomparáveis" por 1,22x de diferença, enquanto 127.000 e 990.000 (ambas
+// faixa 5) seriam páreo por 7,8x. A fronteira do log10 não é a fronteira do
+// fato.
+//
+// A razão direta entre seguidores não tem esse artefato. 3x é o corte: abaixo
+// disso a diferença de taxa ainda é atribuível a desempenho; acima, a taxa
+// passa a medir sobretudo o tamanho do denominador.
+export const RAZAO_MAXIMA_DE_PORTE = 3;
+
+// Piso da invariante 12: abaixo disto a taxa é ruído de conhecidos, não sinal.
+export const PISO_SEGUIDORES = 1000;
+
+export function taxaEhExibivel(conta) {
+  if (!conta) return false;
+  if (conta.taxa_e_confiavel === false) return false;
+  return Number(conta.followers) >= PISO_SEGUIDORES;
+}
+
+// Razão de porte entre duas contas, sempre >= 1 (a ordem não importa).
+export function razaoDePorte(a, b) {
+  const x = Number(a), y = Number(b);
+  if (!(x > 0) || !(y > 0)) return Infinity;
+  return x > y ? x / y : y / x;
+}
+
+// Divide o ranking em grupos por rede e, dentro de cada rede, separa quem é
+// páreo da conta própria de quem está fora de faixa.
+//
+// A rede é o primeiro corte, sempre: comparar entre redes é tão errado quanto
+// comparar entre portes, porque a taxa de um vídeo do YouTube e a de um vídeo
+// do TikTok medem comportamentos de plataforma diferentes.
+//
+// Devolve: [{ network, proprio, pareo[], foraDeFaixa[], semAncora }]
+//   pareo       — contas comparáveis com a própria (a própria inclusa)
+//   foraDeFaixa — contas reais, de outro porte: viram linha de referência
+//                 rotulada, nunca posição de ranking
+//   semAncora   — true quando não há conta própria na rede. Sem âncora não há
+//                 com o que comparar, e o grupo inteiro vira referência.
+export function agruparPorComparabilidade(ranking, { razaoMaxima = RAZAO_MAXIMA_DE_PORTE } = {}) {
+  const porRede = new Map();
+  for (const c of ranking ?? []) {
+    if (!porRede.has(c.network)) porRede.set(c.network, []);
+    porRede.get(c.network).push(c);
+  }
+
+  const grupos = [];
+  for (const [network, contas] of porRede) {
+    const proprio = contas.find((c) => c.role === "proprio") ?? null;
+
+    if (!proprio) {
+      grupos.push({
+        network, proprio: null, semAncora: true, pareo: [],
+        foraDeFaixa: contas.map((c) => ({ ...c, razao: null, maior: null })),
+      });
+      continue;
+    }
+
+    const pareo = [];
+    const foraDeFaixa = [];
+    for (const c of contas) {
+      const razao = razaoDePorte(c.followers, proprio.followers);
+      if (c.account_id === proprio.account_id || razao <= razaoMaxima) {
+        pareo.push(c);
+      } else {
+        foraDeFaixa.push({ ...c, razao, maior: Number(c.followers) > Number(proprio.followers) });
+      }
+    }
+
+    // Maior taxa primeiro. A conta própria não é promovida artificialmente:
+    // se ela está em último no seu próprio páreo, é isso que a tela mostra.
+    pareo.sort((a, b) => (b.mobilizacao_pct ?? -1) - (a.mobilizacao_pct ?? -1));
+    foraDeFaixa.sort((a, b) => Number(b.followers) - Number(a.followers));
+
+    grupos.push({ network, proprio, semAncora: false, pareo, foraDeFaixa });
+  }
+
+  // Rede com mais páreo primeiro: é onde a comparação tem mais o que dizer.
+  grupos.sort((a, b) => b.pareo.length - a.pareo.length);
+  return grupos;
+}
+
+// ---------------------------------------------------------------- desempenho de conteúdo
+
+// Ordena posts por engajamento e devolve os melhores, mais a mediana.
+//
+// A mediana é o que impede a leitura ingênua do topo: sem ela, um post de 12
+// mil curtidas parece excelente mesmo numa conta que faz 15 mil de rotina.
+// É a mesma ideia do `compararArranque` acima — número sozinho não informa,
+// número contra a régua da própria conta informa.
+export function resumirDesempenhoDePosts(posts, { topo = 6 } = {}) {
+  const validos = (posts ?? [])
+    .filter((p) => p.likes !== null && p.likes !== undefined)
+    .map((p) => ({ ...p, engajamento: Number(p.likes) + Number(p.comments ?? 0) }));
+
+  if (validos.length === 0) return { melhores: [], mediana: null, total: 0 };
+
+  const ordenados = [...validos].sort((a, b) => b.engajamento - a.engajamento);
+  const escala = validos.map((p) => p.engajamento).sort((a, b) => a - b);
+  const mediana = escala.length % 2
+    ? escala[(escala.length - 1) / 2]
+    : (escala[escala.length / 2 - 1] + escala[escala.length / 2]) / 2;
+
+  return { melhores: ordenados.slice(0, topo), mediana, total: validos.length };
+}

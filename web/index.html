@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Monitor de Engajamento Eleitoral — War Room</title>
-  <link rel="stylesheet" href="./style.css?v=2.3">
+  <link rel="stylesheet" href="./style.css?v=3.0">
 </head>
 <body>
 <div id="app"></div>
@@ -14,8 +14,10 @@ import {
   db, esc, num, taxa, horaSP, estaVelho,
   ICONS, networkIcon, calcularTermometroExecutivo, exigirLogin, carregarDiasDeSerie, calcularSobAtaque,
   QUADRANTE_CONFIG, pctTerritorio, carregarDadosRegionais, carregarMunicipiosRegiao,
-  resumirSentimento, compararArranque
-} from "./shared.js?v=2.7";
+  resumirSentimento, compararArranque,
+  agruparPorComparabilidade, resumirDesempenhoDePosts, taxaEhExibivel
+} from "./shared.js?v=2.8";
+import { graficoBarras, graficoColunas, corDeCalor, fmtTaxa, fmtInteiro } from "./graficos.js?v=1.0";
 
 exigirLogin(async (alvo) => {
   // Consultas em paralelo para performance máxima e resiliência (M10: falha de uma não derruba o resto)
@@ -84,12 +86,14 @@ exigirLogin(async (alvo) => {
     ${renderizarSeletorConfronto(rankingNorm, contas.data)}
     ${renderizarSecaoRegional(dadosRegionais)}
     ${renderizarSecaoDemonstracaoIA()}
+    ${renderizarDesempenhoConteudo(posts.data, contas.data)}
     ${renderizarGaleriaConteudos(posts.data, legendas, contas.data, sentimentos, comentariosPorPost, arranques, medianasArranque)}
   `;
 
   configurarInteracoes(alvo, rankingNorm, contas.data, posts.data, legendas, sentimentos, comentariosPorPost, arranques, medianasArranque);
   configurarSecaoRegional(alvo, dadosRegionais);
   configurarDemonstracaoIA();
+  configurarAbasEMapa(alvo);
 });
 
 // ---------------------------------------------------------------- Saúde da Coleta (M8)
@@ -275,77 +279,182 @@ function renderizarSeletorConfronto(ranking, contas) {
 }
 
 // Renderiza os Cards de Confronto
+//
+// Invariante 12 na prática: a REDE é o primeiro corte (a taxa de um vídeo do
+// YouTube e a de um do TikTok medem comportamentos de plataforma diferentes),
+// e dentro da rede só entra no ranking quem está na mesma ordem de grandeza de
+// seguidores. Quem está fora não some da tela — vira linha de referência
+// rotulada. Presente, nomeado, e fora do páreo.
 function renderizarCardsConfronto(ranking) {
-  const maxMob = Math.max(...ranking.map((r) => r.mobilizacao_pct || 0), 0.01);
-  const maxVaid = Math.max(...ranking.map((r) => r.vaidade_pct || 0), 0.01);
+  const grupos = agruparPorComparabilidade(ranking);
+  if (!grupos.length) return "";
+  return `<div class="confronto-grupos">${grupos.map(renderizarGrupoDeRede).join("")}</div>`;
+}
 
-  // Coloca a nossa conta em primeiro lugar
-  const ordenados = [...ranking].sort((a, b) => (b.role === "proprio" ? 1 : 0) - (a.role === "proprio" ? 1 : 0));
+const NOME_DA_REDE = { youtube: "YouTube", tiktok: "TikTok", instagram: "Instagram", x: "X" };
+
+function razaoLegivel(razao) {
+  if (razao === null || razao === undefined || !Number.isFinite(razao)) return "—";
+  return razao.toFixed(1).replace(".", ",");
+}
+
+function renderizarGrupoDeRede(g) {
+  const nomeRede = NOME_DA_REDE[g.network] || g.network;
+
+  // As barras comparam só o páreo. As contas fora de faixa entram como linha
+  // tracejada: dá para ver onde elas estão sem fingir que é a mesma corrida.
+  const itens = g.pareo.map((c) => ({
+    rotulo: c.display_name || c.handle,
+    subtitulo: `${fmtInteiro(c.followers) ?? "sem base"} seguidores`,
+    valor: taxaEhExibivel(c) ? c.mobilizacao_pct : null,
+    destaque: c.role === "proprio",
+  }));
+
+  const referencias = g.foraDeFaixa
+    .filter((c) => taxaEhExibivel(c) && c.mobilizacao_pct !== null && c.mobilizacao_pct !== undefined)
+    .map((c) => ({
+      rotulo: `${c.display_name || c.handle} · ${razaoLegivel(c.razao)}× ${c.maior ? "maior" : "menor"}`,
+      valor: c.mobilizacao_pct,
+    }));
+
+  const grafico = graficoBarras({ itens, referencias, formatar: fmtTaxa });
+
+  const avisoFora = g.foraDeFaixa.length ? `
+    <p class="nota-comparabilidade">
+      ${g.foraDeFaixa.map((c) => `<strong>${esc(c.display_name || c.handle)}</strong> (${num(c.followers)} seguidores, ${esc(razaoLegivel(c.razao))}× ${c.maior ? "maior" : "menor"})`).join(" e ")}
+      ${g.foraDeFaixa.length > 1 ? "estão" : "está"} fora da faixa de porte e aparece${g.foraDeFaixa.length > 1 ? "m" : ""}
+      como linha de referência, não como posição de ranking. Taxa entre portes diferentes é
+      aritmeticamente correta e factualmente falsa: quem tem menos seguidores divide por um
+      denominador menor e ganha sempre.
+    </p>` : "";
+
+  const semPareo = (g.pareo.length <= 1 && !g.semAncora) ? `
+    <p class="nota-comparabilidade destaque">
+      No ${esc(nomeRede)} a campanha <strong>não tem páreo de porte equivalente</strong> entre os perfis
+      monitorados. O ranking desta rede tem uma linha só — e isso é o achado, não uma falha da coleta.
+    </p>` : "";
+
+  const semAncora = g.semAncora ? `
+    <p class="nota-comparabilidade">
+      Nenhuma conta própria monitorada nesta rede. Sem âncora não há com o que comparar,
+      então os perfis abaixo aparecem apenas como referência.
+    </p>` : "";
 
   return `
-    <div class="confronto-grid">
-      ${ordenados.map((r) => {
-        const isProprio = r.role === "proprio";
-        const mobVal = r.mobilizacao_pct ?? 0;
-        const vaidVal = r.vaidade_pct ?? 0;
-        const pctMob = Math.min((mobVal / maxMob) * 100, 100);
-        const pctVaid = Math.min((vaidVal / maxVaid) * 100, 100);
+    <div class="grupo-rede">
+      <div class="grupo-rede-head">
+        ${networkIcon(g.network)}
+        <h4>${esc(nomeRede)}</h4>
+        <span class="grupo-rede-contagem">${g.pareo.length} no páreo${g.foraDeFaixa.length ? ` · ${g.foraDeFaixa.length} fora de faixa` : ""}</span>
+      </div>
+      ${grafico
+        ? `<div class="grafico-wrap">${grafico}</div>`
+        : `<p class="nota-comparabilidade">Sem taxa calculável nesta rede — falta base de seguidores coletada.</p>`}
+      ${semAncora}${semPareo}${avisoFora}
+      <div class="confronto-grid">
+        ${[...g.pareo, ...g.foraDeFaixa].map((c) => renderizarCardConta(c, g)).join("")}
+      </div>
+    </div>
+  `;
+}
 
-        return `
-          <div class="account-card ${isProprio ? 'proprio' : ''}">
-            <div class="card-account-header">
-              <div class="account-network-icon">
-                ${networkIcon(r.network)}
-              </div>
-              <div class="account-meta-text">
-                <span class="account-name">${esc(r.display_name || r.handle)}</span>
-                <div class="account-handle-row">
-                  <span>${esc(r.handle)}</span>
-                  ${r.uf ? `<span class="role-tag">${esc(r.uf)}</span>` : ''}
-                  <span class="role-tag">${esc(r.role === 'proprio' ? 'Titular' : r.role)}</span>
-                </div>
-              </div>
-            </div>
+// Card de conta com três abas, como pedido: o número, o que mudou, o que fazer.
+// As duas últimas não têm dado hoje — e por isso mostram a CONDIÇÃO que as
+// destrava, em vez de um zero ou de um exemplo. Invariante 13: nenhum número
+// exibido pode ser inventado por fallback.
+function renderizarCardConta(r, grupo) {
+  const isProprio = r.role === "proprio";
+  const foraDeFaixa = r.razao !== undefined && r.razao !== null;
+  const exibivel = taxaEhExibivel(r);
 
-            <div class="card-stats-row">
-              <div class="stat-item">
-                <span class="stat-label">Seguidores</span>
-                <span class="stat-num">${num(r.followers)}</span>
-              </div>
-              <div class="stat-item">
-                <span class="stat-label">Posts (7d)</span>
-                <span class="stat-num">${num(r.posts_7d)}</span>
-              </div>
-              <div class="stat-item">
-                <span class="stat-label">Total Vídeos</span>
-                <span class="stat-num">${num(r.posts_count)}</span>
-              </div>
-            </div>
+  // O julgamento do patamar sai da posição dentro do próprio páreo — nunca de
+  // um benchmark de mercado inventado.
+  let veredito;
+  if (foraDeFaixa) {
+    veredito = `Fora da faixa de porte (${esc(razaoLegivel(r.razao))}× ${r.maior ? "maior" : "menor"}). Serve de referência, não de páreo.`;
+  } else if (!exibivel) {
+    veredito = "Sem base de seguidores coletada nesta rede — a taxa não pode ser calculada, e um percentual aqui seria inventado.";
+  } else if (grupo.pareo.length <= 1) {
+    veredito = "Único perfil da sua faixa de porte nesta rede. Sem páreo, o número serve de linha de base para as próximas coletas.";
+  } else {
+    const pos = grupo.pareo.findIndex((c) => c.account_id === r.account_id) + 1;
+    veredito = `${pos}º de ${grupo.pareo.length} entre os comparáveis desta rede.`;
+  }
 
-            <div class="rate-bars">
-              <div class="rate-bar-item">
-                <div class="rate-bar-label">
-                  <span>Mobilização</span>
-                  <span>${taxa(r.mobilizacao_pct)}</span>
-                </div>
-                <div class="progress-track">
-                  <div class="progress-fill mob" style="width: ${pctMob}%;"></div>
-                </div>
-              </div>
+  const mobAproximada = r.mobilizacao_e_completa === false;
 
-              <div class="rate-bar-item">
-                <div class="rate-bar-label">
-                  <span>Taxa de Vaidade</span>
-                  <span>${taxa(r.vaidade_pct)}</span>
-                </div>
-                <div class="progress-track">
-                  <div class="progress-fill vaidade" style="width: ${pctVaid}%;"></div>
-                </div>
-              </div>
-            </div>
+  return `
+    <div class="account-card ${isProprio ? "proprio" : ""} ${foraDeFaixa ? "fora-de-faixa" : ""}">
+      <div class="card-account-header">
+        <div class="account-network-icon">${networkIcon(r.network)}</div>
+        <div class="account-meta-text">
+          <span class="account-name">${esc(r.display_name || r.handle)}</span>
+          <div class="account-handle-row">
+            <span>${esc(r.handle)}</span>
+            <span class="role-tag">${esc(r.role === "proprio" ? "Titular" : r.role)}</span>
+            ${foraDeFaixa ? `<span class="role-tag alerta">fora de faixa</span>` : ""}
           </div>
-        `;
-      }).join("")}
+        </div>
+      </div>
+
+      <div class="card-abas" role="tablist">
+        <button type="button" class="card-aba ativa" role="tab" data-aba="numero">O número</button>
+        <button type="button" class="card-aba" role="tab" data-aba="mudou">O que mudou</button>
+        <button type="button" class="card-aba" role="tab" data-aba="fazer">O que fazer</button>
+      </div>
+
+      <div class="card-aba-painel ativo" data-painel="numero">
+        <div class="card-stats-row">
+          <div class="stat-item">
+            <span class="stat-label">Seguidores</span>
+            <span class="stat-num">${num(r.followers)}</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">Posts medidos</span>
+            <span class="stat-num">${num(r.posts_7d)}</span>
+          </div>
+        </div>
+
+        <div class="metrica-explicada">
+          <div class="metrica-topo">
+            <span class="metrica-valor">${exibivel ? esc(fmtTaxa(r.mobilizacao_pct) ?? "—") : `<span class="sem-dados">sem base</span>`}</span>
+            <span class="metrica-nome">Mobilização${mobAproximada ? " (aprox.)" : ""}</span>
+          </div>
+          <p class="metrica-glossa">
+            ${mobAproximada
+              ? "Aproximada por comentários: Instagram e YouTube não expõem compartilhamento público. Só o TikTok tem o número real."
+              : "Compartilhamentos e salvamentos divididos por seguidores — mede quem move gente, não quem só agrada."}
+          </p>
+        </div>
+
+        <div class="metrica-explicada">
+          <div class="metrica-topo">
+            <span class="metrica-valor">${exibivel ? esc(fmtTaxa(r.vaidade_pct) ?? "—") : `<span class="sem-dados">sem base</span>`}</span>
+            <span class="metrica-nome">Vaidade</span>
+          </div>
+          <p class="metrica-glossa">Curtidas divididas por seguidores — mede aprovação, não disposição de agir.</p>
+        </div>
+
+        <p class="card-veredito">${veredito}</p>
+      </div>
+
+      <div class="card-aba-painel" data-painel="mudou">
+        <div class="aguardando">
+          <span class="aguardando-titulo">Comparação semanal</span>
+          <p>Cada post desta conta tem <strong>uma única medição</strong> até agora, feita toda no mesmo
+             instante. Com um ponto não existe variação: qualquer seta de alta ou baixa aqui seria inventada.</p>
+          <p class="aguardando-condicao">Acende com <strong>14 dias</strong> de coleta acumulada.</p>
+        </div>
+      </div>
+
+      <div class="card-aba-painel" data-painel="fazer">
+        <div class="aguardando">
+          <span class="aguardando-titulo">Recomendação de conteúdo</span>
+          <p>Depende da análise de sentimento e do sinal geográfico dos comentários, hoje
+             <strong>desligados</strong>: a fila de análise está vazia e nenhuma chave de LLM foi cadastrada.</p>
+          <p class="aguardando-condicao">Acende quando a <strong>chave de LLM</strong> for cadastrada e a fila rodar.</p>
+        </div>
+      </div>
     </div>
   `;
 }
@@ -780,12 +889,36 @@ function renderizarSecaoRegional(dados) {
   // em cinza — um mapa bonito de um território que não é o do cliente.
   const temMapa = MAPA_REGIOES_SVG.some((r) => dados.some((d) => d.unidade_id === r.id));
 
+  // Calor do mapa: duas variáveis alternáveis, e só a primeira tem dado hoje.
+  //
+  //   peso  — votação histórica do território (vem do seed; são ESTIMATIVAS,
+  //           rotuladas como tal na nota metodológica abaixo)
+  //   sinal — engajamento de 2026 por região, de `post_geo_signals`, hoje vazia
+  //
+  // A ausência nunca é pintada como valor baixo (invariante 7): região sem dado
+  // recebe hachura, não um azul fraco. Azul fraco é uma afirmação — "aqui há
+  // pouco" — e ela seria falsa.
+  const maxPeso = Math.max(...dados.map((d) => Number(d.total_votos_tse) || 0), 0);
+  const sinalDaRegiao = (d) => (Number(d?.sinais_proprio) || 0) + (Number(d?.sinais_concorrentes) || 0);
+  const totalSinal = dados.reduce((s, d) => s + sinalDaRegiao(d), 0);
+  const maxSinal = Math.max(...dados.map(sinalDaRegiao), 0);
+
   const svgPaths = MAPA_REGIOES_SVG.map((r) => {
-    const regDado = dados.find((d) => d.unidade_id === r.id) || { quadrante: "monitoramento_neutro" };
-    const cor = QUADRANTE_CONFIG[regDado.quadrante]?.cor || "#94a3b8";
+    const d = dados.find((x) => x.unidade_id === r.id);
+    const corPeso = d ? corDeCalor(d.total_votos_tse, maxPeso) : null;
+    // Sem NENHUM sinal em todo o território não existe escala: pintar zero de
+    // azul claro faria "não medimos" parecer "medimos e deu pouco".
+    const corSinal = totalSinal > 0 && d ? corDeCalor(sinalDaRegiao(d), maxSinal) : null;
+    const titulo = d
+      ? `${r.nome} — ${Number(d.total_votos_tse).toLocaleString("pt-BR")} votos`
+      : `${r.nome} — sem dado`;
+
     return `
-      <path id="path-${r.id}" class="regiao-path" data-id="${r.id}" d="${r.d}" fill="${cor}" fill-opacity="0.65">
-        <title>${esc(r.nome)} — ${QUADRANTE_CONFIG[regDado.quadrante]?.nome}</title>
+      <path id="path-${r.id}" class="regiao-path" data-id="${r.id}" d="${r.d}"
+            data-cor-peso="${corPeso ?? ""}" data-cor-sinal="${corSinal ?? ""}"
+            fill="${corPeso ?? "url(#hachura-sem-dado)"}"
+            stroke="rgba(255,255,255,0.22)" stroke-width="0.8">
+        <title>${esc(titulo)}</title>
       </path>
     `;
   }).join("");
@@ -809,7 +942,13 @@ function renderizarSecaoRegional(dados) {
         </div>
       </div>
 
-      <!-- Tríade Executiva de Ação Rápida -->
+      <!-- Tríade Executiva de Ação Rápida.
+           Só renderiza com sinal de 2026 medido. Com post_geo_signals vazia,
+           "Fortaleza" e "Ponto Cego" seriam classificações derivadas de zero —
+           e "0 sinais" impresso na tela afirmaria que medimos e não achamos
+           nada, quando na verdade não medimos. É a invariante 2 (falha não
+           vira zero) aplicada ao diagnóstico, não só ao número. -->
+      ${totalSinal > 0 ? `
       <div class="regional-triad-grid">
         <!-- Card 1: Fortaleza -->
         <div class="action-card fortaleza">
@@ -859,6 +998,19 @@ function renderizarSecaoRegional(dados) {
           </div>
         </div>
       </div>
+      ` : `
+      <div class="aguardando" style="margin-top:1rem;">
+        <span class="aguardando-titulo">Diagnóstico estratégico por região</span>
+        <p>Fortaleza, ponto cego e ameaça de concorrente são classificações que dependem do
+           <strong>sinal geográfico dos comentários de 2026</strong>. Essa coleta ainda não produziu
+           nenhuma linha: são <strong>0 sinais em todas as 16 regiões</strong>.</p>
+        <p>O mapa acima continua legítimo porque pinta outra variável — o peso eleitoral histórico
+           do território, que é dado real. Já classificar uma região como "fortaleza" hoje seria
+           inventar um diagnóstico a partir de ausência.</p>
+        <p class="aguardando-condicao">Acende quando a análise de comentários rodar e cada região
+           passar de <strong>30 comentários com sinal geográfico</strong>.</p>
+      </div>
+      `}
 
       <!-- Grid Principal: Mapa SVG + Matriz de Classificação -->
       <div class="regional-main-grid">
@@ -870,28 +1022,33 @@ function renderizarSecaoRegional(dados) {
             <span style="font-size:0.72rem; color:var(--text-muted);">Toque para detalhar</span>
           </div>
 
+          <div class="mapa-seletor" role="group" aria-label="Variável do calor">
+            <button type="button" class="mapa-var ativa" data-var="peso">Peso eleitoral '22</button>
+            <button type="button" class="mapa-var" data-var="sinal" ${totalSinal > 0 ? "" : "disabled"}>Engajamento 2026${totalSinal > 0 ? "" : " — sem sinal"}</button>
+          </div>
+
           <div class="regional-svg-wrap">
             <svg viewBox="0 0 350 310" width="100%" height="auto" style="overflow:visible;">
+              <defs>
+                <pattern id="hachura-sem-dado" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <rect width="6" height="6" fill="rgba(148,163,184,0.06)"></rect>
+                  <line x1="0" y1="0" x2="0" y2="6" stroke="rgba(148,163,184,0.34)" stroke-width="1.4"></line>
+                </pattern>
+              </defs>
               ${svgPaths}
             </svg>
           </div>
 
           <div class="map-legend">
-            <div class="map-legend-item">
-              <span class="map-legend-dot" style="background:${QUADRANTE_CONFIG.fortaleza.cor};"></span>
-              <span>Fortaleza</span>
+            <span class="legend-titulo" id="legenda-calor-titulo">Peso eleitoral do território</span>
+            <div class="rampa-calor" aria-hidden="true">
+              <span class="rampa-extremo">menor</span>
+              <span class="rampa-faixa"></span>
+              <span class="rampa-extremo">maior</span>
             </div>
             <div class="map-legend-item">
-              <span class="map-legend-dot" style="background:${QUADRANTE_CONFIG.ponto_cego.cor};"></span>
-              <span>Ponto Cego</span>
-            </div>
-            <div class="map-legend-item">
-              <span class="map-legend-dot" style="background:${QUADRANTE_CONFIG.mobilizacao_emergente.cor};"></span>
-              <span>Mobilização</span>
-            </div>
-            <div class="map-legend-item">
-              <span class="map-legend-dot" style="background:${QUADRANTE_CONFIG.monitoramento_neutro.cor};"></span>
-              <span>Neutro</span>
+              <span class="map-legend-hachura"></span>
+              <span>Sem dado — diferente de valor baixo</span>
             </div>
           </div>
         </div>
@@ -1029,6 +1186,105 @@ function configurarSecaoRegional(alvo, dados) {
   rows.forEach((r) => {
     r.addEventListener("click", () => selecionarRegiao(r.dataset.id));
   });
+}
+
+// Abas dos cards e seletor de calor do mapa.
+//
+// Um ouvinte delegado no container em vez de um por card: os cards são
+// re-renderizados a cada carga, e ouvinte por elemento vazaria a cada troca.
+function configurarAbasEMapa(alvo) {
+  alvo.addEventListener("click", (ev) => {
+    const aba = ev.target.closest(".card-aba");
+    if (aba) {
+      const card = aba.closest(".account-card");
+      if (!card) return;
+      card.querySelectorAll(".card-aba").forEach((b) => b.classList.toggle("ativa", b === aba));
+      card.querySelectorAll(".card-aba-painel").forEach((p) =>
+        p.classList.toggle("ativo", p.dataset.painel === aba.dataset.aba));
+      return;
+    }
+
+    const botaoVar = ev.target.closest(".mapa-var");
+    if (botaoVar && !botaoVar.disabled) {
+      const qual = botaoVar.dataset.var;
+      alvo.querySelectorAll(".mapa-var").forEach((b) => b.classList.toggle("ativa", b === botaoVar));
+      alvo.querySelectorAll(".regiao-path").forEach((p) => {
+        const cor = qual === "sinal" ? p.dataset.corSinal : p.dataset.corPeso;
+        // String vazia = sem dado nessa variável. Volta para a hachura em vez
+        // de pintar um tom fraco, que faria ausência parecer valor baixo.
+        p.setAttribute("fill", cor || "url(#hachura-sem-dado)");
+      });
+      const titulo = alvo.querySelector("#legenda-calor-titulo");
+      if (titulo) {
+        titulo.textContent = qual === "sinal"
+          ? "Sinal de engajamento 2026"
+          : "Peso eleitoral do território";
+      }
+    }
+  });
+}
+
+// ---------------------------------------------------------------- O que funciona
+//
+// Segundo gráfico da tela: desempenho do conteúdo PRÓPRIO, com a mediana da
+// própria conta como régua. Só posts das contas próprias entram — comparar o
+// alcance de um post nosso com o de um concorrente de outro porte repetiria o
+// erro que a invariante 12 proíbe no ranking.
+function renderizarDesempenhoConteudo(posts, contas) {
+  if (!posts || posts.length === 0) return "";
+
+  const proprias = new Set((contas ?? []).filter((c) => c.role === "proprio").map((c) => c.id));
+  const meus = posts.filter((p) => proprias.has(p.account_id));
+  const resumo = resumirDesempenhoDePosts(meus, { topo: 6 });
+
+  if (resumo.total === 0) {
+    return `
+      <section>
+        <div class="section-head"><h3 class="section-title">${ICONS.barChart} O que funciona</h3></div>
+        <div class="aguardando">
+          <span class="aguardando-titulo">Desempenho de conteúdo próprio</span>
+          <p>Nenhum post das contas próprias tem curtidas medidas ainda.</p>
+          <p class="aguardando-condicao">Acende na primeira coleta bem-sucedida das contas próprias.</p>
+        </div>
+      </section>`;
+  }
+
+  const itens = resumo.melhores.map((p) => ({
+    rotulo: new Date(p.published_at).toLocaleDateString("pt-BR", {
+      day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo",
+    }),
+    subtitulo: NOME_DA_REDE[p.network] || p.network,
+    valor: p.engajamento,
+    destaque: p.engajamento >= resumo.mediana * 2,
+  }));
+
+  const acimaDoDobro = itens.filter((i) => i.destaque).length;
+
+  return `
+    <section>
+      <div class="section-head">
+        <h3 class="section-title">${ICONS.barChart} O que funciona</h3>
+        <span class="grupo-rede-contagem">${resumo.total} posts próprios medidos</span>
+      </div>
+      <div class="grupo-rede">
+        <div class="grafico-wrap">
+          ${graficoColunas({ itens, mediana: resumo.mediana, formatar: fmtInteiro })}
+        </div>
+        <p class="nota-comparabilidade">
+          Cada coluna é um post das contas próprias, medido por <strong>curtidas + comentários</strong>.
+          A linha tracejada é a <strong>mediana das ${resumo.total} publicações medidas</strong> — é ela que
+          transforma "número grande" em "acima do normal desta conta".
+          ${acimaDoDobro > 0
+            ? `${acimaDoDobro === 1 ? "Um post passou" : `${acimaDoDobro} posts passaram`} do dobro da mediana.`
+            : "Nenhum post passou do dobro da mediana no período medido."}
+        </p>
+        <p class="nota-comparabilidade">
+          Só entram contas próprias: comparar o alcance de um post nosso com o de um concorrente de
+          outro porte repetiria, no conteúdo, o erro que a invariante 12 proíbe no ranking.
+        </p>
+      </div>
+    </section>
+  `;
 }
 </script>
 </body>

@@ -107,3 +107,79 @@ console.log("logic-tela: todos os testes passaram");
   assert.equal(compararArranque({ curtidas_arranque: 10, horas_cobertas: 6 }, undefined).referencia, null);
   console.log("arranque: janela, regua e faixa morta ok");
 }
+
+// --- invariante 12: comparabilidade
+import {
+  agruparPorComparabilidade, razaoDePorte, taxaEhExibivel, resumirDesempenhoDePosts,
+} from "./logic-tela.js";
+
+assert.equal(razaoDePorte(2010000, 127000).toFixed(2), "15.83");
+assert.equal(razaoDePorte(127000, 2010000).toFixed(2), "15.83", "razao nao depende da ordem");
+assert.equal(razaoDePorte(0, 100), Infinity, "sem seguidores nao ha razao");
+assert.equal(razaoDePorte(null, 100), Infinity);
+
+assert.equal(taxaEhExibivel({ followers: 800 }), false, "piso de 1.000 seguidores");
+assert.equal(taxaEhExibivel({ followers: 1000 }), true);
+assert.equal(taxaEhExibivel({ followers: 5e6, taxa_e_confiavel: false }), false,
+  "view mandou nao confiar");
+
+// O cenario real do banco: Tabata no YouTube tem 127k contra 2,01M do Kim.
+const real = [
+  { account_id: "t-yt", network: "youtube", role: "proprio", followers: 127000,  mobilizacao_pct: 0.0025 },
+  { account_id: "k-yt", network: "youtube", role: "par",     followers: 2010000, mobilizacao_pct: 0.0078 },
+  { account_id: "b-yt", network: "youtube", role: "lider",   followers: 496000,  mobilizacao_pct: 0.0022 },
+  { account_id: "t-tt", network: "tiktok",  role: "proprio", followers: 1100000, mobilizacao_pct: 0.0000082 },
+  { account_id: "k-tt", network: "tiktok",  role: "par",     followers: 1800000, mobilizacao_pct: 0.00025 },
+  { account_id: "b-tt", network: "tiktok",  role: "lider",   followers: 899200,  mobilizacao_pct: 0.0076 },
+];
+const grupos = agruparPorComparabilidade(real);
+const yt = grupos.find((g) => g.network === "youtube");
+const tt = grupos.find((g) => g.network === "tiktok");
+
+assert.equal(grupos.length, 2, "rede e o primeiro corte");
+assert.deepEqual(yt.pareo.map((c) => c.account_id), ["t-yt"],
+  "no YouTube a conta propria nao tem pareo: 496k e 3,9x e 2,01M e 15,8x");
+assert.deepEqual(yt.foraDeFaixa.map((c) => c.account_id), ["k-yt", "b-yt"],
+  "os dois viram referencia, ordenados por porte");
+assert.equal(yt.foraDeFaixa[0].maior, true, "Kim e maior que a propria");
+
+assert.equal(tt.pareo.length, 3, "no TikTok 899k, 1,1M e 1,8M sao o mesmo porte");
+assert.deepEqual(tt.pareo.map((c) => c.account_id), ["b-tt", "k-tt", "t-tt"],
+  "ordenado por taxa; a propria fica em ultimo porque e onde ela esta");
+assert.deepEqual(tt.foraDeFaixa, [], "ninguem fora de faixa no TikTok");
+
+// A fronteira do log10 nao pode voltar: 899.200 (faixa 5) e 1.100.000 (faixa 6)
+// sao 1,22x e precisam continuar sendo pareo.
+assert.ok(tt.pareo.some((c) => c.account_id === "b-tt"),
+  "artefato de fronteira do log10 nao pode separar 899k de 1,1M");
+
+// Sem conta propria nao ha ancora, e ninguem entra em ranking.
+const semAncora = agruparPorComparabilidade([
+  { account_id: "x", network: "x", role: "par", followers: 5000, mobilizacao_pct: 0.1 },
+]);
+assert.equal(semAncora[0].semAncora, true);
+assert.deepEqual(semAncora[0].pareo, [], "sem ancora ninguem e pareo");
+assert.equal(semAncora[0].foraDeFaixa.length, 1);
+
+assert.deepEqual(agruparPorComparabilidade([]), [], "ranking vazio nao inventa grupo");
+assert.deepEqual(agruparPorComparabilidade(null), [], "null nao quebra a tela");
+
+// --- desempenho de conteudo
+const vazio = resumirDesempenhoDePosts([]);
+assert.deepEqual(vazio, { melhores: [], mediana: null, total: 0 });
+assert.equal(resumirDesempenhoDePosts([{ likes: null, comments: 3 }]).total, 0,
+  "sem curtidas medidas o post nao entra: ausencia nao vira zero (inv. 2)");
+
+const r = resumirDesempenhoDePosts(
+  [{ likes: 10, comments: 0 }, { likes: 100, comments: 0 }, { likes: 1000, comments: 0 }],
+  { topo: 2 });
+assert.equal(r.total, 3);
+assert.equal(r.mediana, 100, "mediana impar");
+assert.deepEqual(r.melhores.map((p) => p.engajamento), [1000, 100], "topo respeita o limite");
+assert.equal(
+  resumirDesempenhoDePosts([{ likes: 10, comments: 0 }, { likes: 20, comments: 0 }]).mediana, 15,
+  "mediana par e a media dos dois centrais");
+assert.equal(resumirDesempenhoDePosts([{ likes: 5, comments: 2 }]).melhores[0].engajamento, 7,
+  "engajamento soma curtidas e comentarios");
+
+console.log("logic-tela: todos os testes passaram");

@@ -95,6 +95,10 @@ import {
   calcularSobAtaque,
   compararArranque,
   modoDaTela,
+  agruparPorComparabilidade,
+  razaoDePorte,
+  resumirDesempenhoDePosts,
+  taxaEhExibivel,
   resumirSentimento,
 } from "./logic-tela.js";
 export {
@@ -104,6 +108,10 @@ export {
   calcularSobAtaque,
   compararArranque,
   modoDaTela,
+  agruparPorComparabilidade,
+  razaoDePorte,
+  resumirDesempenhoDePosts,
+  taxaEhExibivel,
   resumirSentimento,
 };
 
