@@ -1033,14 +1033,15 @@ table.war-table td.n {
   background: rgba(3, 7, 18, 0.75);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  z-index: 60;
+  z-index: 100;
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--transition-normal);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1.25rem;
+  padding: 1.25rem 1rem;
+  overflow-y: auto;
 }
 
 .modal-backdrop.open {
@@ -1054,12 +1055,15 @@ table.war-table td.n {
   border-radius: 18px;
   width: 100%;
   max-width: 580px;
-  overflow: hidden;
+  max-height: 90vh;
+  max-height: 90dvh;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.1);
   transform: scale(0.96) translateY(12px);
   transition: all var(--transition-normal);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  margin: auto;
 }
 
 .modal-backdrop.open .ai-keys-modal {
@@ -1070,11 +1074,12 @@ table.war-table td.n {
 .ai-modal-header {
   background: linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%);
   color: #ffffff;
-  padding: 1.35rem 1.75rem;
+  padding: 1.25rem 1.5rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
   position: relative;
+  flex-shrink: 0;
 }
 
 .ai-modal-header-left {
@@ -1126,13 +1131,16 @@ table.war-table td.n {
   background: rgba(255, 255, 255, 0.3);
 }
 
-/* Corpo do Modal */
+/* Corpo do Modal com Rolagem Interna Suave */
 .ai-modal-body {
-  padding: 1.5rem 1.75rem;
+  padding: 1.35rem 1.5rem;
   display: flex;
   flex-direction: column;
-  gap: 1.35rem;
+  gap: 1.25rem;
   background: #f8fafc;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* Card de Segurança e Privacidade */
@@ -1330,12 +1338,18 @@ table.war-table td.n {
 
 /* Footer do Modal */
 .ai-modal-footer {
-  padding: 1rem 1.75rem 1.5rem;
-  background: #f8fafc;
+  padding: 1rem 1.5rem;
+  background: #ffffff;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 1rem;
   border-top: 1px solid #e2e8f0;
+  flex-shrink: 0;
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.04);
 }
 
 .ai-status-msg {
@@ -1386,3 +1400,392 @@ table.war-table td.n {
   border-color: rgba(99, 102, 241, 0.6);
 }
 
+/* ==========================================================================
+   Módulo de Avaliação Regional e Vazios Eleitorais
+   ========================================================================== */
+
+.regional-dashboard {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem;
+  margin-top: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.regional-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+@media (min-width: 768px) {
+  .regional-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.regional-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.regional-badge-uf {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.15);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  color: #93c5fd;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* Tríade de Ação Rápida */
+.regional-triad-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+}
+
+@media (min-width: 840px) {
+  .regional-triad-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.action-card {
+  border-radius: var(--radius-md);
+  padding: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  position: relative;
+  overflow: hidden;
+  transition: transform var(--transition-fast), border-color var(--transition-fast);
+}
+
+.action-card:hover {
+  transform: translateY(-2px);
+}
+
+.action-card.fortaleza {
+  background: linear-gradient(145deg, rgba(16, 185, 129, 0.12) 0%, rgba(16, 185, 129, 0.03) 100%);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.action-card.ponto-cego {
+  background: linear-gradient(145deg, rgba(239, 68, 68, 0.14) 0%, rgba(239, 68, 68, 0.03) 100%);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+}
+
+.action-card.ameaca {
+  background: linear-gradient(145deg, rgba(245, 158, 11, 0.13) 0%, rgba(245, 158, 11, 0.03) 100%);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+}
+
+.action-card-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.action-card.fortaleza .action-card-tag { color: #34d399; }
+.action-card.ponto-cego .action-card-tag { color: #f87171; }
+.action-card.ameaca .action-card-tag { color: #fbbf24; }
+
+.action-card-region {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.action-card-desc {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.action-card-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 0.6rem;
+  margin-top: 0.2rem;
+  font-size: 0.75rem;
+  font-family: var(--font-mono);
+}
+
+/* Grid Principal (Mapa + Tabela de Quadrantes) */
+.regional-main-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.5rem;
+}
+
+@media (min-width: 1024px) {
+  .regional-main-grid {
+    grid-template-columns: 380px 1fr;
+  }
+}
+
+/* Mapa Vetorial */
+.regional-map-container {
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  align-items: center;
+}
+
+.regional-map-title {
+  width: 100%;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.regional-svg-wrap {
+  width: 100%;
+  max-width: 340px;
+  height: auto;
+}
+
+.regiao-path {
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  stroke: var(--bg-base);
+  stroke-width: 1.5;
+}
+
+.regiao-path:hover {
+  filter: brightness(1.25);
+  stroke: #ffffff;
+  stroke-width: 2;
+}
+
+.regiao-path.ativa {
+  stroke: #ffffff;
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 8px rgba(59, 130, 246, 0.6));
+}
+
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  justify-content: center;
+  margin-top: 0.5rem;
+}
+
+.map-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.map-legend-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+/* Tabela e Lista de Quadrantes */
+.regional-table-container {
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  overflow-x: auto;
+}
+
+.regional-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  text-align: left;
+}
+
+.regional-table th {
+  padding: 0.65rem 0.75rem;
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.regional-table td {
+  padding: 0.75rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  vertical-align: middle;
+}
+
+.regiao-row {
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.regiao-row:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.regiao-row.ativa {
+  background: rgba(59, 130, 246, 0.08);
+}
+
+.badge-quadrante {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge-ameaca {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: rgba(245, 158, 11, 0.15);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #f59e0b;
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+/* Gaveta Expansível de Municípios */
+.municipios-drawer {
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 1rem;
+  margin-top: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  animation: fadeIn 0.2s ease-out;
+}
+
+.municipios-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.6rem;
+}
+
+.municipio-card {
+  background: var(--bg-base);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 6px;
+  padding: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.municipio-card-nome {
+  font-weight: 600;
+  color: #ffffff;
+  font-size: 0.8rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.municipio-card-stats {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+/* Nota Metodológica de Transparência */
+.regional-methodology-note {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 0.75rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  line-height: 1.45;
+}
+
+
+
+/* Bloco de reta final — aparece só enquanto a série é curta demais para o
+   veredito semanal. Some sozinho quando a coleta amadurece. */
+.reta-final-bloco {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.18));
+}
+
+.reta-final-lista {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.reta-final-lista li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  background: rgba(239, 68, 68, 0.07);
+  border-radius: 6px;
+  font-size: 0.82rem;
+}
+
+.reta-final-lista a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: inherit;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.reta-final-lista a:hover { text-decoration: underline; }
+
+.reta-final-lista span {
+  font-family: var(--font-mono, monospace);
+  color: var(--text-muted, #94a3b8);
+}

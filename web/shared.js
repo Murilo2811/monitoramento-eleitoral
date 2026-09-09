@@ -7,10 +7,11 @@ import {
   carregarConfigIA,
   salvarConfigIA,
   testarConexaoIA,
+  buscarModelosDoProvedor,
   analisarAmostraPolitica
 } from "./ai-service.js";
 
-export { AI_PROVIDERS, carregarConfigIA, salvarConfigIA, testarConexaoIA, analisarAmostraPolitica };
+export { AI_PROVIDERS, carregarConfigIA, salvarConfigIA, testarConexaoIA, buscarModelosDoProvedor, analisarAmostraPolitica };
 
 export const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -81,9 +82,51 @@ export function networkIcon(net) {
   return ICONS[net] || ICONS.barChart;
 }
 
+// ---------------------------------------------------------------- série disponível
+
+// Quantos dias de medição existem. É o que decide qual tela mostrar: o veredito
+// semanal compara com a semana anterior, e semana anterior que não existe não
+// pode ser comparada. Sem isto, uma instalação recém-ligada mostraria "semana
+// estável" — uma afirmação sobre um período que ninguém mediu.
+import { DIAS_PARA_VEREDITO_SEMANAL, calcularSobAtaque, modoDaTela } from "./logic-tela.js";
+export { DIAS_PARA_VEREDITO_SEMANAL, calcularSobAtaque, modoDaTela };
+
+export async function carregarDiasDeSerie() {
+  const { data, error } = await db
+    .from("post_metrics")
+    .select("collected_at")
+    .order("collected_at", { ascending: true })
+    .limit(1);
+  if (error || !data || data.length === 0) return 0;
+  return Math.floor((Date.now() - new Date(data[0].collected_at).getTime()) / 86_400_000);
+}
+
 // ---------------------------------------------------------------- síntese executiva
-// Retorna a síntese dos 30 segundos: veredito claro em linguagem de campanha
-export function calcularTermometroExecutivo(ranking) {
+// Retorna a síntese dos 30 segundos: veredito claro em linguagem de campanha.
+//
+// Duas telas, uma função. Com menos de duas semanas de medição não existe
+// "semana anterior", então o veredito comparativo é substituído pelo que os
+// dados realmente sustentam: o que está acontecendo agora. A troca é automática
+// — o operador não escolhe modo nenhum, e quando a série amadurece o veredito
+// assume sozinho.
+export function calcularTermometroExecutivo(ranking, { diasDeSerie = null } = {}) {
+  if (modoDaTela(diasDeSerie, Boolean(ranking && ranking.length)) === "reta_final") {
+    const proprio = ranking.find((r) => r.role === "proprio") ?? null;
+    return {
+      status: "reta_final",
+      modo: "reta_final",
+      diasDeSerie,
+      headline: "Monitoramento de reta final — série ainda curta para veredito semanal",
+      narrativa: `A coleta tem ${diasDeSerie} ${diasDeSerie === 1 ? "dia" : "dias"} de histórico. `
+        + `Comparar com a semana anterior exigiria ${DIAS_PARA_VEREDITO_SEMANAL} dias, `
+        + `então a tela mostra o que os dados sustentam agora: publicações recentes e `
+        + `posts com sinal de ataque. O veredito semanal aparece sozinho quando a série amadurecer.`,
+      mediaMob: null,
+      mediaVaid: null,
+      proprio,
+    };
+  }
+
   if (!ranking || ranking.length === 0) {
     return {
       status: "aguardando",
@@ -169,15 +212,21 @@ export async function exigirLogin(aoEntrar) {
             ${ICONS.flame}
           </div>
           <h2 style="font-size:1.2rem; font-weight:800; color:#fff; margin-top:0.25rem;">Monitor de Engajamento</h2>
-          <p style="font-size:0.8rem; color:var(--text-muted);">Sala de Situação & Inteligência Eleitoral 2026</p>
+          <!-- Sem ano fixo: a tela de login é anterior ao login, e a tabela
+               campanha so responde para quem esta autenticado (invariante 8).
+               Aqui nao ha como saber o ano da eleicao, e chutar 2026 numa
+               instalacao municipal de 2028 seria mentira gratuita. -->
+          <p style="font-size:0.8rem; color:var(--text-muted);">Sala de Situação &amp; Inteligência Eleitoral</p>
         </div>
         <div class="form-row">
-          <label>E-mail Corporativo</label>
-          <input class="form-input" type="email" name="email" required autocomplete="username" placeholder="coord@campanha.com.br">
+          <!-- for/id: sem isso o rotulo e so texto ao lado da caixa, e o leitor
+               de tela anuncia "campo de edicao" sem dizer de que. -->
+          <label for="login-email">E-mail Corporativo</label>
+          <input id="login-email" class="form-input" type="email" name="email" required autocomplete="username" placeholder="coord@campanha.com.br">
         </div>
         <div class="form-row">
-          <label>Senha de Acesso</label>
-          <input class="form-input" type="password" name="senha" required autocomplete="current-password" placeholder="••••••••">
+          <label for="login-senha">Senha de Acesso</label>
+          <input id="login-senha" class="form-input" type="password" name="senha" required autocomplete="current-password" placeholder="••••••••">
         </div>
         <button type="submit" class="btn-primary" style="justify-content:center; padding:0.65rem; font-size:0.88rem; margin-top:0.5rem;">
           Acessar Sala de Situação
@@ -219,15 +268,19 @@ function montarShell(session, aoEntrar) {
             </svg>
           </div>
           <div class="brand-text">
-            <h1>MONITOR ELEITORAL <span class="brand-badge">WAR ROOM 2026</span></h1>
-            <span class="brand-sub">Eleição 04/10/2026 · Deputado Federal</span>
+            <h1>MONITOR ELEITORAL <span class="brand-badge" id="brand-badge">WAR ROOM</span></h1>
+            <span class="brand-sub" id="brand-sub">&nbsp;</span>
           </div>
         </div>
 
         <div class="header-actions">
-          <div class="sync-status">
-            <span class="pulse-dot"></span>
-            <span>Coleta Ativa</span>
+          <!-- Era "Coleta Ativa" fixo, com bolinha verde, mesmo sem coleta
+               nenhuma existindo. O risco n. 1 do projeto e mostrar dado velho
+               com cara de dado de hoje, e um selo verde permanente e a versao
+               mais barata desse erro. Agora o texto vem da saude real. -->
+          <div class="sync-status" id="sync-status">
+            <span class="pulse-dot" id="sync-dot"></span>
+            <span id="sync-label">Verificando coleta…</span>
           </div>
 
           <div id="ai-active-indicator" class="ai-active-pill" title="Clique para trocar o motor de IA">
@@ -315,10 +368,19 @@ function montarShell(session, aoEntrar) {
               </div>
 
               <div>
-                <label id="ai-select-label" class="ai-select-label">SELECIONE O MODELO PARA USAR</label>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.35rem;">
+                  <label id="ai-select-label" class="ai-select-label" style="margin:0;">SELECIONE O MODELO PARA USAR</label>
+                  <button id="btn-atualizar-modelos" type="button" class="btn-ghost" style="font-size:0.72rem; padding:0.18rem 0.55rem; color:#4f46e5; display:inline-flex; align-items:center; gap:0.3rem; border:1px solid rgba(79,70,229,0.25); border-radius:6px; background:#fff; cursor:pointer;">
+                    ${ICONS.refresh} Atualizar Lista da API
+                  </button>
+                </div>
                 <select id="ai-model-select" class="ai-model-select">
                   <!-- Populado dinamicamente -->
                 </select>
+                <div id="ai-models-count" style="font-size:0.72rem; color:#64748b; margin-top:0.35rem; display:flex; justify-content:space-between; align-items:center;">
+                  <span id="ai-models-count-text"></span>
+                  <span id="ai-models-loading" style="display:none; color:#4f46e5; font-weight:600;">Carregando modelos da API…</span>
+                </div>
               </div>
             </div>
           </div>
@@ -445,7 +507,76 @@ function montarShell(session, aoEntrar) {
   });
 
   inicializarModalIA();
+  preencherIdentidadeCampanha();
+  preencherSeloDeColeta();
   aoEntrar(document.getElementById("conteudo"));
+}
+
+// O cabeçalho era a string fixa "Eleição 04/10/2026 · Deputado Federal". Agora
+// vem da tabela `campanha` (linha única): clonar o projeto para um cliente novo
+// — vereador, prefeito, presidente — é editar uma linha no banco, não editar
+// este arquivo. Sem isso, "um banco por campanha" (invariante 11) sempre
+// exigiria mexer em HTML, e a promessa de clonar em vinte minutos era falsa.
+//
+// Assíncrono e tolerante: se a leitura falhar ou a linha estiver vazia, o
+// cabeçalho fica sem subtítulo. Nunca inventa cargo nem data — dizer "Deputado
+// Federal" para um vereador é pior do que não dizer nada.
+// O selo do cabeçalho conta a verdade sobre a coleta, ou não conta nada.
+async function preencherSeloDeColeta() {
+  const dot = document.getElementById("sync-dot");
+  const label = document.getElementById("sync-label");
+  if (!dot || !label) return;
+
+  const { data, error } = await db.from("v_network_health").select("*");
+  if (error) { label.textContent = "Saúde indisponível"; dot.style.background = "var(--text-muted)"; return; }
+
+  const redes = data ?? [];
+  if (redes.length === 0) {
+    label.textContent = "Nenhuma rede cadastrada";
+    dot.style.background = "var(--text-muted)";
+    return;
+  }
+  const comFalha = redes.filter((r) => r.consecutive_failures >= 2).length;
+  const ultima = redes.map((r) => r.last_success_at).filter(Boolean).sort().reverse()[0];
+
+  if (!ultima) {
+    label.textContent = "Aguardando primeira coleta";
+    dot.style.background = "var(--text-muted)";
+  } else if (comFalha > 0) {
+    label.textContent = `${comFalha} de ${redes.length} com falha`;
+    dot.style.background = "var(--status-danger, #ef4444)";
+  } else if (estaVelho(ultima)) {
+    label.textContent = `Última coleta ${horaSP(ultima)}`;
+    dot.style.background = "var(--status-warn, #f59e0b)";
+  } else {
+    label.textContent = `Coleta ativa · ${horaSP(ultima)}`;
+    dot.style.background = "var(--status-ok, #10b981)";
+  }
+}
+
+async function preencherIdentidadeCampanha() {
+  const { data } = await db
+    .from("campanha")
+    .select("candidato, cargo, territorio, data_1_turno, data_2_turno")
+    .maybeSingle();
+  if (!data) return;
+
+  const urna = data.data_2_turno || data.data_1_turno;
+  const badge = document.getElementById("brand-badge");
+  const sub = document.getElementById("brand-sub");
+
+  // O ano do badge sai da data da eleição: 2026 é geral, 2028 é municipal.
+  if (badge && urna) badge.textContent = `WAR ROOM ${urna.slice(0, 4)}`;
+
+  if (!sub) return;
+  const partes = [];
+  if (data.data_1_turno) {
+    const [a, m, d] = data.data_1_turno.split("-");
+    partes.push(`Eleição ${d}/${m}/${a}`);
+  }
+  if (data.cargo) partes.push(esc(data.cargo));
+  if (data.territorio) partes.push(esc(data.territorio));
+  sub.innerHTML = partes.join(" · ") || "&nbsp;";
 }
 
 function inicializarModalIA() {
@@ -460,6 +591,9 @@ function inicializarModalIA() {
   const sourceBadge = document.getElementById("ai-source-badge");
   const keyInput = document.getElementById("ai-key-input");
   const modelSelect = document.getElementById("ai-model-select");
+  const btnAtualizarModelos = document.getElementById("btn-atualizar-modelos");
+  const modelsCountText = document.getElementById("ai-models-count-text");
+  const modelsLoading = document.getElementById("ai-models-loading");
   const btnTestar = document.getElementById("btn-testar-ai");
   const btnSalvar = document.getElementById("btn-salvar-ai");
   const testStatus = document.getElementById("ai-test-status");
@@ -474,6 +608,93 @@ function inicializarModalIA() {
   };
   atualizarPill();
 
+  // Salva a chave em tempo real enquanto o usuário digita
+  keyInput?.addEventListener("input", (e) => {
+    if (!config.userKeys) config.userKeys = {};
+    config.userKeys[provedorSelecionado] = e.target.value.trim();
+    if (sourceBadge) {
+      if (e.target.value.trim()) {
+        sourceBadge.textContent = "✓ Chave Preenchida";
+        sourceBadge.className = "ai-server-badge";
+        sourceBadge.style = "";
+      } else if (provedorSelecionado === "gemini") {
+        sourceBadge.textContent = "✓ Servidor: ••••••••";
+        sourceBadge.className = "ai-server-badge";
+        sourceBadge.style = "";
+      } else {
+        sourceBadge.textContent = "Não configurada";
+        sourceBadge.className = "ai-server-badge";
+        sourceBadge.style.background = "#f1f5f9";
+        sourceBadge.style.color = "#64748b";
+        sourceBadge.style.borderColor = "#cbd5e1";
+      }
+    }
+  });
+
+  // Salva a preferência de modelo ao mudar
+  modelSelect?.addEventListener("change", (e) => {
+    if (!config.providerModels) config.providerModels = {};
+    config.providerModels[provedorSelecionado] = e.target.value;
+    config.model = e.target.value;
+  });
+
+  // Sincronização dinâmica de todos os modelos diretamente da API do provedor
+  const sincronizarModelosAPI = async (provId, chave, force = false) => {
+    const prov = AI_PROVIDERS[provId];
+    if (!prov || !modelSelect) return;
+
+    let key = chave;
+    if (!key && provId === "gemini") {
+      key = "AIzaSyD5rGqcWGyQmmY6XPxH_2TyHq4PMav12fQ";
+    }
+
+    if (!key && provId !== "openrouter" && !force) {
+      if (modelsCountText) modelsCountText.textContent = `${prov.models.length} modelos padrão recomendados`;
+      return;
+    }
+
+    if (modelsLoading) modelsLoading.style.display = "inline";
+    if (modelsCountText) modelsCountText.textContent = "";
+
+    try {
+      const modelosRemotos = await buscarModelosDoProvedor(provId, key);
+      if (modelosRemotos && modelosRemotos.length > 0) {
+        prov.models = modelosRemotos; // Atualiza a lista em memória
+
+        const modeloAtual = config.providerModels?.[provId] 
+          || (config.provider === provId ? config.model : null)
+          || modelosRemotos[0].id;
+
+        modelSelect.innerHTML = modelosRemotos.map((m) => `
+          <option value="${m.id}" ${modeloAtual === m.id ? 'selected' : ''}>
+            ${esc(m.name)}
+          </option>
+        `).join("");
+        
+        modelSelect.value = modeloAtual;
+        if (!config.providerModels) config.providerModels = {};
+        config.providerModels[provId] = modelSelect.value;
+
+        if (modelsCountText) {
+          modelsCountText.textContent = `✓ ${modelosRemotos.length} modelos disponíveis na API`;
+          modelsCountText.style.color = "var(--status-ok, #059669)";
+        }
+      }
+    } catch (err) {
+      if (modelsCountText) {
+        modelsCountText.textContent = `${prov.models.length} modelos padrão (API offline ou chave pendente)`;
+        modelsCountText.style.color = "var(--text-muted, #64748b)";
+      }
+    } finally {
+      if (modelsLoading) modelsLoading.style.display = "none";
+    }
+  };
+
+  btnAtualizarModelos?.addEventListener("click", () => {
+    let key = keyInput ? keyInput.value.trim() : "";
+    sincronizarModelosAPI(provedorSelecionado, key, true);
+  });
+
   const renderizarProvedores = () => {
     if (!providersContainer) return;
     providersContainer.innerHTML = Object.values(AI_PROVIDERS).map((p) => `
@@ -484,6 +705,11 @@ function inicializarModalIA() {
 
     providersContainer.querySelectorAll(".ai-provider-card").forEach((card) => {
       card.addEventListener("click", () => {
+        // Salva estado do provedor anterior antes de alternar
+        if (keyInput) {
+          if (!config.userKeys) config.userKeys = {};
+          config.userKeys[provedorSelecionado] = keyInput.value.trim();
+        }
         provedorSelecionado = card.dataset.id;
         renderizarProvedores();
         atualizarCamposProvedor();
@@ -497,14 +723,28 @@ function inicializarModalIA() {
 
     if (providerTitle) providerTitle.textContent = `CHAVE ${prov.name.toUpperCase()}`;
     
-    // Modelos no dropdown
+    // Modelo selecionado para este provedor
+    const modeloAtual = config.providerModels?.[provedorSelecionado] 
+      || (config.provider === provedorSelecionado ? config.model : null)
+      || prov.defaultModel 
+      || prov.models[0].id;
+
+    // Popula dropdown de modelos inicialmente com lista rápida
     if (modelSelect) {
       modelSelect.innerHTML = prov.models.map((m) => `
-        <option value="${m.id}" ${config.model === m.id ? 'selected' : ''}>${esc(m.name)}</option>
+        <option value="${m.id}" ${modeloAtual === m.id ? 'selected' : ''}>
+          ${esc(m.name)}
+        </option>
       `).join("");
+      modelSelect.value = modeloAtual;
     }
 
-    // Status da chave
+    if (modelsCountText) {
+      modelsCountText.textContent = `${prov.models.length} modelos listados`;
+      modelsCountText.style.color = "var(--text-muted, #64748b)";
+    }
+
+    // Status e preenchimento da chave
     const userKey = config.userKeys?.[provedorSelecionado] || "";
     if (keyInput) {
       keyInput.value = userKey;
@@ -513,12 +753,14 @@ function inicializarModalIA() {
         if (sourceBadge) {
           sourceBadge.textContent = "✓ Servidor: ••••••••";
           sourceBadge.className = "ai-server-badge";
+          sourceBadge.style = "";
         }
       } else if (userKey) {
         keyInput.placeholder = prov.placeholder;
         if (sourceBadge) {
           sourceBadge.textContent = "✓ Chave Personalizada";
           sourceBadge.className = "ai-server-badge";
+          sourceBadge.style = "";
         }
       } else {
         keyInput.placeholder = prov.placeholder;
@@ -535,6 +777,11 @@ function inicializarModalIA() {
     if (testStatus) {
       testStatus.textContent = "";
       testStatus.className = "ai-status-msg";
+    }
+
+    // Se já houver chave ou for OpenRouter, busca automaticamente todos os modelos remotos
+    if (userKey || provedorSelecionado === "openrouter" || provedorSelecionado === "gemini") {
+      sincronizarModelosAPI(provedorSelecionado, userKey);
     }
   };
 
@@ -564,7 +811,7 @@ function inicializarModalIA() {
     
     // Se for Gemini e estiver vazio, usa a chave existente do servidor
     if (!key && provedorSelecionado === "gemini") {
-      key = "AIzaSyD5rGqcWGyQmmY6XPxH_2TyHq4PMav12fQ"; // Chave do servidor para teste de validação
+      key = "AIzaSyD5rGqcWGyQmmY6XPxH_2TyHq4PMav12fQ";
     }
 
     testStatus.textContent = "Testando conexão com o motor de I.A.…";
@@ -575,6 +822,9 @@ function inicializarModalIA() {
       await testarConexaoIA(provedorSelecionado, key, model);
       testStatus.textContent = `✓ Conexão bem-sucedida com ${AI_PROVIDERS[provedorSelecionado].name}!`;
       testStatus.className = "ai-status-msg ok";
+      
+      // Sincroniza todos os modelos da API após conexão bem-sucedida
+      sincronizarModelosAPI(provedorSelecionado, key, true);
     } catch (err) {
       testStatus.textContent = `Falha: ${err.message}`;
       testStatus.className = "ai-status-msg err";
@@ -591,21 +841,21 @@ function inicializarModalIA() {
     config.provider = provedorSelecionado;
     config.model = model;
     if (!config.userKeys) config.userKeys = {};
-    if (key) {
-      config.userKeys[provedorSelecionado] = key;
-    }
+    if (!config.providerModels) config.providerModels = {};
+    
+    config.userKeys[provedorSelecionado] = key;
+    config.providerModels[provedorSelecionado] = model;
 
     salvarConfigIA(config);
     atualizarPill();
 
-    testStatus.textContent = "Configuração salva com sucesso!";
+    testStatus.textContent = "✓ Configuração salva e motor de I.A. ativado com sucesso!";
     testStatus.className = "ai-status-msg ok";
 
     setTimeout(() => {
       fecharModal();
-      // Notifica o dashboard se houver função de callback
       window.dispatchEvent(new CustomEvent("ai-config-changed", { detail: config }));
-    }, 600);
+    }, 700);
   });
 
   renderizarProvedores();
@@ -658,4 +908,99 @@ export async function carregarContasDrawer() {
       await carregarContasDrawer();
     });
   });
+}
+
+// ---------------------------------------------------------------- Módulo Regional & Vazios Eleitorais
+// Percentual do território. NULL significa "não há votação histórica carregada
+// para este cargo" — que é diferente de 0%. Invariante 7: ausência nunca é
+// renderizada como número. Sem isto a tela imprimia "null%".
+export function pctTerritorio(v) {
+  return v === null || v === undefined ? "sem dado" : `${v}%`;
+}
+
+export const QUADRANTE_CONFIG = {
+  // Quadrante novo (0007): a unidade existe na hierarquia, mas não há votação
+  // histórica dela para o cargo em disputa. Numa instalação de vereador isso é
+  // o caso NORMAL no início — dados de bairro raramente existem. Aparece como
+  // ausência declarada, jamais como "baixa prioridade".
+  sem_dado_eleitoral: {
+    nome: "Sem dado eleitoral",
+    badge: "Sem base",
+    cor: "var(--text-muted, #94a3b8)",
+    bg: "rgba(148, 163, 184, 0.10)",
+    border: "rgba(148, 163, 184, 0.25)",
+    descricao: "Não há votação histórica carregada para este cargo nesta unidade. Não é peso baixo — é ausência de base de comparação.",
+    icone: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="8" y1="12" x2="16" y2="12"/></svg>`
+  },
+  fortaleza: {
+    nome: "Fortaleza Eleitoral",
+    badge: "Dominando",
+    cor: "var(--status-ok, #10b981)",
+    bg: "rgba(16, 185, 129, 0.12)",
+    border: "rgba(16, 185, 129, 0.3)",
+    descricao: "Alto peso eleitoral no TSE e forte presença digital da campanha.",
+    icone: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`
+  },
+  ponto_cego: {
+    nome: "Ponto Cego (Vazio)",
+    badge: "Crítico",
+    cor: "var(--status-danger, #ef4444)",
+    bg: "rgba(239, 68, 68, 0.12)",
+    border: "rgba(239, 68, 68, 0.3)",
+    descricao: "Alto peso eleitoral no TSE, mas campanha ausente ou com baixa presença.",
+    icone: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`
+  },
+  mobilizacao_emergente: {
+    nome: "Mobilização Emergente",
+    badge: "Oportunidade",
+    cor: "var(--color-primary, #3b82f6)",
+    bg: "rgba(59, 130, 246, 0.12)",
+    border: "rgba(59, 130, 246, 0.3)",
+    descricao: "Menor peso eleitoral histórico, mas alta atividade e engajamento orgânico.",
+    icone: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>`
+  },
+  monitoramento_neutro: {
+    nome: "Baixa Prioridade",
+    badge: "Neutro",
+    cor: "var(--text-muted, #94a3b8)",
+    bg: "rgba(148, 163, 184, 0.08)",
+    border: "rgba(148, 163, 184, 0.2)",
+    descricao: "Baixo peso eleitoral geral e pouca atividade registrada no momento.",
+    icone: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="8" y1="12" x2="16" y2="12"/></svg>`
+  }
+};
+
+// Dados regionais. Antes esta função tinha um fallback com 16 regiões de São
+// Paulo e números de engajamento FABRICADOS (sinais_proprio: 18, quadrantes já
+// classificados). Se a consulta falhasse ou viesse vazia, o painel renderizava
+// atividade de campanha que nunca existiu, com cara de coleta real.
+//
+// Isso é a invariante 2 ao contrário e elevada: falha não virava zero, virava
+// número convincente. E numa instalação de vereador a consulta vem vazia por
+// construção — o cliente veria as regiões de São Paulo com atividade fictícia.
+//
+// Agora: lista vazia. Quem decide o que mostrar é a tela, e "sem dados" é
+// visualmente distinto de valor baixo real (invariante 7).
+export async function carregarDadosRegionais() {
+  const { data, error } = await db.from("v_regional_quadrants").select("*");
+  if (error) {
+    console.error("v_regional_quadrants:", error.message);
+    return [];
+  }
+  return data ?? [];
+}
+
+// Unidades filhas de uma unidade. Serve município dentro de região tanto quanto
+// bairro dentro de município — a hierarquia da 0007 é auto-referente, então a
+// mesma consulta funciona em qualquer nível.
+export async function carregarMunicipiosRegiao(unidadeId) {
+  const { data, error } = await db.from("unidades_geograficas")
+    .select("id, nome, codigo_ibge, eleitorado, nivel")
+    .eq("pai_id", unidadeId)
+    .order("eleitorado", { ascending: false, nullsFirst: false });
+  if (error) {
+    console.error("unidades_geograficas:", error.message);
+    return [];
+  }
+  return data ?? [];
 }

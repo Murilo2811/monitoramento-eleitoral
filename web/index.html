@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Monitor de Engajamento Eleitoral — War Room 2026</title>
+  <title>Monitor de Engajamento Eleitoral — War Room</title>
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -12,17 +12,35 @@
 <script type="module">
 import {
   db, esc, num, taxa, horaSP, estaVelho,
-  ICONS, networkIcon, calcularTermometroExecutivo, exigirLogin
+  ICONS, networkIcon, calcularTermometroExecutivo, exigirLogin, carregarDiasDeSerie, calcularSobAtaque,
+  QUADRANTE_CONFIG, pctTerritorio, carregarDadosRegionais, carregarMunicipiosRegiao
 } from "./shared.js";
 
 exigirLogin(async (alvo) => {
   // Consultas em paralelo para performance máxima e resiliência (M10: falha de uma não derruba o resto)
-  const [contas, saude, ranking, posts] = await Promise.all([
+  const [contas, saude, ranking, posts, dadosRegionais, diasDeSerie] = await Promise.all([
     db.from("monitored_accounts").select("id, network, handle, display_name, role, active, uf"),
     db.from("v_network_health").select("*"),
     db.from("v_normalized_ranking").select("*"),
     db.from("v_post_latest").select("*").order("published_at", { ascending: false }).limit(40),
+    carregarDadosRegionais(),
+    carregarDiasDeSerie()
   ]);
+
+  // A view devolve `taxa_de_mobilizacao` / `taxa_de_vaidade` / `posts`; a tela
+  // lia `mobilizacao_pct` / `vaidade_pct` / `posts_7d`, que nunca existiram.
+  // O resultado era undefined em toda parte: diferença calculada como zero e o
+  // veredito preso em "Disputa Emparelhada" para qualquer dado.
+  //
+  // `taxa_de_mobilizacao_aprox` entra como alternativa porque Instagram e
+  // YouTube não expõem compartilhamento público — lá a mobilização é aproximada
+  // por comentário, e `mobilizacao_e_completa` diz na tela qual das duas é.
+  const rankingNorm = (ranking.data ?? []).map((r) => ({
+    ...r,
+    mobilizacao_pct: r.taxa_de_mobilizacao ?? r.taxa_de_mobilizacao_aprox ?? null,
+    vaidade_pct: r.taxa_de_vaidade ?? null,
+    posts_7d: r.posts ?? 0,
+  }));
 
   const legendas = new Map();
   if (posts.data?.length) {
@@ -33,13 +51,15 @@ exigirLogin(async (alvo) => {
 
   alvo.innerHTML = `
     ${renderizarAlertaSaude(saude.data, contas.data)}
-    ${renderizarTermometroExecutivo(ranking.data, contas.data, saude.data)}
-    ${renderizarSeletorConfronto(ranking.data, contas.data)}
+    ${renderizarTermometroExecutivo(rankingNorm, contas.data, saude.data, diasDeSerie, posts.data)}
+    ${renderizarSeletorConfronto(rankingNorm, contas.data)}
+    ${renderizarSecaoRegional(dadosRegionais)}
     ${renderizarSecaoDemonstracaoIA()}
     ${renderizarGaleriaConteudos(posts.data, legendas, contas.data)}
   `;
 
-  configurarInteracoes(alvo, ranking.data, contas.data, posts.data, legendas);
+  configurarInteracoes(alvo, rankingNorm, contas.data, posts.data, legendas);
+  configurarSecaoRegional(alvo, dadosRegionais);
   configurarDemonstracaoIA();
 });
 
@@ -66,9 +86,14 @@ function renderizarAlertaSaude(saude, contas) {
 }
 
 // ---------------------------------------------------------------- Termômetro Executivo (Primeiros 30s)
-function renderizarTermometroExecutivo(ranking, contas, saude) {
-  const termometro = calcularTermometroExecutivo(ranking);
+function renderizarTermometroExecutivo(ranking, contas, saude, diasDeSerie, postsLatest) {
+  const termometro = calcularTermometroExecutivo(ranking, { diasDeSerie });
   const proprio = termometro.proprio;
+  const retaFinal = termometro.modo === "reta_final";
+  const sobAtaque = retaFinal ? calcularSobAtaque(postsLatest) : [];
+  const redesAtivas = new Set((contas ?? []).filter((c) => c.active).map((c) => c.network));
+  const redesQuebradas = (saude ?? [])
+    .filter((s) => redesAtivas.has(s.network) && s.consecutive_failures >= 2).length;
   const totalPosts7d = (ranking ?? []).reduce((acc, curr) => acc + (curr.posts_7d || 0), 0);
 
   // Última coleta válida
@@ -83,7 +108,7 @@ function renderizarTermometroExecutivo(ranking, contas, saude) {
     <section class="executive-brief">
       <div class="brief-header">
         <div class="brief-meta">
-          <span class="brief-tag">SÍNTESE EXECUTIVA DA SEMANA</span>
+          <span class="brief-tag">${retaFinal ? "MONITORAMENTO DE RETA FINAL" : "SÍNTESE EXECUTIVA DA SEMANA"}</span>
           <h2 class="brief-headline">${esc(termometro.headline)}</h2>
           <p class="brief-narrative">${esc(termometro.narrativa)}</p>
         </div>
@@ -122,8 +147,8 @@ function renderizarTermometroExecutivo(ranking, contas, saude) {
             <span class="kpi-icon">${ICONS.arrowUpRight}</span>
           </div>
           <div class="kpi-value-block">
-            <span class="kpi-value">${proprio ? num(proprio.posts_7d) : '0'}</span>
-            <span class="kpi-badge neutral">Total geral: ${num(totalPosts7d)}</span>
+            <span class="kpi-value">${proprio ? num(proprio.posts_7d) : num(null)}</span>
+            <span class="kpi-badge neutral">Total geral: ${(ranking ?? []).length ? num(totalPosts7d) : num(null)}</span>
           </div>
           <span class="kpi-subtext">Cadência de publicações da nossa equipe</span>
         </div>
@@ -135,11 +160,45 @@ function renderizarTermometroExecutivo(ranking, contas, saude) {
           </div>
           <div class="kpi-value-block">
             <span class="kpi-value">${num((contas ?? []).filter(c => c.active).length)}</span>
-            <span class="kpi-badge high">Coleta 100% Ativa</span>
+            <span class="kpi-badge ${redesQuebradas === 0 ? "high" : "neutral"}">
+              ${redesQuebradas === 0
+                ? `${redesAtivas.size} ${redesAtivas.size === 1 ? "rede monitorada" : "redes monitoradas"}`
+                : `${redesQuebradas} de ${redesAtivas.size} com falha`}
+            </span>
           </div>
           <span class="kpi-subtext">Candidatura própria + concorrentes diretos</span>
         </div>
       </div>
+
+      ${!retaFinal ? "" : `
+      <div class="reta-final-bloco">
+        <h3 class="section-title" style="margin-top:1.25rem;">${ICONS.flame} Sob ataque agora</h3>
+        ${sobAtaque.length === 0 ? `
+          <p class="brief-narrative">
+            Nenhum post com proporção de comentários por curtida acima do normal.
+            ${(postsLatest ?? []).length < 4
+              ? "Ainda há poucas publicações medidas para calcular o que é normal nesta conta."
+              : "Isso é uma leitura, não ausência de dado."}
+          </p>
+        ` : `
+          <p class="brief-narrative">
+            ${sobAtaque.length} ${sobAtaque.length === 1 ? "publicação está recebendo" : "publicações estão recebendo"}
+            proporcionalmente muito mais comentário do que curtida — a assinatura de post sob ataque.
+            É indício, não veredito: abra o original antes de agir.
+          </p>
+          <ul class="reta-final-lista">
+            ${sobAtaque.slice(0, 5).map((p) => `
+              <li>
+                <a href="${esc(p.url ?? "#")}" target="_blank" rel="noopener noreferrer">
+                  ${networkIcon(p.network)} ${esc(horaSP(p.published_at) ?? "sem data")}
+                </a>
+                <span>${num(p.comments)} comentários / ${num(p.likes)} curtidas</span>
+              </li>
+            `).join("")}
+          </ul>
+        `}
+      </div>
+      `}
     </section>
   `;
 }
@@ -562,6 +621,294 @@ function configurarDemonstracaoIA() {
     } catch (err) {
       resultBox.innerHTML = `<span style="color:var(--status-danger); font-size:0.85rem;">Erro na análise: ${esc(err.message)}</span>`;
     }
+  });
+}
+
+// ---------------------------------------------------------------- Módulo de Performance Regional (Fase 2)
+function renderizarSecaoRegional(dados) {
+  if (!dados || dados.length === 0) return "";
+
+  // 1. Destaques da Tríade Executiva
+  const fortaleza = dados.find((d) => d.quadrante === "fortaleza") || dados[0];
+  const pontoCego = dados.find((d) => d.quadrante === "ponto_cego") || dados[1];
+  const ameaca = dados.find((d) => d.ameaca_concorrente) || dados.find((d) => d.sinais_concorrentes > d.sinais_proprio) || dados[1];
+
+  // 2. Coordenadas e layout do mapa esquemático SVG de São Paulo (16 Regiões Administrativas)
+  // Geometria calibrada com centroide relativo das regiões do estado
+  const MAPA_REGIOES_SVG = [
+    { id: "sp_sj_rio_preto", d: "M 100 40 L 160 30 L 175 75 L 120 90 Z", nome: "São José do Rio Preto" },
+    { id: "sp_aracatuba", d: "M 40 70 L 100 40 L 120 90 L 60 110 Z", nome: "Araçatuba" },
+    { id: "sp_franca", d: "M 160 30 L 220 20 L 235 65 L 175 75 Z", nome: "Franca" },
+    { id: "sp_ribeirao_preto", d: "M 175 75 L 235 65 L 245 115 L 180 120 Z", nome: "Ribeirão Preto" },
+    { id: "sp_central", d: "M 150 115 L 195 110 L 205 155 L 160 160 Z", nome: "Central (São Carlos)" },
+    { id: "sp_bauru", d: "M 100 110 L 150 115 L 155 165 L 105 160 Z", nome: "Bauru" },
+    { id: "sp_marilia", d: "M 55 120 L 100 110 L 105 160 L 50 165 Z", nome: "Marília" },
+    { id: "sp_pres_prudente", d: "M 10 130 L 55 120 L 50 185 L 10 170 Z", nome: "Presidente Prudente" },
+    { id: "sp_piracicaba", d: "M 160 160 L 205 155 L 210 195 L 165 195 Z", nome: "Piracicaba" },
+    { id: "sp_campinas", d: "M 205 155 L 255 150 L 260 195 L 210 195 Z", nome: "Campinas" },
+    { id: "sp_sorocaba", d: "M 150 195 L 210 195 L 210 240 L 140 230 Z", nome: "Sorocaba" },
+    { id: "sp_grande_sp", d: "M 210 195 L 265 195 L 260 235 L 210 235 Z", nome: "Grande São Paulo" },
+    { id: "sp_capital", d: "M 230 210 L 255 210 L 255 230 L 230 230 Z", nome: "Capital" },
+    { id: "sp_vale_paraiba", d: "M 265 180 L 330 165 L 325 215 L 260 215 Z", nome: "Vale do Paraíba" },
+    { id: "sp_santos", d: "M 225 235 L 285 235 L 275 265 L 220 255 Z", nome: "Baixada Santista" },
+    { id: "sp_registro", d: "M 140 230 L 210 240 L 200 290 L 130 270 Z", nome: "Registro (Vale do Ribeira)" }
+  ];
+
+  // A ESTRUTURA de dados generaliza para qualquer cargo; o MAPA não. Este SVG é
+  // a geometria das 16 regiões de São Paulo, e não existe desenho equivalente
+  // para os bairros de Sorocaba ou para as 27 UFs. Sem esta checagem, uma
+  // instalação municipal renderizaria o contorno do estado de São Paulo inteiro
+  // em cinza — um mapa bonito de um território que não é o do cliente.
+  const temMapa = MAPA_REGIOES_SVG.some((r) => dados.some((d) => d.unidade_id === r.id));
+
+  const svgPaths = MAPA_REGIOES_SVG.map((r) => {
+    const regDado = dados.find((d) => d.unidade_id === r.id) || { quadrante: "monitoramento_neutro" };
+    const cor = QUADRANTE_CONFIG[regDado.quadrante]?.cor || "#94a3b8";
+    return `
+      <path id="path-${r.id}" class="regiao-path" data-id="${r.id}" d="${r.d}" fill="${cor}" fill-opacity="0.65">
+        <title>${esc(r.nome)} — ${QUADRANTE_CONFIG[regDado.quadrante]?.nome}</title>
+      </path>
+    `;
+  }).join("");
+
+  return `
+    <section class="regional-dashboard" id="secao-regional">
+      <div class="regional-header">
+        <div class="regional-title-wrap">
+          <div style="display:flex; align-items:center; gap:0.6rem;">
+            <h2 style="font-size:1.25rem; font-weight:700; color:#fff; margin:0;">
+              Desempenho Regional & Vazios Eleitorais
+            </h2>
+            <span class="regional-badge-uf">
+              <span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#3b82f6;"></span>
+              São Paulo (SP)
+            </span>
+          </div>
+          <p style="font-size:0.8rem; color:var(--text-secondary); margin:0;">
+            Cruzamento do peso eleitoral histórico do TSE (2022) com sinais de presença da campanha e engajamento da militância (2026).
+          </p>
+        </div>
+      </div>
+
+      <!-- Tríade Executiva de Ação Rápida -->
+      <div class="regional-triad-grid">
+        <!-- Card 1: Fortaleza -->
+        <div class="action-card fortaleza">
+          <div class="action-card-tag">
+            ${QUADRANTE_CONFIG.fortaleza.icone}
+            <span>Fortaleza Eleitoral</span>
+          </div>
+          <div class="action-card-region">${esc(fortaleza.unidade_nome)}</div>
+          <div class="action-card-desc">
+            Base consolidada. Representa <strong>${pctTerritorio(fortaleza.pct_votos_territorio)}</strong> dos votos do território e concentra alta presença e resposta digital da campanha.
+          </div>
+          <div class="action-card-stats">
+            <span>Votos TSE '22: <strong>${num(fortaleza.total_votos_tse)}</strong></span>
+            <span>Atividade: <strong style="color:var(--status-ok);">${fortaleza.sinais_proprio} sinais</strong></span>
+          </div>
+        </div>
+
+        <!-- Card 2: Ponto Cego -->
+        <div class="action-card ponto-cego">
+          <div class="action-card-tag">
+            ${QUADRANTE_CONFIG.ponto_cego.icone}
+            <span>Vazio Crítico / Ponto Cego</span>
+          </div>
+          <div class="action-card-region">${esc(pontoCego.unidade_nome)}</div>
+          <div class="action-card-desc">
+            Grande colégio eleitoral (<strong>${pctTerritorio(pontoCego.pct_votos_territorio)}</strong> dos votos), mas com presença digital quase nula da nossa campanha. Risco de voto sem proteção.
+          </div>
+          <div class="action-card-stats">
+            <span>Votos TSE '22: <strong>${num(pontoCego.total_votos_tse)}</strong></span>
+            <span>Atividade: <strong style="color:var(--status-danger);">${pontoCego.sinais_proprio} sinais</strong></span>
+          </div>
+        </div>
+
+        <!-- Card 3: Território Ameaçado -->
+        <div class="action-card ameaca">
+          <div class="action-card-tag">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span>Alerta de Concorrência</span>
+          </div>
+          <div class="action-card-region">${esc(ameaca.unidade_nome)}</div>
+          <div class="action-card-desc">
+            Concorrentes monitorados estão ocupando o território com <strong>${ameaca.sinais_concorrentes} publicações/menções</strong> contra apenas <strong>${ameaca.sinais_proprio}</strong> nossas.
+          </div>
+          <div class="action-card-stats">
+            <span>Concorrentes: <strong style="color:#f59e0b;">${ameaca.sinais_concorrentes}</strong></span>
+            <span>Nossa Campanha: <strong>${ameaca.sinais_proprio}</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Grid Principal: Mapa SVG + Matriz de Classificação -->
+      <div class="regional-main-grid">
+        <!-- Mapa Vetorial — só quando existe geometria para este território -->
+        ${!temMapa ? "" : `
+        <div class="regional-map-container">
+          <div class="regional-map-title">
+            <span>Mapa Territorial das 16 Regiões</span>
+            <span style="font-size:0.72rem; color:var(--text-muted);">Toque para detalhar</span>
+          </div>
+
+          <div class="regional-svg-wrap">
+            <svg viewBox="0 0 350 310" width="100%" height="auto" style="overflow:visible;">
+              ${svgPaths}
+            </svg>
+          </div>
+
+          <div class="map-legend">
+            <div class="map-legend-item">
+              <span class="map-legend-dot" style="background:${QUADRANTE_CONFIG.fortaleza.cor};"></span>
+              <span>Fortaleza</span>
+            </div>
+            <div class="map-legend-item">
+              <span class="map-legend-dot" style="background:${QUADRANTE_CONFIG.ponto_cego.cor};"></span>
+              <span>Ponto Cego</span>
+            </div>
+            <div class="map-legend-item">
+              <span class="map-legend-dot" style="background:${QUADRANTE_CONFIG.mobilizacao_emergente.cor};"></span>
+              <span>Mobilização</span>
+            </div>
+            <div class="map-legend-item">
+              <span class="map-legend-dot" style="background:${QUADRANTE_CONFIG.monitoramento_neutro.cor};"></span>
+              <span>Neutro</span>
+            </div>
+          </div>
+        </div>
+        `}
+
+        <!-- Tabela Estratégica dos 4 Quadrantes -->
+        <div class="regional-table-container">
+          <table class="regional-table">
+            <thead>
+              <tr>
+                <th>Unidade</th>
+                <th>Peso no TSE ('22)</th>
+                <th>Campanha vs Concorrentes</th>
+                <th>Diagnóstico</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${dados.map((d) => {
+                const q = QUADRANTE_CONFIG[d.quadrante] || QUADRANTE_CONFIG.monitoramento_neutro;
+                return `
+                  <tr class="regiao-row" id="row-${d.unidade_id}" data-id="${d.unidade_id}">
+                    <td>
+                      <div style="font-weight:600; color:#fff;">${esc(d.unidade_nome)}</div>
+                      <div style="font-size:0.72rem; color:var(--text-muted);">Eleitorado: ${num(d.total_eleitorado)}</div>
+                    </td>
+                    <td>
+                      <div style="font-weight:700; font-family:var(--font-mono); color:#fff;">${pctTerritorio(d.pct_votos_territorio)}</div>
+                      <div style="font-size:0.7rem; color:var(--text-muted);">${num(d.total_votos_tse)} votos</div>
+                    </td>
+                    <td>
+                      <div style="display:flex; align-items:center; gap:0.5rem; font-family:var(--font-mono); font-size:0.78rem;">
+                        <span style="color:var(--status-ok);" title="Nossa Campanha">${d.sinais_proprio}</span>
+                        <span style="color:var(--text-muted);">/</span>
+                        <span style="color:#f59e0b;" title="Concorrentes">${d.sinais_concorrentes}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <div style="display:flex; flex-direction:column; gap:0.25rem; align-items:flex-start;">
+                        <span class="badge-quadrante" style="background:${q.bg}; color:${q.cor}; border:1px solid ${q.border};">
+                          ${q.icone}
+                          ${q.badge}
+                        </span>
+                        ${d.ameaca_concorrente ? `<span class="badge-ameaca">Ameaça Concorrente</span>` : ''}
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+
+          <!-- Área da Gaveta de Municípios -->
+          <div id="gaveta-municipios" style="display:none;"></div>
+        </div>
+      </div>
+
+      <!-- Nota Metodológica de Transparência e LGPD -->
+      <div class="regional-methodology-note">
+        <span style="color:var(--text-muted); display:flex; margin-top:1px;">${ICONS.info}</span>
+        <span>
+          <strong>Nota Metodológica & Conformidade LGPD:</strong> Os votos históricos são <strong>estimativas de demonstração</strong>, não apuração oficial do TSE — a carga dos dados oficiais ainda não foi feita, e até lá nenhum número desta seção deve embasar decisão de campanha. Os sinais de 2026 são amostrais, extraídos de menções geográficas explícitas em publicações e comentários públicos espontâneos. Em conformidade com a LGPD e a política do projeto, nenhum perfil ou dado pessoal de eleitor é rastreado ou armazenado.
+        </span>
+      </div>
+    </section>
+  `;
+}
+
+function configurarSecaoRegional(alvo, dados) {
+  const paths = alvo.querySelectorAll(".regiao-path");
+  const rows = alvo.querySelectorAll(".regiao-row");
+  const gaveta = alvo.querySelector("#gaveta-municipios");
+
+  async function selecionarRegiao(regiaoId) {
+    paths.forEach((p) => p.classList.toggle("ativa", p.dataset.id === regiaoId));
+    rows.forEach((r) => r.classList.toggle("ativa", r.dataset.id === regiaoId));
+
+    const reg = dados.find((d) => d.unidade_id === regiaoId);
+    if (!reg || !gaveta) return;
+
+    gaveta.style.display = "block";
+    gaveta.innerHTML = `
+      <div class="municipios-drawer">
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-subtle); padding-bottom:0.4rem;">
+          <div style="font-weight:700; color:#fff; font-size:0.85rem;">
+            Pólos Municipais da ${esc(reg.unidade_nome)}
+          </div>
+          <button id="btn-fechar-gaveta" class="btn-ghost" style="font-size:0.75rem; padding:0.2rem 0.4rem;">✕ Fechar</button>
+        </div>
+        <div style="font-size:0.75rem; color:var(--text-secondary);">Carregando pólos eleitorais…</div>
+      </div>
+    `;
+
+    gaveta.querySelector("#btn-fechar-gaveta")?.addEventListener("click", () => {
+      gaveta.style.display = "none";
+      paths.forEach((p) => p.classList.remove("ativa"));
+      rows.forEach((r) => r.classList.remove("ativa"));
+    });
+
+    const municipios = await carregarMunicipiosRegiao(regiaoId);
+    const contentBox = gaveta.querySelector(".municipios-drawer");
+    if (!contentBox) return;
+
+    contentBox.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-subtle); padding-bottom:0.4rem;">
+        <div style="font-weight:700; color:#fff; font-size:0.85rem;">
+          Pólos Municipais da ${esc(reg.unidade_nome)}
+        </div>
+        <button id="btn-fechar-gaveta" class="btn-ghost" style="font-size:0.75rem; padding:0.2rem 0.4rem;">✕ Fechar</button>
+      </div>
+      <div class="municipios-grid">
+        ${municipios.map((m) => `
+          <div class="municipio-card">
+            <div class="municipio-card-nome">
+              <span>${esc(m.nome)}</span>
+            </div>
+            <div class="municipio-card-stats">
+              Eleitorado: <strong>${num(m.eleitorado)}</strong>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+    `;
+
+    contentBox.querySelector("#btn-fechar-gaveta")?.addEventListener("click", () => {
+      gaveta.style.display = "none";
+      paths.forEach((p) => p.classList.remove("ativa"));
+      rows.forEach((r) => r.classList.remove("ativa"));
+    });
+  }
+
+  paths.forEach((p) => {
+    p.addEventListener("click", () => selecionarRegiao(p.dataset.id));
+  });
+
+  rows.forEach((r) => {
+    r.addEventListener("click", () => selecionarRegiao(r.dataset.id));
   });
 }
 </script>

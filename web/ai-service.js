@@ -14,6 +14,19 @@ export const AI_PROVIDERS = {
       { id: "gemini-1.5-flash", name: "Gemini 1.5 Flash (Econômico)" },
       { id: "gemini-1.5-pro", name: "Gemini 1.5 Pro (Raciocínio Profundo)" }
     ],
+    fetchModels: async (key) => {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${key}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Não foi possível listar modelos do Gemini");
+      const json = await res.json();
+      if (!json.models) return [];
+      return json.models
+        .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
+        .map((m) => {
+          const id = m.name.replace("models/", "");
+          return { id, name: `${m.displayName || id} (${id})` };
+        });
+    },
     testEndpoint: async (key, model) => {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model || 'gemini-1.5-flash'}?key=${key}`;
       const res = await fetch(url);
@@ -32,8 +45,22 @@ export const AI_PROVIDERS = {
     models: [
       { id: "gpt-4o-mini", name: "GPT-4o mini (Rápido e Muito Econômico)" },
       { id: "gpt-4o", name: "GPT-4o (Mais Inteligente)" },
-      { id: "o3-mini", name: "o3-mini (Raciocínio Lógico)" }
+      { id: "o3-mini", name: "o3-mini (Raciocínio Lógico)" },
+      { id: "o1", name: "o1 (Raciocínio Avançado)" },
+      { id: "gpt-4-turbo", name: "GPT-4 Turbo" }
     ],
+    fetchModels: async (key) => {
+      const res = await fetch("https://api.openai.com/v1/models", {
+        headers: { "Authorization": `Bearer ${key}` }
+      });
+      if (!res.ok) throw new Error("Falha ao buscar modelos na OpenAI");
+      const json = await res.json();
+      const chatModels = (json.data || [])
+        .map((m) => m.id)
+        .filter((id) => id.includes("gpt") || id.startsWith("o1") || id.startsWith("o3"))
+        .sort();
+      return chatModels.map((id) => ({ id, name: id }));
+    },
     testEndpoint: async (key) => {
       const res = await fetch("https://api.openai.com/v1/models", {
         headers: { "Authorization": `Bearer ${key}` }
@@ -51,11 +78,36 @@ export const AI_PROVIDERS = {
     placeholder: "sk-ant-...",
     defaultModel: "claude-3-5-haiku-latest",
     models: [
-      { id: "claude-3-5-haiku-latest", name: "Claude 3.5 Haiku (Rápido e Preciso)" },
-      { id: "claude-3-5-sonnet-latest", name: "Claude 3.5 Sonnet (Referência em NLP)" }
+      { id: "claude-3-7-sonnet-20250219", name: "Claude 3.7 Sonnet (Híbrido / Raciocínio)" },
+      { id: "claude-3-5-sonnet-20241022", name: "Claude 3.5 Sonnet v2 (Mais Inteligente)" },
+      { id: "claude-3-5-haiku-20241022", name: "Claude 3.5 Haiku (Rápido e Preciso)" },
+      { id: "claude-3-opus-20240229", name: "Claude 3 Opus (Raciocínio Complexo)" },
+      { id: "claude-3-haiku-20240307", name: "Claude 3 Haiku (Econômico)" }
     ],
+    fetchModels: async (key) => {
+      try {
+        const res = await fetch("https://api.anthropic.com/v1/models", {
+          headers: {
+            "x-api-key": key,
+            "anthropic-version": "2023-06-01",
+            "anthropic-dangerous-direct-browser-access": "true"
+          }
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (json.data?.length) {
+            return json.data.map((m) => ({ id: m.id, name: `${m.display_name || m.id} (${m.id})` }));
+          }
+        }
+      } catch (_) {}
+      return [
+        { id: "claude-3-7-sonnet-20250219", name: "Claude 3.7 Sonnet (Híbrido / Raciocínio)" },
+        { id: "claude-3-5-sonnet-20241022", name: "Claude 3.5 Sonnet v2" },
+        { id: "claude-3-5-haiku-20241022", name: "Claude 3.5 Haiku" },
+        { id: "claude-3-opus-20240229", name: "Claude 3 Opus" }
+      ];
+    },
     testEndpoint: async (key) => {
-      // Teste leve usando fetch com dangerouslyAllowBrowser ou mock de validação de formato
       if (!key.startsWith("sk-ant-") || key.length < 25) {
         throw new Error("Formato de chave Anthropic inválido (deve iniciar com sk-ant-)");
       }
@@ -68,9 +120,17 @@ export const AI_PROVIDERS = {
     placeholder: "sk-...",
     defaultModel: "deepseek-chat",
     models: [
-      { id: "deepseek-chat", name: "DeepSeek V3 (Excelente Custo-Benefício)" },
-      { id: "deepseek-reasoner", name: "DeepSeek R1 (Raciocínio Avançado)" }
+      { id: "deepseek-chat", name: "DeepSeek V3 (deepseek-chat)" },
+      { id: "deepseek-reasoner", name: "DeepSeek R1 (deepseek-reasoner)" }
     ],
+    fetchModels: async (key) => {
+      const res = await fetch("https://api.deepseek.com/models", {
+        headers: { "Authorization": `Bearer ${key}` }
+      });
+      if (!res.ok) throw new Error("Falha ao buscar modelos na DeepSeek");
+      const json = await res.json();
+      return (json.data || []).map((m) => ({ id: m.id, name: `${m.id}` }));
+    },
     testEndpoint: async (key) => {
       const res = await fetch("https://api.deepseek.com/models", {
         headers: { "Authorization": `Bearer ${key}` }
@@ -88,10 +148,18 @@ export const AI_PROVIDERS = {
     placeholder: "sk-...",
     defaultModel: "moonshot-v1-8k",
     models: [
-      { id: "moonshot-v1-8k", name: "Kimi Moonshot v1 8k (Rápido)" },
-      { id: "moonshot-v1-32k", name: "Kimi Moonshot v1 32k (Contexto Médio)" },
-      { id: "moonshot-v1-128k", name: "Kimi Moonshot v1 128k (Longo Contexto)" }
+      { id: "moonshot-v1-8k", name: "Kimi Moonshot v1 8k" },
+      { id: "moonshot-v1-32k", name: "Kimi Moonshot v1 32k" },
+      { id: "moonshot-v1-128k", name: "Kimi Moonshot v1 128k" }
     ],
+    fetchModels: async (key) => {
+      const res = await fetch("https://api.moonshot.cn/v1/models", {
+        headers: { "Authorization": `Bearer ${key}` }
+      });
+      if (!res.ok) throw new Error("Falha ao buscar modelos no Kimi Moonshot");
+      const json = await res.json();
+      return (json.data || []).map((m) => ({ id: m.id, name: `${m.id}` }));
+    },
     testEndpoint: async (key) => {
       const res = await fetch("https://api.moonshot.cn/v1/models", {
         headers: { "Authorization": `Bearer ${key}` }
@@ -109,10 +177,26 @@ export const AI_PROVIDERS = {
     placeholder: "sk-or-v1-...",
     defaultModel: "auto",
     models: [
-      { id: "auto", name: "Auto (Roteamento de Menor Custo)" },
-      { id: "meta-llama/llama-3.3-70b-instruct", name: "Llama 3.3 70B Instruct" },
-      { id: "mistralai/mistral-large", name: "Mistral Large" }
+      { id: "auto", name: "Auto (Roteamento Automático de Menor Custo)" },
+      { id: "meta-llama/llama-3.3-70b-instruct", name: "Meta: Llama 3.3 70B Instruct" },
+      { id: "deepseek/deepseek-r1", name: "DeepSeek: R1" },
+      { id: "deepseek/deepseek-chat", name: "DeepSeek: V3" },
+      { id: "anthropic/claude-3.5-sonnet", name: "Anthropic: Claude 3.5 Sonnet" },
+      { id: "openai/gpt-4o-mini", name: "OpenAI: GPT-4o mini" },
+      { id: "mistralai/mistral-large", name: "Mistral: Mistral Large" }
     ],
+    fetchModels: async (key) => {
+      const headers = {};
+      if (key) headers["Authorization"] = `Bearer ${key}`;
+      const res = await fetch("https://openrouter.ai/api/v1/models", { headers });
+      if (!res.ok) throw new Error("Falha ao consultar modelos na OpenRouter");
+      const json = await res.json();
+      const list = json.data || [];
+      return [
+        { id: "auto", name: "Auto (Roteamento Automático)" },
+        ...list.map((m) => ({ id: m.id, name: `${m.name || m.id} [${m.id}]` }))
+      ];
+    },
     testEndpoint: async (key) => {
       const res = await fetch("https://openrouter.ai/api/v1/auth/key", {
         headers: { "Authorization": `Bearer ${key}` }
@@ -130,11 +214,30 @@ export const AI_PROVIDERS = {
     defaultModel: "meta/llama-3.3-70b-instruct",
     models: [
       { id: "meta/llama-3.3-70b-instruct", name: "Llama 3.3 70B Instruct (NVIDIA NIM)" },
-      { id: "deepseek-ai/deepseek-r1", name: "DeepSeek R1 (NVIDIA NIM)" }
+      { id: "deepseek-ai/deepseek-r1", name: "DeepSeek R1 (NVIDIA NIM)" },
+      { id: "deepseek-ai/deepseek-v3", name: "DeepSeek V3 (NVIDIA NIM)" },
+      { id: "nvidia/nemotron-4-340b-instruct", name: "Nemotron 4 340B Instruct" },
+      { id: "mistralai/mistral-large-2-instruct", name: "Mistral Large 2" },
+      { id: "qwen/qwen2.5-72b-instruct", name: "Qwen 2.5 72B Instruct" }
     ],
+    fetchModels: async (key) => {
+      const res = await fetch("https://integrate.api.nvidia.com/v1/models", {
+        headers: { "Authorization": `Bearer ${key}` }
+      });
+      if (!res.ok) throw new Error("Falha ao buscar modelos na API da NVIDIA");
+      const json = await res.json();
+      return (json.data || []).map((m) => ({ id: m.id, name: `${m.id}` }));
+    },
     testEndpoint: async (key) => {
       if (!key.startsWith("nvapi-") || key.length < 20) {
         throw new Error("Formato de chave NVIDIA inválido (deve iniciar com nvapi-)");
+      }
+      // Validação real chamando o endpoint de modelos
+      const res = await fetch("https://integrate.api.nvidia.com/v1/models", {
+        headers: { "Authorization": `Bearer ${key}` }
+      });
+      if (!res.ok) {
+        throw new Error(`Erro ${res.status}: Chave NVIDIA inválida ou não autorizada`);
       }
       return true;
     }
@@ -167,6 +270,20 @@ export async function testarConexaoIA(providerId, apiKey, modelId) {
   if (!prov) throw new Error("Provedor não suportado");
   if (!apiKey) throw new Error("Informe uma chave de API para testar");
   return await prov.testEndpoint(apiKey, modelId);
+}
+
+export async function buscarModelosDoProvedor(providerId, apiKey) {
+  const prov = AI_PROVIDERS[providerId];
+  if (!prov) return [];
+  if (prov.fetchModels) {
+    try {
+      const modelos = await prov.fetchModels(apiKey);
+      if (modelos && modelos.length > 0) return modelos;
+    } catch (e) {
+      console.warn(`[IA] Falha ao listar modelos remotos de ${prov.name}:`, e.message);
+    }
+  }
+  return prov.models || [];
 }
 
 // Execução de Análise de Demonstração com Rubrica Política Eleitoral

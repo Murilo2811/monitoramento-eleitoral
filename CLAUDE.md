@@ -1,7 +1,16 @@
 # Monitor de Engajamento Eleitoral
 
-Painel de monitoramento de redes sociais para uma campanha a deputado federal.
-**Eleição (1º turno): 04/10/2026.** Sem 2º turno para o cargo.
+Painel de monitoramento de redes sociais para **uma campanha de qualquer cargo — de
+presidente a vereador**. Uma instalação serve uma campanha; o cargo, o território e as
+datas da eleição são **dados da tabela `campanha`**, nunca constantes no código.
+
+**Cargo é etiqueta, não comportamento.** O sistema se calibra por escala observada
+(seguidores, volume de posts), que ele mesmo mede — nunca por faixa de cargo. Um vereador
+de capital tem mais volume que um deputado do Acre: cargo não prevê volume, volume prevê
+volume.
+
+A instalação de demonstração atual é de deputado federal em SP, **eleição (1º turno)
+04/10/2026**, sem 2º turno para o cargo.
 
 **Antes de implementar qualquer coisa, leia [docs/SPEC.md](docs/SPEC.md).**
 Este arquivo tem as regras. A spec tem o detalhe.
@@ -40,7 +49,8 @@ justificativa — não com um menu.
 | **Prazo** | **Sem data.** Este sistema é peça de venda, não entrega contratada. A coleta começa antes do painel ficar pronto, para o histórico existir quando houver reunião marcada. |
 | **Dados** | Só coleta pública. **Nenhuma credencial de conta social, em lugar nenhum.** |
 | **Evolução** | Ligar as APIs oficiais depois não pode exigir reescrita da camada de dados. |
-| **Custo** | **Teto de USD 5/mês travado no código.** Cabe no crédito gratuito da Apify. Sem cartão cadastrado — o modo de falha é ficar sem dado, nunca gastar sem querer. |
+| **Custo** | **Teto por instalação, na coluna `budget_ledger.cap_usd`** (padrão USD 5/mês, que cabe no crédito gratuito da Apify). Teto fixo no código não sobrevive a "qualquer cargo": um presidenciável não cabe em USD 5 e um vereador não precisa de 5. Sem cartão cadastrado — o modo de falha é ficar sem dado, nunca gastar sem querer. |
+| **Infraestrutura** | O plano gratuito do Supabase permite **2 projetos ativos**. Com um banco por campanha, o custo é zero até o 2º cliente; do 3º em diante exige organização Pro (~USD 11–15 por cliente/mês). Isso estabelece um **piso de preço de contrato**. |
 | **Operação** | Uma pessoa não técnica mantém isso. Zero terminal no dia a dia, zero plantão. |
 | **Stack** | Apify (Instagram e TikTok), **API oficial do YouTube** (gratuita, sem credencial de conta), Supabase (banco + auth), Cloudflare Pages (painel). |
 | **Multi-cliente** | **Um projeto Supabase por campanha.** Nunca duas campanhas no mesmo banco. |
@@ -71,6 +81,16 @@ justificativa — não com um menu.
     `comment_queue`, o tempo de o modelo lê-lo. Depois disso o banco tem o resultado da
     análise e a URL do comentário — nenhuma palavra de eleitor.
 11. **Duas campanhas nunca compartilham banco.** Um projeto Supabase por cliente.
+12. **Comparação só entre contas comparáveis.** Contas fora da mesma ordem de grandeza de
+    seguidores nunca dividem o mesmo ranking, e taxa não é exibida abaixo de ~1.000
+    seguidores. Um vereador com 800 seguidores e 320 curtidas de conhecidos tem taxa 0,40;
+    um deputado com 200 mil seguidores e 4.000 curtidas tem 0,02. Ranking entre portes
+    diferentes é aritmeticamente correto e factualmente falso — é a mentira do post
+    apagado (invariante 9) aplicada ao adversário. Quem está fora da faixa vira **linha de
+    referência rotulada**, nunca páreo.
+13. **Nenhum número exibido pode ser inventado por fallback.** Se a consulta falhar ou vier
+    vazia, a tela mostra ausência — nunca dados de exemplo. Isto é a invariante 2 elevada:
+    falha não pode virar zero, e muito menos virar um número convincente.
 
 ---
 
@@ -95,6 +115,13 @@ Não reabra sem motivo novo. Justificativa completa em [docs/SPEC.md § 8](docs/
 | Trava de orçamento em **dois estágios** | 90%: só contas próprias · 100%: para tudo e alerta |
 | UTC no banco | Ver invariante 4 |
 | **MVP = Instagram, TikTok, YouTube** | X e Facebook só na Fase 2, marcados como fonte instável |
+| **Qualquer cargo, um cargo por instalação** | Template multi-cargo, não plataforma multi-candidato. A invariante 11 continua valendo |
+| **Teto de custo por instalação** | `budget_ledger.cap_usd`. Teto fixo no código não sobrevive de vereador a presidente |
+| **Denominador da disputa declarado** | `campanha.total_candidatos_disputa`. "À frente de 3 dos 5 pares" numa câmara com 800 candidatos é enganoso sem o denominador — e ele transforma a curadoria manual de limitação em serviço vendável |
+| **Geografia por território + subdivisões declaradas** | O LLM extrai o lugar mais específico citado; a agregação cruza com `campanha.subdivisoes`. Vereador usa bairro, presidente usa UF. Piso: abaixo de 30 comentários com sinal, nada é exibido |
+| **Vende com uma rede só** | Sem piso comercial de duas redes. Em troca, a tela sempre diz quantas redes estão sendo monitoradas, e blocos comparativos não renderizam quando não se aplicam |
+| **Módulo regional genérico** | `unidades_geograficas` (hierarquia de país a bairro) + `votos_historicos` (cargo e ano como dado). Limiares por mediana da própria distribuição, nunca números fixos |
+| **Mapa é opcional, estrutura não** | Existe geometria SVG só para as 16 regiões de SP. Território sem mapa renderiza a tabela e omite o mapa |
 | Nenhum @ de comentarista | Ver invariante 5 |
 | Coleta idempotente | Ver invariante 6 |
 | Normalização por **duas taxas separadas** | `curtidas/seguidores` e `(compart.+salvos)/seguidores`. Nunca um índice ponderado |
@@ -132,15 +159,26 @@ Não reabra sem motivo novo. Justificativa completa em [docs/SPEC.md § 8](docs/
 
 ## Em aberto — aguardando decisão do usuário
 
-1. **UF do prospect** (spec § 14). É o único item que falta para monitorar as contas certas.
-   Padrão sem resposta: seis deputados federais de São Paulo, entre 50 mil e 500 mil
-   seguidores. Trocar depois é editar linhas numa tabela.
+1. **Conjunto misto de contas para semear a demo.** Decidido: dois ou três de cada nível
+   (deputado federal, vereador de capital com presença digital real, prefeito,
+   presidenciável). Falta eu selecionar as contas e classificar os papéis, e você aprovar
+   a lista antes de a coleta ligar.
+2. **Pitch de 2026.** Faltando menos de um mês para 04/10/2026 e com o banco vazio, o
+   veredito semanal (§ 6.1.1) não tem série para comparar. A tela agora é híbrida — com
+   menos de duas semanas de histórico ela mostra reta final (o que está sendo publicado
+   agora, o que está sob ataque agora) e assume o veredito quando a série amadurece.
+3. **Dados reais do TSE.** O seed atual (`supabase/seed_geo_tse_sp.sql`) traz
+   **estimativas**, não votação oficial, e o painel as rotula como "Votos TSE '22". Isso
+   precisa ser substituído por carga real ou rotulado como demonstração na tela.
 2. **Chave de LLM.** Sem ela o sentimento fica desligado e pronto: a fila vence sozinha e o
    painel mostra "sentimento não configurado", nunca zero. O painel de administração para
    o operador cadastrar a própria chave fica na Fase 2.
 
-**Resolvidos — não reabra:** orçamento → USD 5/mês · tela principal → § 6.1.1 validado ·
-alerta → e-mail · multi-cliente → um banco por campanha.
+**Resolvidos — não reabra:** orçamento → teto por instalação (padrão USD 5/mês) · tela
+principal → § 6.1.1 validado, agora híbrido com reta final · alerta → e-mail ·
+multi-cliente → um banco por campanha, custo assumido do 3º cliente em diante ·
+generalização de cargo → template multi-cargo, calibração por escala observada · módulo
+regional → generalizado (migração 0007).
 
 ---
 
