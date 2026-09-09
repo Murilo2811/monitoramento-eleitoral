@@ -32,6 +32,7 @@ export interface ContaNormalizada {
   followers: number | null;
   following: number | null;
   postsCount: number | null;
+  avatarUrl: string | null;
   posts: PostNormalizado[];
 }
 
@@ -158,7 +159,7 @@ export function normalizarDataset(rede: Rede, itens: unknown[]): ContaNormalizad
   const conta = (handle: string): ContaNormalizada => {
     let c = porConta.get(handle);
     if (!c) {
-      c = { handle, followers: null, following: null, postsCount: null, posts: [] };
+      c = { handle, followers: null, following: null, postsCount: null, avatarUrl: null, posts: [] };
       porConta.set(handle, c);
     }
     return c;
@@ -191,6 +192,15 @@ export function normalizarDataset(rede: Rede, itens: unknown[]): ContaNormalizad
     if (followers !== null) c.followers = followers;
     if (following !== null) c.following = following;
     if (postsCount !== null) c.postsCount = postsCount;
+
+    // Foto de perfil publica do candidato. URL de CDN COM VALIDADE: Instagram e
+    // TikTok rotacionam esses enderecos em semanas. A tela desenha monograma de
+    // iniciais por baixo e remove a imagem em erro, entao a expiracao degrada
+    // para iniciais em vez de retrato quebrado.
+    const avatar =
+      primeiro(item, ["ownerProfilePicUrl", "profilePicUrl", "avatar"]) ??
+        primeiro(autor, ["avatar", "avatarMedium", "avatarThumb", "profilePicUrl", "profile_image_url_https"]);
+    if (typeof avatar === "string" && avatar.startsWith("https://")) c.avatarUrl = avatar;
 
     const embutidos = (item.latestPosts ?? item.posts ?? null) as unknown[] | null;
     const candidatos = Array.isArray(embutidos) && embutidos.length > 0 ? embutidos : [item];

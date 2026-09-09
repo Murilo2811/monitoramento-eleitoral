@@ -2002,3 +2002,93 @@ table.war-table td.n {
   background: repeating-linear-gradient(45deg,
     rgba(148,163,184,0.34) 0 1.4px, rgba(148,163,184,0.06) 1.4px 6px);
 }
+
+/* ============================================================
+   Vitrine de candidatos: retrato do titular em destaque e os
+   rivais monitorados ao lado.
+   O monograma fica SOB a imagem, sempre presente. Quando a URL
+   do CDN expira (Instagram e TikTok rotacionam), a imagem se
+   remove e as iniciais reaparecem — nunca retrato quebrado.
+   ============================================================ */
+
+.vitrine {
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 1.75rem; align-items: center;
+  background: var(--bg-card-highlight);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 1.6rem 1.75rem;
+  margin-bottom: 1.5rem;
+}
+
+.vitrine-titular { display: flex; align-items: center; gap: 1.35rem; min-width: 0; }
+.vitrine-titular-texto { min-width: 0; }
+
+.vitrine-etiqueta {
+  display: block; font-size: 0.68rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.09em; color: var(--text-muted); margin-bottom: 0.3rem;
+}
+.vitrine-nome {
+  font-size: 1.85rem; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em;
+  color: var(--text-primary); margin: 0 0 0.25rem; text-wrap: pretty;
+}
+.vitrine-meta {
+  font-size: 0.82rem; color: var(--text-secondary); margin: 0 0 0.55rem;
+  text-transform: capitalize;
+}
+.vitrine-alcance {
+  display: flex; flex-direction: column; gap: 0.15rem; margin: 0;
+  font-family: var(--font-mono); font-size: 0.92rem; font-weight: 700;
+  color: var(--text-primary);
+}
+.vitrine-redes {
+  font-family: var(--font-sans); font-size: 0.7rem; font-weight: 500;
+  color: var(--text-muted); letter-spacing: 0.01em;
+}
+
+.vitrine-rivais {
+  border-left: 1px solid var(--border-subtle); padding-left: 1.6rem; min-width: 0;
+}
+.vitrine-rivais-lista { display: flex; flex-direction: column; gap: 0.85rem; margin-top: 0.55rem; }
+.vitrine-rival { display: flex; align-items: center; gap: 0.85rem; min-width: 0; }
+.vitrine-rival-texto { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+.vitrine-rival-nome {
+  font-size: 0.92rem; font-weight: 600; color: var(--text-primary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.vitrine-rival-meta {
+  font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-secondary);
+}
+.vitrine-nota {
+  font-size: 0.72rem; line-height: 1.5; color: var(--text-muted);
+  margin: 0.9rem 0 0; padding-top: 0.7rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* --- retrato --- */
+.retrato {
+  position: relative; flex-shrink: 0; border-radius: 50%; overflow: hidden;
+  display: grid; place-items: center;
+  border: 2px solid var(--border-strong);
+}
+.retrato.destaque {
+  border-color: var(--border-accent);
+  box-shadow: var(--border-glow);
+}
+.retrato-iniciais {
+  font-family: var(--font-sans); font-weight: 700; letter-spacing: 0.02em;
+  font-size: var(--retrato-fonte, 2rem); color: rgba(255, 255, 255, 0.88);
+  user-select: none;
+}
+/* Cobre o monograma quando carrega. Em erro o onerror remove a imagem e as
+   iniciais voltam a aparecer sozinhas. */
+.retrato-img {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; display: block;
+}
+
+@media (max-width: 860px) {
+  .vitrine { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+  .vitrine-rivais { border-left: 0; padding-left: 0; padding-top: 1.1rem; border-top: 1px solid var(--border-subtle); }
+  .vitrine-nome { font-size: 1.5rem; }
+}

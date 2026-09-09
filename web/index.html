@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Monitor de Engajamento Eleitoral — War Room</title>
-  <link rel="stylesheet" href="./style.css?v=3.0">
+  <link rel="stylesheet" href="./style.css?v=3.1">
 </head>
 <body>
 <div id="app"></div>
@@ -22,7 +22,7 @@ import { graficoBarras, graficoColunas, corDeCalor, fmtTaxa, fmtInteiro } from "
 exigirLogin(async (alvo) => {
   // Consultas em paralelo para performance máxima e resiliência (M10: falha de uma não derruba o resto)
   const [contas, saude, ranking, posts, dadosRegionais, diasDeSerie] = await Promise.all([
-    db.from("monitored_accounts").select("id, network, handle, display_name, role, active, uf"),
+    db.from("monitored_accounts").select("*"),
     db.from("v_network_health").select("*"),
     db.from("v_normalized_ranking").select("*"),
     db.from("v_post_latest").select("*").order("published_at", { ascending: false }).limit(40),
@@ -82,6 +82,7 @@ exigirLogin(async (alvo) => {
 
   alvo.innerHTML = `
     ${renderizarAlertaSaude(saude.data, contas.data)}
+    ${renderizarVitrineCandidatos(contas.data, rankingNorm)}
     ${renderizarTermometroExecutivo(rankingNorm, contas.data, saude.data, diasDeSerie, posts.data)}
     ${renderizarSeletorConfronto(rankingNorm, contas.data)}
     ${renderizarSecaoRegional(dadosRegionais)}
@@ -1283,6 +1284,120 @@ function renderizarDesempenhoConteudo(posts, contas) {
           outro porte repetiria, no conteúdo, o erro que a invariante 12 proíbe no ranking.
         </p>
       </div>
+    </section>
+  `;
+}
+
+// ---------------------------------------------------------------- Vitrine de candidatos
+//
+// Retrato do titular em destaque e os rivais monitorados ao lado.
+//
+// A foto vem de avatar_url, preenchida pela coleta de Instagram/TikTok. Essas
+// URLs de CDN EXPIRAM sozinhas em algumas semanas — decisão registrada, com o
+// risco conhecido. Por isso todo retrato tem monograma por baixo e a imagem cai
+// nele em erro de carregamento: quando a URL morrer, a tela mostra iniciais
+// desenhadas, nunca o ícone de imagem quebrada. É a invariante 2 aplicada à
+// foto: falha não vira retrato vazio.
+function iniciaisDe(nome) {
+  const partes = String(nome || "?").trim().split(/\s+/).filter(Boolean);
+  if (!partes.length) return "?";
+  if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
+  return (partes[0][0] + partes[partes.length - 1][0]).toUpperCase();
+}
+
+// Matiz derivada do nome: o mesmo candidato tem sempre a mesma cor, sem tabela
+// de cores por pessoa para manter.
+function matizDoNome(nome) {
+  let h = 0;
+  for (const ch of String(nome || "")) h = (h * 31 + ch.codePointAt(0)) % 360;
+  return h;
+}
+
+function renderizarRetrato(conta, { tamanho = 96, destaque = false } = {}) {
+  const nome = conta.display_name || conta.handle || "";
+  const iniciais = esc(iniciaisDe(nome));
+  const matiz = matizDoNome(nome);
+  const fonte = Math.round(tamanho * (destaque ? 0.34 : 0.38));
+  const url = conta.avatar_url;
+
+  // O monograma é o elemento de baixo, sempre presente. A imagem cobre por
+  // cima quando carrega; em erro ela se remove e o monograma reaparece.
+  return `
+    <div class="retrato ${destaque ? "destaque" : ""}"
+         style="width:${tamanho}px; height:${tamanho}px; background: hsl(${matiz} 32% 26%); --retrato-fonte:${fonte}px;">
+      <span class="retrato-iniciais" aria-hidden="true">${iniciais}</span>
+      ${url ? `<img class="retrato-img" src="${esc(url)}" alt="${esc(nome)}" loading="lazy" onerror="this.remove();">` : ""}
+    </div>`;
+}
+
+function renderizarVitrineCandidatos(contas, ranking) {
+  const todas = contas ?? [];
+  if (!todas.some((c) => c.role === "proprio")) return "";
+
+  // Uma pessoa tem várias contas (uma por rede). A vitrine é de CANDIDATO, não
+  // de conta: agrupa por nome e soma o alcance das redes medidas.
+  const seguidoresPorConta = new Map((ranking ?? []).map((r) => [r.account_id, Number(r.followers) || 0]));
+  const porPessoa = new Map();
+  for (const c of todas) {
+    const chave = c.display_name || c.handle;
+    if (!porPessoa.has(chave)) {
+      porPessoa.set(chave, { ...c, redes: [], alcance: 0, redesMedidas: 0 });
+    }
+    const p = porPessoa.get(chave);
+    p.redes.push(c.network);
+    // Só conta rede com seguidores medidos: somar zero por rede não coletada
+    // faria "não medimos" virar "tem zero seguidor lá".
+    const f = seguidoresPorConta.get(c.id);
+    if (f) { p.alcance += f; p.redesMedidas += 1; }
+    if (!p.avatar_url && c.avatar_url) p.avatar_url = c.avatar_url;
+  }
+
+  const titular = [...porPessoa.values()].find((p) => p.role === "proprio");
+  if (!titular) return "";
+
+  const rivais = [...porPessoa.values()]
+    .filter((p) => p.role !== "proprio")
+    .sort((a, b) => b.alcance - a.alcance);
+
+  const alcanceDe = (p) => (p.redesMedidas > 0
+    ? `${fmtInteiro(p.alcance)} seguidores`
+    : `<span class="sem-dados">alcance não medido</span>`);
+
+  return `
+    <section class="vitrine">
+      <div class="vitrine-titular">
+        ${renderizarRetrato(titular, { tamanho: 132, destaque: true })}
+        <div class="vitrine-titular-texto">
+          <span class="vitrine-etiqueta">Campanha monitorada</span>
+          <h2 class="vitrine-nome">${esc(titular.display_name || titular.handle)}</h2>
+          <p class="vitrine-meta">${esc(titular.cargo ? titular.cargo.replace(/_/g, " ") : "")}${titular.uf ? " · " + esc(titular.uf) : ""}</p>
+          <p class="vitrine-alcance">
+            ${alcanceDe(titular)}
+            <span class="vitrine-redes">${titular.redesMedidas} de ${titular.redes.length} redes com medição</span>
+          </p>
+        </div>
+      </div>
+
+      ${rivais.length ? `
+      <div class="vitrine-rivais">
+        <span class="vitrine-etiqueta">Rivais monitorados · por alcance total</span>
+        <div class="vitrine-rivais-lista">
+          ${rivais.map((p) => `
+            <div class="vitrine-rival">
+              ${renderizarRetrato(p, { tamanho: 64 })}
+              <div class="vitrine-rival-texto">
+                <span class="vitrine-rival-nome">${esc(p.display_name || p.handle)}</span>
+                <span class="vitrine-rival-meta">${alcanceDe(p)}</span>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+        <p class="vitrine-nota">
+          Ordenados por soma de seguidores das redes medidas — é alcance, não desempenho.
+          Quem tem mais seguidores não está necessariamente à frente: a comparação de taxa
+          acontece por rede e por porte, mais abaixo.
+        </p>
+      </div>` : ""}
     </section>
   `;
 }

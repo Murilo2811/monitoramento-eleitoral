@@ -101,6 +101,12 @@ async function gravarConta(
 ): Promise<number> {
   const source = `apify_${rede}`;
 
+  // Foto de perfil: nao e medicao, e atributo da conta. Vai em monitored_accounts,
+  // nunca em account_metrics, que e append-only por invariante 1.
+  if (dados.avatarUrl) {
+    await db.from("monitored_accounts").update({ avatar_url: dados.avatarUrl }).eq("id", acc.id);
+  }
+
   if (dados.followers !== null || dados.postsCount !== null || dados.following !== null) {
     await db.from("account_metrics").upsert({
       account_id: acc.id,
