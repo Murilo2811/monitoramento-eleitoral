@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Monitor de Engajamento Eleitoral — War Room</title>
-  <link rel="stylesheet" href="./style.css?v=3.2">
+  <link rel="stylesheet" href="./style.css?v=3.3">
 </head>
 <body>
 <div id="app"></div>
@@ -15,8 +15,9 @@ import {
   ICONS, networkIcon, calcularTermometroExecutivo, exigirLogin, carregarDiasDeSerie, calcularSobAtaque,
   QUADRANTE_CONFIG, pctTerritorio, carregarDadosRegionais, carregarMunicipiosRegiao,
   resumirSentimento, compararArranque,
-  agruparPorComparabilidade, resumirDesempenhoDePosts, taxaEhExibivel
-} from "./shared.js?v=3.0";
+  agruparPorComparabilidade, resumirDesempenhoDePosts, taxaEhExibivel,
+  executarColetaRemota
+} from "./shared.js?v=3.3";
 import { graficoBarras, graficoColunas, corDeCalor, fmtTaxa, fmtInteiro } from "./graficos.js?v=1.0";
 
 exigirLogin(async (alvo) => {
@@ -268,6 +269,9 @@ function renderizarSeletorConfronto(ranking, contas) {
           ${ICONS.barChart} Confronto Direto de Candidaturas
         </h3>
         <div class="section-actions">
+          <button id="btn-refresh-confronto" class="btn-ghost" style="font-size:0.75rem; padding:0.25rem 0.6rem; display:inline-flex; align-items:center; gap:0.35rem;" title="Atualizar dados de confronto">
+            ${ICONS.refresh} Atualizar
+          </button>
           <div class="view-toggle">
             <button id="view-cards-btn" class="view-btn active">${ICONS.users} Cards</button>
             <button id="view-table-btn" class="view-btn">${ICONS.barChart} Tabela Detalhada</button>
@@ -706,6 +710,18 @@ function configurarInteracoes(alvo, ranking, contas, posts, legendas, sentimento
         postsGrid.innerHTML = renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, comentariosPorPost, arranques, medianasArranque);
       }
     });
+  });
+
+  // Disparo contextual de sincronização do TSE na Vitrine
+  const btnSyncTseVitrine = document.getElementById("btn-sync-tse-vitrine");
+  btnSyncTseVitrine?.addEventListener("click", async () => {
+    await executarColetaRemota("tse", btnSyncTseVitrine);
+  });
+
+  // Atualização rápida de dados na seção de confronto
+  const btnRefreshConfronto = document.getElementById("btn-refresh-confronto");
+  btnRefreshConfronto?.addEventListener("click", () => {
+    window.dispatchEvent(new CustomEvent("painel:atualizar"));
   });
 }
 
@@ -1411,6 +1427,9 @@ function renderizarVitrineCandidatos(contas, ranking, campanhaData) {
           ${totalDisputa ? `
           <div class="vitrine-disputa-banner">
             <span>🏛️ Disputa Oficial TSE: <strong>${fmtInteiro(totalDisputa)}</strong> candidatos deferidos em SP</span>
+            <button id="btn-sync-tse-vitrine" class="btn-sync-section" style="margin-left:auto; font-size:0.75rem; padding:0.25rem 0.65rem;" title="Consultar dados mais recentes no TSE">
+              ${ICONS.refresh} Sincronizar TSE
+            </button>
           </div>` : ""}
         </div>
       </div>

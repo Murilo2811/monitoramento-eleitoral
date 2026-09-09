@@ -30,7 +30,76 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
         if self.path == '/api/proxy-models':
             self._handle_proxy_models()
             return
+        if self.path == '/api/executar-coleta':
+            self._handle_executar_coleta()
+            return
         self.send_error(404, "Endpoint nao encontrado")
+
+    def _handle_executar_coleta(self):
+        import subprocess
+        import time
+        try:
+            content_length = int(self.headers.get('Content-Length', 0))
+            raw_body = self.rfile.read(content_length) if content_length > 0 else b'{}'
+            payload = json.loads(raw_body.decode('utf-8')) if raw_body else {}
+            tipo = payload.get('tipo', 'tse').lower()
+
+            root_dir = os.path.dirname(DIRECTORY)
+            comandos = {
+                'tse': ['node', 'scripts/coletar-tse.mjs'],
+                'youtube': ['node', 'scripts/executar-coleta-youtube.mjs'],
+                'apify': ['node', 'scripts/executar-coleta-apify.mjs'],
+                'historico_tse': ['node', 'scripts/carregar-historico-tse-2022.mjs']
+            }
+
+            if tipo not in comandos and tipo != 'todas':
+                self._send_json(400, {"ok": False, "error": f"Tipo de coleta invalido: {tipo}. Use: tse, youtube, apify, historico_tse ou todas."})
+                return
+
+            inicio = time.time()
+            saidas = []
+            execucoes = [tipo] if tipo != 'todas' else ['tse', 'youtube', 'apify']
+
+            for t in execucoes:
+                cmd_list = comandos.get(t)
+                if not cmd_list:
+                    continue
+                cmd_str = ' '.join(cmd_list)
+                print(f"[COLETA] Disparando '{t}': {cmd_str}...")
+                proc = subprocess.run(cmd_str, cwd=root_dir, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=180, shell=True)
+                saidas.append({
+                    "tipo": t,
+                    "returncode": proc.returncode,
+                    "stdout": proc.stdout[-300:] if proc.stdout else "",
+                    "stderr": proc.stderr[-300:] if proc.stderr else ""
+                })
+                if proc.returncode != 0:
+                    duracao = round(time.time() - inicio, 1)
+                    print(f"[COLETA] Erro ao executar '{t}' (code {proc.returncode}): {proc.stderr[:200]}")
+                    self._send_json(500, {
+                        "ok": False,
+                        "tipo": t,
+                        "duracao_s": duracao,
+                        "error": proc.stderr or proc.stdout or "Erro desconhecido",
+                        "mensagem": f"Falha na execucao da coleta de {t}."
+                    })
+                    return
+
+            duracao = round(time.time() - inicio, 1)
+            print(f"[COLETA] Concluida com sucesso em {duracao}s: {tipo}")
+            self._send_json(200, {
+                "ok": True,
+                "tipo": tipo,
+                "duracao_s": duracao,
+                "detalhes": saidas,
+                "mensagem": f"Sincronizacao de {tipo.upper()} concluida com sucesso."
+            })
+
+        except subprocess.TimeoutExpired:
+            self._send_json(504, {"ok": False, "error": "A coleta excedeu o tempo limite de 180 segundos."})
+        except Exception as e:
+            print(f"[COLETA] Excecao: {str(e)}")
+            self._send_json(500, {"ok": False, "error": str(e)})
 
     def _handle_proxy_models(self):
         try:
@@ -46,8 +115,6 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
                 self._send_json(400, {"error": "URL de destino nao informada"})
                 return
 
-            # Com corpo, e POST: e o caminho da analise de sentimento, que manda o
-            # comentario para o modelo. Sem corpo, e GET (lista de modelos).
             data = None
             if body is not None:
                 data = json.dumps(body).encode('utf-8')
@@ -59,7 +126,6 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
                 headers=headers,
                 method='POST' if data else 'GET',
             )
-            # Geracao leva mais que listagem: 15s reprovava analise legitima.
             with urllib.request.urlopen(req, timeout=60 if data else 15) as resp:
                 resp_bytes = resp.read()
                 self.send_response(resp.status)
@@ -77,18 +143,23 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
     def _send_json(self, status, obj):
         data = json.dumps(obj).encode('utf-8')
         self.send_response(status)
-        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-api-key, anthropic-version')
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
         self.wfile.write(data)
 
+class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
 def main():
-    socketserver.TCPServer.allow_reuse_address = True
     try:
-        with socketserver.TCPServer(("", PORT), LocalAppHandler) as httpd:
-            print(f"Servidor Eleitoral ativo em http://127.0.0.1:{PORT}")
-            print("Proxy de IA ativo para contornar CORS de APIs remotas.")
+        with ThreadedTCPServer(("", PORT), LocalAppHandler) as httpd:
+            print(f"Servidor Eleitoral multi-thread ativo em http://127.0.0.1:{PORT}")
+            print("Endpoints: /api/proxy-models e /api/executar-coleta")
             print("Pressione Ctrl+C para encerrar.")
             try:
                 httpd.serve_forever()
@@ -98,7 +169,6 @@ def main():
         if "10048" in str(e) or "already in use" in str(e).lower():
             print(f"\n=======================================================")
             print(f"Servidor Eleitoral ja esta ATIVO em http://127.0.0.1:{PORT}")
-            print(f"O painel ja pode ser acessado no seu navegador.")
             print(f"=======================================================\n")
             try:
                 import time

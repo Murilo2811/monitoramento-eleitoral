@@ -312,14 +312,35 @@ function montarShell(session, aoEntrar) {
         </div>
 
         <div class="header-actions">
-          <!-- Era "Coleta Ativa" fixo, com bolinha verde, mesmo sem coleta
-               nenhuma existindo. O risco n. 1 do projeto e mostrar dado velho
-               com cara de dado de hoje, e um selo verde permanente e a versao
-               mais barata desse erro. Agora o texto vem da saude real. -->
+          <!-- Status real da coleta -->
           <div class="sync-status" id="sync-status">
             <span class="pulse-dot" id="sync-dot"></span>
             <span id="sync-label">Verificando coleta…</span>
           </div>
+
+          <!-- Seletor de Auto-Refresh para War Room / Telões -->
+          <div class="autorefresh-box" title="Intervalo de atualização automática da tela">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+            <select id="select-autorefresh" class="autorefresh-select" aria-label="Auto-refresh da tela">
+              <option value="0">Auto: Off</option>
+              <option value="5">Auto: 5m</option>
+              <option value="15">Auto: 15m</option>
+              <option value="30">Auto: 30m</option>
+            </select>
+            <span id="autorefresh-timer" class="autorefresh-timer">05:00</span>
+          </div>
+
+          <!-- Botão Global de Atualizar Painel (Re-fetch Supabase) -->
+          <button id="btn-refresh-painel" class="btn-refresh" title="Recarregar dados do painel sem F5">
+            ${ICONS.refresh}
+            <span>Atualizar</span>
+          </button>
+
+          <!-- Central de Sincronização e Disparo de Coletas -->
+          <button id="btn-abrir-sync-modal" class="btn-sync-header" title="Disparar coletas ativas (TSE, Redes Sociais)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            <span>Sincronizar</span>
+          </button>
 
           <div id="ai-active-indicator" class="ai-active-pill" title="Clique para trocar o motor de IA">
             <span style="color:#818cf8; display:flex;">${ICONS.cpu}</span>
@@ -346,6 +367,97 @@ function montarShell(session, aoEntrar) {
     <main id="conteudo" class="war-room-container">
       <p style="color:var(--text-muted); font-size:0.9rem;">Carregando sala de situação…</p>
     </main>
+
+    <!-- Modal da Central de Sincronização e Coletas -->
+    <div id="sync-modal-backdrop" class="sync-modal-backdrop">
+      <div class="sync-modal">
+        <div class="sync-modal-header">
+          <h3>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            Central de Sincronização & Coletas
+          </h3>
+          <button id="btn-fechar-sync-modal" class="btn-ghost" style="padding:0.25rem 0.5rem; font-size:1.2rem;">&times;</button>
+        </div>
+        <div class="sync-modal-body">
+          <div class="sync-grid">
+            <!-- Card TSE -->
+            <div class="sync-card">
+              <div>
+                <div class="sync-card-head">
+                  <span class="sync-card-title">Tribunal Superior Eleitoral</span>
+                  <span class="badge-partido" style="color:#10b981; border-color:rgba(16,185,129,0.3); background:rgba(16,185,129,0.1);">OFICIAL</span>
+                </div>
+                <p class="sync-card-desc">DivulgaCandContas: candidaturas, partidos, números de urna, fotos e situação jurídica.</p>
+              </div>
+              <div class="sync-card-footer">
+                <span class="sync-card-status">TSE · Dados Vivos</span>
+                <button class="btn-sync-section" data-sync-tipo="tse">
+                  ${ICONS.refresh} Sincronizar TSE
+                </button>
+              </div>
+            </div>
+
+            <!-- Card YouTube -->
+            <div class="sync-card">
+              <div>
+                <div class="sync-card-head">
+                  <span class="sync-card-title">YouTube</span>
+                  <span style="display:flex;">${ICONS.youtube}</span>
+                </div>
+                <p class="sync-card-desc">API Oficial do Google: contagem de inscritos, vídeos recentes, visualizações e curtidas.</p>
+              </div>
+              <div class="sync-card-footer">
+                <span class="sync-card-status">YouTube Data v3</span>
+                <button class="btn-sync-section" data-sync-tipo="youtube">
+                  ${ICONS.refresh} Coletar YouTube
+                </button>
+              </div>
+            </div>
+
+            <!-- Card Instagram & TikTok -->
+            <div class="sync-card">
+              <div>
+                <div class="sync-card-head">
+                  <span class="sync-card-title">Instagram & TikTok</span>
+                  <div style="display:flex; gap:0.3rem;">${ICONS.instagram}${ICONS.tiktok}</div>
+                </div>
+                <p class="sync-card-desc">Scrapers Apify: seguidores, postagens, engajamento e comentários públicos.</p>
+              </div>
+              <div class="sync-card-footer">
+                <span class="sync-card-status">Apify Actors</span>
+                <button class="btn-sync-section" data-sync-tipo="apify">
+                  ${ICONS.refresh} Coletar Redes
+                </button>
+              </div>
+            </div>
+
+            <!-- Card Histórico 2022 / IBGE -->
+            <div class="sync-card">
+              <div>
+                <div class="sync-card-head">
+                  <span class="sync-card-title">TSE 2022 & IBGE</span>
+                  <span class="badge-urna" style="font-size:0.65rem;">HISTÓRICO</span>
+                </div>
+                <p class="sync-card-desc">Votação auditada de 2022 por município e eleitorado das 16 regiões de São Paulo.</p>
+              </div>
+              <div class="sync-card-footer">
+                <span class="sync-card-status">Dados Consolidados</span>
+                <button class="btn-sync-section" data-sync-tipo="historico_tse">
+                  ${ICONS.refresh} Recarregar Base
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; padding-top:0.75rem; border-top:1px solid var(--border-subtle);">
+            <span style="font-size:0.72rem; color:var(--text-muted);">As coletas rodam em segundo plano e a tela atualiza automaticamente ao finalizar.</span>
+            <button id="btn-sync-todas" class="btn-primary" style="padding:0.5rem 1.1rem; font-size:0.82rem;">
+              ${ICONS.refresh} Sincronizar Tudo
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- Modal Flutuante de Chaves API e Motores de IA (Idêntico à Referência) -->
     <div id="ai-modal-backdrop" class="modal-backdrop">
@@ -537,6 +649,102 @@ function montarShell(session, aoEntrar) {
     await carregarContasDrawer();
     // Recarrega o dashboard
     aoEntrar(document.getElementById("conteudo"));
+  });
+
+  // -------------------------------------------------------------
+  // CONTROLES DE ATUALIZAÇÃO E SINCRONIZAÇÃO
+  // -------------------------------------------------------------
+  const btnRefreshPainel = document.getElementById("btn-refresh-painel");
+  const recarregarPainelCompleto = async () => {
+    if (btnRefreshPainel) {
+      btnRefreshPainel.disabled = true;
+      const svg = btnRefreshPainel.querySelector("svg");
+      if (svg) svg.classList.add("anim-spin");
+    }
+    mostrarToast("Atualizando dados do painel…", "info", 1500);
+    try {
+      await Promise.all([
+        aoEntrar(document.getElementById("conteudo")),
+        preencherIdentidadeCampanha(),
+        preencherSeloDeColeta()
+      ]);
+      mostrarToast("Painel atualizado com sucesso!", "success", 2500);
+    } catch (e) {
+      console.error("Erro ao atualizar painel:", e);
+      mostrarToast("Erro ao recarregar dados do painel.", "error", 4000);
+    } finally {
+      if (btnRefreshPainel) {
+        btnRefreshPainel.disabled = false;
+        const svg = btnRefreshPainel.querySelector("svg");
+        if (svg) svg.classList.remove("anim-spin");
+      }
+    }
+  };
+
+  btnRefreshPainel?.addEventListener("click", recarregarPainelCompleto);
+
+  window.addEventListener("painel:atualizar", () => {
+    recarregarPainelCompleto();
+  });
+
+  const selectAutoRefresh = document.getElementById("select-autorefresh");
+  const timerAutoRefresh = document.getElementById("autorefresh-timer");
+
+  const formatarTempo = (segundos) => {
+    const m = Math.floor(segundos / 60);
+    const s = segundos % 60;
+    return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+  };
+
+  selectAutoRefresh?.addEventListener("change", (e) => {
+    const minutos = parseFloat(e.target.value);
+    if (minutos > 0) {
+      if (timerAutoRefresh) timerAutoRefresh.style.display = "inline-block";
+      iniciarAutoRefresh(
+        minutos,
+        (restante) => {
+          if (timerAutoRefresh) timerAutoRefresh.textContent = formatarTempo(restante);
+        },
+        async () => {
+          mostrarToast("Atualização periódica automática…", "info", 1500);
+          await recarregarPainelCompleto();
+        }
+      );
+      mostrarToast(`Auto-refresh ativado para a cada ${minutos}m.`, "info", 2000);
+    } else {
+      pararAutoRefresh();
+      if (timerAutoRefresh) timerAutoRefresh.style.display = "none";
+      mostrarToast("Auto-refresh desativado.", "info", 1500);
+    }
+  });
+
+  // Modal da Central de Sincronização
+  const syncModalBackdrop = document.getElementById("sync-modal-backdrop");
+  const btnAbrirSyncModal = document.getElementById("btn-abrir-sync-modal");
+  const btnFecharSyncModal = document.getElementById("btn-fechar-sync-modal");
+
+  const abrirSyncModal = () => {
+    if (syncModalBackdrop) syncModalBackdrop.classList.add("open");
+  };
+  const fecharSyncModal = () => {
+    if (syncModalBackdrop) syncModalBackdrop.classList.remove("open");
+  };
+
+  btnAbrirSyncModal?.addEventListener("click", abrirSyncModal);
+  btnFecharSyncModal?.addEventListener("click", fecharSyncModal);
+  syncModalBackdrop?.addEventListener("click", (e) => {
+    if (e.target === syncModalBackdrop) fecharSyncModal();
+  });
+
+  document.querySelectorAll("[data-sync-tipo]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const tipo = btn.dataset.syncTipo;
+      await executarColetaRemota(tipo, btn);
+    });
+  });
+
+  document.getElementById("btn-sync-todas")?.addEventListener("click", async (e) => {
+    await executarColetaRemota("todas", e.currentTarget);
   });
 
   document.getElementById("sair").addEventListener("click", async () => {
@@ -1093,4 +1301,139 @@ export async function carregarMunicipiosRegiao(unidadeId) {
     return [];
   }
   return data ?? [];
+}
+
+// ============================================================
+// SISTEMA DE NOTIFICAÇÃO TOAST
+// ============================================================
+export function mostrarToast(mensagem, tipo = "info", duracaoMs = 4500) {
+  let container = document.getElementById("toast-container");
+  if (!container) {
+    container = document.createElement("div");
+    container.id = "toast-container";
+    container.className = "toast-container";
+    document.body.appendChild(container);
+  }
+
+  const toast = document.createElement("div");
+  toast.className = `toast toast-${tipo}`;
+
+  let iconeSvg = ICONS.info;
+  if (tipo === "success") iconeSvg = ICONS.check;
+  if (tipo === "warning") iconeSvg = ICONS.alert;
+  if (tipo === "error") iconeSvg = ICONS.close;
+
+  toast.innerHTML = `
+    <span class="toast-icon" style="color:${tipo === 'success' ? 'var(--status-ok)' : tipo === 'error' ? '#ef4444' : tipo === 'warning' ? '#f59e0b' : '#38bdf8'};">
+      ${iconeSvg}
+    </span>
+    <span class="toast-msg">${esc(mensagem)}</span>
+    <button class="toast-close" title="Fechar">&times;</button>
+  `;
+
+  const fechar = () => {
+    toast.style.opacity = "0";
+    toast.style.transform = "translateY(10px) scale(0.95)";
+    setTimeout(() => toast.remove(), 250);
+  };
+
+  toast.querySelector(".toast-close").addEventListener("click", fechar);
+  container.appendChild(toast);
+
+  if (duracaoMs > 0) {
+    setTimeout(fechar, duracaoMs);
+  }
+
+  return toast;
+}
+
+// ============================================================
+// EXECUÇÃO REMOTA DE COLETAS (VIA SERVIDOR LOCAL PYTHON)
+// ============================================================
+export async function executarColetaRemota(tipo, btnElemento = null) {
+  let iconeOriginal = null;
+  if (btnElemento) {
+    btnElemento.disabled = true;
+    const icone = btnElemento.querySelector("svg");
+    if (icone) {
+      icone.classList.add("anim-spin");
+    }
+  }
+
+  const nomes = {
+    tse: "Tribunal Superior Eleitoral (TSE)",
+    youtube: "YouTube",
+    apify: "Redes Sociais (Instagram / TikTok)",
+    historico_tse: "Histórico Eleitoral 2022 / IBGE",
+    todas: "Todas as fontes"
+  };
+  const rotulo = nomes[tipo] || tipo.toUpperCase();
+
+  mostrarToast(`Iniciando sincronização de ${rotulo}...`, "info", 3000);
+
+  try {
+    const res = await fetch("/api/executar-coleta", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tipo })
+    });
+
+    const data = await res.json();
+
+    if (res.ok && data.ok) {
+      mostrarToast(`✓ Sincronização de ${rotulo} concluída em ${data.duracao_s}s!`, "success", 5000);
+      window.dispatchEvent(new CustomEvent("painel:atualizar"));
+      return data;
+    } else {
+      const msgErro = data.error || data.mensagem || "Falha na sincronização.";
+      mostrarToast(`Erro ao coletar ${rotulo}: ${msgErro}`, "error", 6000);
+      throw new Error(msgErro);
+    }
+  } catch (err) {
+    console.error(`Erro ao disparar coleta ${tipo}:`, err);
+    mostrarToast(`Falha de comunicação com o servidor de coleta: ${err.message}`, "error", 5000);
+    throw err;
+  } finally {
+    if (btnElemento) {
+      btnElemento.disabled = false;
+      const icone = btnElemento.querySelector("svg");
+      if (icone) {
+        icone.classList.remove("anim-spin");
+      }
+    }
+  }
+}
+
+// ============================================================
+// GERENCIADOR DE AUTO-REFRESH DA TELA
+// ============================================================
+let autoRefreshTimerId = null;
+let autoRefreshCountdown = 0;
+
+export function iniciarAutoRefresh(minutos, onTick, onDisparo) {
+  pararAutoRefresh();
+  if (!minutos || minutos <= 0) return;
+
+  const intervaloSegundos = Math.round(minutos * 60);
+  autoRefreshCountdown = intervaloSegundos;
+
+  if (onTick) onTick(autoRefreshCountdown);
+
+  autoRefreshTimerId = setInterval(() => {
+    autoRefreshCountdown -= 1;
+    if (onTick) onTick(autoRefreshCountdown);
+
+    if (autoRefreshCountdown <= 0) {
+      autoRefreshCountdown = intervaloSegundos;
+      if (onDisparo) onDisparo();
+    }
+  }, 1000);
+}
+
+export function pararAutoRefresh() {
+  if (autoRefreshTimerId) {
+    clearInterval(autoRefreshTimerId);
+    autoRefreshTimerId = null;
+  }
+  autoRefreshCountdown = 0;
 }
