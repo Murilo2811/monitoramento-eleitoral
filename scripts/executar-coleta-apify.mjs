@@ -154,13 +154,24 @@ async function rodarActorApify(actorId, input) {
 }
 
 // ---------------------------------------------------------------- Normalizadores
+// Foto de perfil publica. So aceita https: um valor relativo ou http viraria
+// imagem quebrada na tela, e a vitrine nao tem como distinguir isso de ausencia.
+//
+// Estas URLs de CDN EXPIRAM sozinhas (Instagram e TikTok rotacionam em semanas).
+// A tela desenha monograma de iniciais por baixo de todo retrato e remove a
+// imagem em erro, entao a expiracao degrada para iniciais, nunca para retrato
+// quebrado. Sem essa rede de baixo, esta funcao seria uma ma ideia.
+function urlDeFoto(v) {
+  return typeof v === "string" && v.startsWith("https://") ? v : null;
+}
+
 function extrairDadosPorRede(rede, items) {
   const porConta = new Map();
 
   const obterConta = (handle) => {
     let c = porConta.get(handle);
     if (!c) {
-      c = { handle, followers: null, postsCount: null, posts: [] };
+      c = { handle, followers: null, postsCount: null, avatarUrl: null, posts: [] };
       porConta.set(handle, c);
     }
     return c;
@@ -171,6 +182,7 @@ function extrairDadosPorRede(rede, items) {
     let handle = "";
     let followers = null;
     let postsCount = null;
+    let avatarUrl = null;
     let post = null;
 
     if (rede === "instagram") {
@@ -179,6 +191,7 @@ function extrairDadosPorRede(rede, items) {
       handle = normalizarHandle(item.ownerUsername ?? autor.username ?? item.username ?? fromUrl);
       followers = toCount(autor.followersCount ?? item.followersCount);
       postsCount = toCount(autor.postsCount ?? item.postsCount);
+      avatarUrl = urlDeFoto(item.ownerProfilePicUrl ?? autor.profilePicUrl ?? autor.profile_pic_url);
 
       const extId = String(item.shortCode ?? item.code ?? item.id ?? "");
       const pubAt = item.timestamp ? new Date(item.timestamp) : (item.takenAt ? new Date(item.takenAt * 1000) : null);
@@ -201,6 +214,7 @@ function extrairDadosPorRede(rede, items) {
       handle = normalizarHandle(autor.name ?? item.authorName ?? item.uniqueId);
       followers = toCount(autor.fans ?? item.fans);
       postsCount = toCount(autor.video ?? item.videoCount);
+      avatarUrl = urlDeFoto(autor.avatarMedium ?? autor.avatar ?? autor.avatarThumb);
 
       const extId = String(item.id ?? item.videoId ?? "");
       const pubAt = item.createTimeISO ? new Date(item.createTimeISO) : (item.createTime ? new Date(item.createTime * 1000) : null);
@@ -224,6 +238,7 @@ function extrairDadosPorRede(rede, items) {
       handle = normalizarHandle(item.screen_name ?? autor.screen_name ?? autor.userName ?? item.authorName ?? fromUrl);
       followers = toCount(autor.followers_count ?? item.followersCount);
       postsCount = toCount(autor.statuses_count ?? item.statusesCount);
+      avatarUrl = urlDeFoto(autor.profile_image_url_https ?? autor.profileImageUrl ?? item.profileImageUrl);
 
       const extId = String(item.id_str ?? item.id ?? "");
       const pubAt = item.created_at ? new Date(item.created_at) : null;
@@ -247,6 +262,7 @@ function extrairDadosPorRede(rede, items) {
       const c = obterConta(handle);
       if (followers !== null) c.followers = followers;
       if (postsCount !== null) c.postsCount = postsCount;
+      if (avatarUrl) c.avatarUrl = avatarUrl;
       if (post && !c.posts.some((p) => p.externalId === post.externalId)) {
         c.posts.push(post);
       }
@@ -265,6 +281,24 @@ async function gravarDadosNoBanco(rede, contasDb, dadosNormalizados, runId, coll
   for (const dados of dadosNormalizados) {
     const conta = mapContas.get(dados.handle);
     if (!conta) continue;
+
+    // 0. Foto de perfil: atributo da conta, nao medicao. Vai em
+    //    monitored_accounts; account_metrics e append-only (invariante 1).
+    // A foto e cosmetica; a medicao nao e. Se esta gravacao falhar -- coluna
+    // ainda nao criada (migracao 0012), URL recusada -- a coleta CONTINUA. O
+    // contrario seria um retrato decorativo derrubando o ciclo inteiro de
+    // medicao, e a invariante 2 diz que ciclo perdido vira falha registrada,
+    // nao dado faltando em silencio. Aqui o dado importante ja esta a salvo.
+    if (dados.avatarUrl) {
+      try {
+        await sbRest(`monitored_accounts?id=eq.${conta.id}`, {
+          method: "PATCH",
+          body: { avatar_url: dados.avatarUrl },
+        });
+      } catch (e) {
+        console.warn(`  aviso: foto de ${dados.handle} nao gravada (${e.message.slice(0, 90)})`);
+      }
+    }
 
     // 1. Grava série temporal do perfil (account_metrics)
     if (dados.followers !== null || dados.postsCount !== null) {
