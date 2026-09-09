@@ -27,6 +27,7 @@ import {
   toCount,
   type DbPost,
 } from "./logic.ts";
+import { estratificarPosts, hashAutor } from "../_shared/amostragem.ts";
 
 const SOURCE = "youtube_api";
 const API = "https://www.googleapis.com/youtube/v3";
@@ -224,6 +225,116 @@ async function persist(
   return written;
 }
 
+// ---------------------------------------------------------------- comentários
+
+// Comentários pela API oficial: 1 unidade de quota por vídeo, contra as 10.000
+// diárias. É a única rede em que ler comentário não custa dinheiro nenhum, então é
+// por aqui que a análise qualitativa começa a existir de verdade.
+//
+// Amostragem estratificada (§ 2.3): só os posts do topo, os sob ataque e uma
+// amostra do resto — analisar tudo gastaria chamada de modelo em post que ninguém
+// viu, e sortear perderia justamente o post que está pegando fogo.
+const COMENTARIOS_POR_POST = 20;
+
+async function coletarComentarios(
+  db: SupabaseClient,
+  key: string,
+  sal: string,
+): Promise<{ enfileirados: number; posts: number }> {
+  // Só posts recentes: comentário de post de mês passado não muda decisão de campanha.
+  const desde = new Date(Date.now() - 14 * 86_400_000).toISOString();
+
+  const { data: medidos } = await db
+    .from("v_post_latest")
+    .select("post_id, likes, comments")
+    .eq("network", "youtube")
+    .is("removed_at", null)
+    .gt("published_at", desde);
+
+  const escolhidos = estratificarPosts(medidos ?? []);
+  if (escolhidos.length === 0) return { enfileirados: 0, posts: 0 };
+
+  const { data: posts } = await db
+    .from("posts")
+    .select("id, external_id")
+    .in("id", escolhidos.map((e) => e.post_id));
+
+  let enfileirados = 0;
+
+  for (const post of (posts ?? []) as { id: string; external_id: string }[]) {
+    let linhas: Record<string, any>[];
+    try {
+      const r = await yt("commentThreads", {
+        part: "snippet",
+        videoId: post.external_id,
+        maxResults: String(COMENTARIOS_POR_POST),
+        order: "relevance",
+      }, key);
+      linhas = r.items ?? [];
+    } catch (_e) {
+      // Comentário desligado no vídeo devolve 403. Não é falha da coleta de
+      // métrica, e não pode contaminar o status da execução.
+      continue;
+    }
+
+    // Já vistos: reenfileirar comentário analisado gastaria modelo de novo e
+    // sobrescreveria nada — a análise é única por (comment_id, rubric_version).
+    const { data: existentes } = await db
+      .from("comments")
+      .select("external_id")
+      .eq("post_id", post.id);
+    const jaVistos = new Set((existentes ?? []).map((c: { external_id: string }) => c.external_id));
+
+    const novos = linhas.filter((i) => i.id && !jaVistos.has(String(i.id)));
+    if (novos.length === 0) continue;
+
+    // inv. 5: o @ do autor entra no hash e não é gravado em lugar nenhum.
+    const paraGravar = await Promise.all(novos.map(async (i) => {
+      const sn = i.snippet?.topLevelComment?.snippet ?? {};
+      return {
+        post_id: post.id,
+        external_id: String(i.id),
+        url: `https://www.youtube.com/watch?v=${post.external_id}&lc=${i.id}`,
+        published_at: sn.publishedAt ?? null,
+        author_hash: await hashAutor(String(sn.authorDisplayName ?? ""), sal),
+        source: SOURCE,
+        texto: String(sn.textOriginal ?? sn.textDisplay ?? "").trim(),
+      };
+    }));
+
+    const comTexto = paraGravar.filter((c) => c.texto.length > 0);
+    if (comTexto.length === 0) continue;
+
+    const { data: gravados, error } = await db
+      .from("comments")
+      .upsert(
+        comTexto.map(({ texto: _texto, ...c }) => c),
+        { onConflict: "post_id,external_id", ignoreDuplicates: true },
+      )
+      .select("id, external_id");
+    if (error) continue;
+
+    const idPorExternal = new Map(
+      (gravados ?? []).map((c: { id: string; external_id: string }) => [c.external_id, c.id]),
+    );
+
+    // inv. 10: o texto vive aqui, e só aqui, por no máximo 7 dias.
+    const fila = comTexto
+      .map((c) => ({ comment_id: idPorExternal.get(c.external_id), text: c.texto }))
+      .filter((f) => f.comment_id);
+
+    if (fila.length > 0) {
+      await db.from("comment_queue").upsert(fila, {
+        onConflict: "comment_id",
+        ignoreDuplicates: true,
+      });
+      enfileirados += fila.length;
+    }
+  }
+
+  return { enfileirados, posts: (posts ?? []).length };
+}
+
 // ---------------------------------------------------------------- entrada
 
 Deno.serve(async () => {
@@ -287,7 +398,25 @@ Deno.serve(async () => {
     }
   }
 
+  // Comentários depois da métrica, e nunca antes: se a coleta de comentário
+  // quebrar, a série de engajamento do ciclo já está gravada.
+  let comentarios: Record<string, unknown> = { enfileirados: 0, motivo: null };
+  const sal = Deno.env.get("COMMENT_HASH_SALT");
+  if (!key) {
+    comentarios = { enfileirados: 0, motivo: "YOUTUBE_API_KEY não configurada" };
+  } else if (!sal) {
+    // Sem sal não se coleta comentário nenhum: hash sem sal é reversível por
+    // dicionário, e aí o banco passaria a guardar dado pessoal (inv. 5).
+    comentarios = { enfileirados: 0, motivo: "COMMENT_HASH_SALT não configurado" };
+  } else {
+    try {
+      comentarios = await coletarComentarios(db, key, sal);
+    } catch (e) {
+      comentarios = { enfileirados: 0, motivo: String(e instanceof Error ? e.message : e) };
+    }
+  }
+
   // Sempre 200: uma rede falhando não pode derrubar o agendador nem as outras (M10).
   // Quem conta a verdade sobre a saúde é a view v_network_health.
-  return Response.json({ collected_at: collectedAt, results });
+  return Response.json({ collected_at: collectedAt, results, comentarios });
 });
