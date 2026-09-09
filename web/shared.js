@@ -9,7 +9,7 @@ import {
   testarConexaoIA,
   buscarModelosDoProvedor,
   analisarAmostraPolitica
-} from "./ai-service.js?v=2.3";
+} from "./ai-service.js?v=2.4";
 
 export { AI_PROVIDERS, carregarConfigIA, salvarConfigIA, testarConexaoIA, buscarModelosDoProvedor, analisarAmostraPolitica };
 
@@ -371,7 +371,7 @@ function montarShell(session, aoEntrar) {
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.35rem;">
                   <label id="ai-select-label" class="ai-select-label" style="margin:0;">SELECIONE O MODELO PARA USAR</label>
                   <button id="btn-atualizar-modelos" type="button" class="btn-ghost" style="font-size:0.72rem; padding:0.18rem 0.55rem; color:#4f46e5; display:inline-flex; align-items:center; gap:0.3rem; border:1px solid rgba(79,70,229,0.25); border-radius:6px; background:#fff; cursor:pointer;">
-                    ${ICONS.refresh} Atualizar Lista da API
+                    ${ICONS.refresh} Buscar Modelos da API
                   </button>
                 </div>
                 <select id="ai-model-select" class="ai-model-select">
@@ -603,8 +603,9 @@ function inicializarModalIA() {
 
   const atualizarPill = () => {
     const prov = AI_PROVIDERS[config.provider] || AI_PROVIDERS.gemini;
-    const mod = prov.models.find((m) => m.id === config.model) || prov.models[0];
-    if (activeLabel) activeLabel.textContent = `${prov.name.split(" ")[0]} (${mod.name.split(" ")[0]} ${mod.name.split(" ")[1] || ''})`;
+    const modId = config.providerModels?.[config.provider] || config.model || prov.defaultModel || "";
+    const shortMod = modId ? modId.split("/").pop().split(":")[0] : "Sem modelo";
+    if (activeLabel) activeLabel.textContent = `${prov.name.split(" ")[0]} (${shortMod})`;
   };
   atualizarPill();
 
@@ -636,9 +637,10 @@ function inicializarModalIA() {
     if (!config.providerModels) config.providerModels = {};
     config.providerModels[provedorSelecionado] = e.target.value;
     config.model = e.target.value;
+    atualizarPill();
   });
 
-  // Sincronização dinâmica de todos os modelos diretamente da API do provedor
+  // Sincronização dinâmica de todos os modelos diretamente da API do provedor (Sem lista pré-determinada)
   const sincronizarModelosAPI = async (provId, chave, force = false) => {
     const prov = AI_PROVIDERS[provId];
     if (!prov || !modelSelect) return;
@@ -648,42 +650,58 @@ function inicializarModalIA() {
       key = "AIzaSyD5rGqcWGyQmmY6XPxH_2TyHq4PMav12fQ";
     }
 
-    if (!key && provId !== "openrouter" && !force) {
-      if (modelsCountText) modelsCountText.textContent = `${prov.models.length} modelos padrão recomendados`;
+    if (!key) {
+      modelSelect.innerHTML = `<option value="" disabled selected>— Digite a chave de API e clique em "Buscar Modelos da API" —</option>`;
+      if (modelsCountText) {
+        modelsCountText.textContent = "Nenhum modelo carregado. Insira a chave da API para buscar.";
+        modelsCountText.style.color = "var(--text-muted, #64748b)";
+      }
       return;
     }
 
     if (modelsLoading) modelsLoading.style.display = "inline";
-    if (modelsCountText) modelsCountText.textContent = "";
+    if (modelsCountText) {
+      modelsCountText.textContent = `Consultando API de ${prov.name} com a chave…`;
+      modelsCountText.style.color = "var(--text-muted, #64748b)";
+    }
 
     try {
       const modelosRemotos = await buscarModelosDoProvedor(provId, key);
       if (modelosRemotos && modelosRemotos.length > 0) {
-        prov.models = modelosRemotos; // Atualiza a lista em memória
+        prov.models = modelosRemotos;
+        if (!config.cachedModels) config.cachedModels = {};
+        config.cachedModels[provId] = modelosRemotos;
 
-        const modeloAtual = config.providerModels?.[provId] 
-          || (config.provider === provId ? config.model : null)
-          || modelosRemotos[0].id;
+        const modeloSalvo = config.providerModels?.[provId] 
+          || (config.provider === provId ? config.model : null);
+        
+        const modeloExiste = modelosRemotos.some(m => m.id === modeloSalvo);
+        const modeloFinal = modeloExiste ? modeloSalvo : modelosRemotos[0].id;
 
         modelSelect.innerHTML = modelosRemotos.map((m) => `
-          <option value="${m.id}" ${modeloAtual === m.id ? 'selected' : ''}>
+          <option value="${m.id}" ${modeloFinal === m.id ? 'selected' : ''}>
             ${esc(m.name)}
           </option>
         `).join("");
         
-        modelSelect.value = modeloAtual;
+        modelSelect.value = modeloFinal;
         if (!config.providerModels) config.providerModels = {};
-        config.providerModels[provId] = modelSelect.value;
+        config.providerModels[provId] = modeloFinal;
+        if (config.provider === provId) config.model = modeloFinal;
+        atualizarPill();
 
         if (modelsCountText) {
-          modelsCountText.textContent = `✓ ${modelosRemotos.length} modelos disponíveis na API`;
+          modelsCountText.textContent = `✓ ${modelosRemotos.length} modelos retornados diretamente da API`;
           modelsCountText.style.color = "var(--status-ok, #059669)";
         }
+      } else {
+        throw new Error("A API retornou lista vazia de modelos para esta credencial");
       }
     } catch (err) {
+      modelSelect.innerHTML = `<option value="" disabled selected>— Falha na API: ${esc(err.message)} —</option>`;
       if (modelsCountText) {
-        modelsCountText.textContent = `${prov.models.length} modelos padrão (API offline ou chave pendente)`;
-        modelsCountText.style.color = "var(--text-muted, #64748b)";
+        modelsCountText.textContent = `Erro da API: ${err.message}`;
+        modelsCountText.style.color = "var(--status-danger, #ef4444)";
       }
     } finally {
       if (modelsLoading) modelsLoading.style.display = "none";
@@ -723,27 +741,6 @@ function inicializarModalIA() {
 
     if (providerTitle) providerTitle.textContent = `CHAVE ${prov.name.toUpperCase()}`;
     
-    // Modelo selecionado para este provedor
-    const modeloAtual = config.providerModels?.[provedorSelecionado] 
-      || (config.provider === provedorSelecionado ? config.model : null)
-      || prov.defaultModel 
-      || prov.models[0].id;
-
-    // Popula dropdown de modelos inicialmente com lista rápida
-    if (modelSelect) {
-      modelSelect.innerHTML = prov.models.map((m) => `
-        <option value="${m.id}" ${modeloAtual === m.id ? 'selected' : ''}>
-          ${esc(m.name)}
-        </option>
-      `).join("");
-      modelSelect.value = modeloAtual;
-    }
-
-    if (modelsCountText) {
-      modelsCountText.textContent = `${prov.models.length} modelos listados`;
-      modelsCountText.style.color = "var(--text-muted, #64748b)";
-    }
-
     // Status e preenchimento da chave
     const userKey = config.userKeys?.[provedorSelecionado] || "";
     if (keyInput) {
@@ -758,7 +755,7 @@ function inicializarModalIA() {
       } else if (userKey) {
         keyInput.placeholder = prov.placeholder;
         if (sourceBadge) {
-          sourceBadge.textContent = "✓ Chave Personalizada";
+          sourceBadge.textContent = "✓ Chave Preenchida";
           sourceBadge.className = "ai-server-badge";
           sourceBadge.style = "";
         }
@@ -779,8 +776,31 @@ function inicializarModalIA() {
       testStatus.className = "ai-status-msg";
     }
 
-    // Se já houver chave ou for OpenRouter, busca automaticamente todos os modelos remotos
-    if (userKey || provedorSelecionado === "openrouter" || provedorSelecionado === "gemini") {
+    // Se já temos modelos buscados via API em cache para este provedor
+    const modelosEmCache = config.cachedModels?.[provedorSelecionado] || (prov.models?.length ? prov.models : null);
+    if (modelosEmCache && modelosEmCache.length > 0) {
+      const modeloAtual = config.providerModels?.[provedorSelecionado] || modelosEmCache[0].id;
+      modelSelect.innerHTML = modelosEmCache.map((m) => `
+        <option value="${m.id}" ${modeloAtual === m.id ? 'selected' : ''}>
+          ${esc(m.name)}
+        </option>
+      `).join("");
+      modelSelect.value = modeloAtual;
+      if (modelsCountText) {
+        modelsCountText.textContent = `✓ ${modelosEmCache.length} modelos retornados diretamente da API`;
+        modelsCountText.style.color = "var(--status-ok, #059669)";
+      }
+    } else {
+      // Sem lista pré-determinada: aguarda busca da API
+      modelSelect.innerHTML = `<option value="" disabled selected>— Digite a chave de API e clique em "Buscar Modelos da API" —</option>`;
+      if (modelsCountText) {
+        modelsCountText.textContent = "Nenhum modelo carregado. Insira a chave da API para buscar.";
+        modelsCountText.style.color = "var(--text-muted, #64748b)";
+      }
+    }
+
+    // Se já houver chave digitada/salva (ou for Gemini com chave de servidor), busca automaticamente da API
+    if (userKey || provedorSelecionado === "gemini") {
       sincronizarModelosAPI(provedorSelecionado, userKey);
     }
   };

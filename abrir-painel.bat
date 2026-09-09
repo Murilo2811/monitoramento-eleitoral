@@ -10,4 +10,4 @@ cd /d "%~dp0web"
 start "" http://127.0.0.1:8899/index.html
 echo Painel em http://127.0.0.1:8899/index.html
 echo Feche esta janela para desligar o servidor.
-python -m http.server 8899
+python server.py 8899
