@@ -39,14 +39,28 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
             payload = json.loads(raw_body.decode('utf-8'))
 
             target_url = payload.get('url')
-            headers = payload.get('headers', {})
+            headers = dict(payload.get('headers', {}))
+            body = payload.get('body')
 
             if not target_url:
                 self._send_json(400, {"error": "URL de destino nao informada"})
                 return
 
-            req = urllib.request.Request(target_url, headers=headers, method='GET')
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            # Com corpo, e POST: e o caminho da analise de sentimento, que manda o
+            # comentario para o modelo. Sem corpo, e GET (lista de modelos).
+            data = None
+            if body is not None:
+                data = json.dumps(body).encode('utf-8')
+                headers['Content-Type'] = 'application/json'
+
+            req = urllib.request.Request(
+                target_url,
+                data=data,
+                headers=headers,
+                method='POST' if data else 'GET',
+            )
+            # Geracao leva mais que listagem: 15s reprovava analise legitima.
+            with urllib.request.urlopen(req, timeout=60 if data else 15) as resp:
                 resp_bytes = resp.read()
                 self.send_response(resp.status)
                 self.send_header('Content-Type', 'application/json')

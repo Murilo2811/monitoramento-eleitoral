@@ -2,7 +2,7 @@
 status: active
 owner_mode: goal
 objective: "grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0"
-updated_at: 2026-09-08T14:45:35-03:00
+updated_at: 2026-09-09T10:29:16-03:00
 adapter_id: monitoramento-eleitoral-goal
 ---
 
@@ -61,6 +61,16 @@ grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0
   <!-- loopx:todo todo_id=todo_822550007160 status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao no_followup=true evidence=web%2Fcadastro.html%20%2B%20migrations%2F0003_cadastro.sql%20%28policies%20insert%2Fupdate%2C%20sem%20delete%29 completed_at=2026-09-08T11:27:33-03:00 updated_at=2026-09-08T11:27:33-03:00 -->
 - [x] [P0] Aplicar migracoes no Supabase e verificar invariantes
   <!-- loopx:todo todo_id=todo_48c848c97a5d status=done task_class=advancement_task action_kind=deploy claimed_by=fase0-fundacao no_followup=true evidence=0001%2B0003%2B0002%2B0004%20aplicadas%20em%20zzifjkovmgnxfsmrjqbd%3B%2011%20tabelas%2C%203%20views%2C%2012%20policies%2C%202%20cron%20jobs%3B%20inv.1%20provada%20%28update%2Fdelete%20bloqueados%20como%20postgres%29%2C%20inv.8%20provada%20%28REST%20401%20sem%20sessao%29%3B%20zero%20residuo%20de%20teste completed_at=2026-09-08T14:45:35-03:00 updated_at=2026-09-08T14:45:35-03:00 -->
+- [ ] [P0] Fase 2: ligar analise de sentimento ao provedor de IA real (chamada HTTP + rubrica) e remover a classificacao simulada por palavra-chave que se apresenta como modelo (inv. 13)
+  <!-- loopx:todo todo_id=todo_519307d745a1 status=open task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao updated_at=2026-09-09T10:29:13-03:00 -->
+- [ ] [P0] Fase 1: coletor de Instagram via Apify (Edge Function) com registro de gasto em budget_ledger e trava de dois estagios 90/100 pct
+  <!-- loopx:todo todo_id=todo_02ff6bdd933e status=open task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao updated_at=2026-09-09T10:29:13-03:00 -->
+- [ ] [P1] Fase 1: coletor de TikTok via Apify reaproveitando o modulo comum de coleta, remocao e idempotencia
+  <!-- loopx:todo todo_id=todo_d40a749ad906 status=open task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao updated_at=2026-09-09T10:29:14-03:00 -->
+- [ ] [P1] Fase 1: alerta por e-mail apos 2 falhas seguidas da mesma rede, em funcao isolada e trocavel
+  <!-- loopx:todo todo_id=todo_1c6e46e37c24 status=open task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao updated_at=2026-09-09T10:29:15-03:00 -->
+- [ ] [P2] Fase 2: pipeline de comentarios (comment_queue por 7 dias) alimentando comment_analysis e post_geo_signals, para o modulo regional deixar de ter sinal zero
+  <!-- loopx:todo todo_id=todo_825066880e65 status=open task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao updated_at=2026-09-09T10:29:16-03:00 -->
 
 ## Next Action
 

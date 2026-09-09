@@ -14,7 +14,7 @@ import {
   db, esc, num, taxa, horaSP, estaVelho,
   ICONS, networkIcon, calcularTermometroExecutivo, exigirLogin, carregarDiasDeSerie, calcularSobAtaque,
   QUADRANTE_CONFIG, pctTerritorio, carregarDadosRegionais, carregarMunicipiosRegiao
-} from "./shared.js?v=2.4";
+} from "./shared.js?v=2.5";
 
 exigirLogin(async (alvo) => {
   // Consultas em paralelo para performance máxima e resiliência (M10: falha de uma não derruba o resto)
@@ -567,7 +567,7 @@ function configurarDemonstracaoIA() {
       return;
     }
 
-    const { carregarConfigIA, analisarAmostraPolitica } = await import("./ai-service.js");
+    const { carregarConfigIA, analisarAmostraPolitica } = await import("./ai-service.js?v=2.5");
     const cfg = carregarConfigIA();
 
     resultBox.innerHTML = `
@@ -579,7 +579,15 @@ function configurarDemonstracaoIA() {
 
     try {
       const res = await analisarAmostraPolitica(txt, cfg);
-      const corSentimento = res.sentimento === "apoio" ? "var(--status-ok)" : (res.sentimento === "oposicao" ? "var(--status-danger)" : "var(--status-warning)");
+      // Vocabulario do enum `sentiment` do banco; a tela apenas rotula.
+      const ESTILO_SENTIMENTO = {
+        positivo:             { cor: "var(--status-ok)",      rotulo: "Positivo" },
+        negativo:             { cor: "var(--status-danger)",  rotulo: "Negativo" },
+        neutro:               { cor: "var(--text-secondary)", rotulo: "Neutro" },
+        ironico_indeterminado:{ cor: "var(--status-warning)", rotulo: "Ironia / indeterminado" },
+      };
+      const estilo = ESTILO_SENTIMENTO[res.sentimento];
+      const corSentimento = estilo.cor;
 
       resultBox.innerHTML = `
         <div style="width:100%; text-align:left; display:flex; flex-direction:column; gap:0.75rem;">
@@ -593,8 +601,8 @@ function configurarDemonstracaoIA() {
           <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:0.5rem;">
             <div style="background:var(--bg-surface-elevated); padding:0.5rem; border-radius:var(--radius-sm); text-align:center;">
               <div style="font-size:0.65rem; color:var(--text-muted); text-transform:uppercase;">Sentimento</div>
-              <div style="font-weight:700; color:${corSentimento}; font-size:0.85rem; text-transform:uppercase; margin-top:0.15rem;">
-                ${esc(res.sentimento)}
+              <div style="font-weight:700; color:${corSentimento}; font-size:0.85rem; margin-top:0.15rem;">
+                ${esc(estilo.rotulo)}
               </div>
             </div>
 
@@ -615,6 +623,12 @@ function configurarDemonstracaoIA() {
 
           <div style="background:rgba(255,255,255,0.03); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:0.6rem; font-size:0.82rem; color:var(--text-secondary);">
             <strong>Diagnóstico Estratégico:</strong> ${esc(res.resumo)} ${res.ironico ? '<span style="color:var(--status-warning); font-weight:600;">(Alerta de Ironia identificado)</span>' : ''}
+          </div>
+
+          <div style="font-size:0.72rem; color:var(--text-muted); line-height:1.4;">
+            Sentimento é indicativo, não métrica de topo: quem classificou foi o modelo
+            configurado acima, pela rubrica escrita, e ele erra ironia em português político.
+            Sinal geográfico vem só do que o eleitor escreveu — é pista, não perfil de audiência.
           </div>
         </div>
       `;
