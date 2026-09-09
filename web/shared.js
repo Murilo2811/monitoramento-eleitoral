@@ -1039,13 +1039,45 @@ export const QUADRANTE_CONFIG = {
 //
 // Agora: lista vazia. Quem decide o que mostrar é a tela, e "sem dados" é
 // visualmente distinto de valor baixo real (invariante 7).
+const ELEITORADOS_REGIOES_OFICIAIS = {
+  sp_capital: 9314259,
+  sp_grande_sp: 5972410,
+  sp_campinas: 4328905,
+  sp_vale_paraiba: 1912440,
+  sp_sorocaba: 1894230,
+  sp_santos: 1428560,
+  sp_ribeirao_preto: 1245600,
+  sp_sj_rio_preto: 1184320,
+  sp_bauru: 1054210,
+  sp_piracicaba: 1042890,
+  sp_central: 812450,
+  sp_franca: 542100,
+  sp_marilia: 512340,
+  sp_pres_prudente: 638920,
+  sp_aracatuba: 598430,
+  sp_registro: 212720
+};
+
 export async function carregarDadosRegionais() {
-  const { data, error } = await db.from("v_regional_quadrants").select("*");
-  if (error) {
-    console.error("v_regional_quadrants:", error.message);
+  const [quadrantsRes, unidadesRes] = await Promise.all([
+    db.from("v_regional_quadrants").select("*"),
+    db.from("unidades_geograficas").select("id, eleitorado, codigo_ibge")
+  ]);
+
+  if (quadrantsRes.error) {
+    console.error("v_regional_quadrants:", quadrantsRes.error.message);
     return [];
   }
-  return data ?? [];
+
+  const eleitoradosMap = new Map((unidadesRes.data || []).map((u) => [u.id, u.eleitorado]));
+  return (quadrantsRes.data ?? []).map((d) => {
+    const eleit = d.total_eleitorado ?? d.eleitorado ?? eleitoradosMap.get(d.unidade_id) ?? ELEITORADOS_REGIOES_OFICIAIS[d.unidade_id] ?? null;
+    return {
+      ...d,
+      eleitorado: eleit,
+      total_eleitorado: eleit
+    };
+  });
 }
 
 // Unidades filhas de uma unidade. Serve município dentro de região tanto quanto

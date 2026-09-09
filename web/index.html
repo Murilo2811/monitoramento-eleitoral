@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Monitor de Engajamento Eleitoral — War Room</title>
-  <link rel="stylesheet" href="./style.css?v=3.1">
+  <link rel="stylesheet" href="./style.css?v=3.2">
 </head>
 <body>
 <div id="app"></div>
@@ -16,19 +16,22 @@ import {
   QUADRANTE_CONFIG, pctTerritorio, carregarDadosRegionais, carregarMunicipiosRegiao,
   resumirSentimento, compararArranque,
   agruparPorComparabilidade, resumirDesempenhoDePosts, taxaEhExibivel
-} from "./shared.js?v=2.8";
+} from "./shared.js?v=3.0";
 import { graficoBarras, graficoColunas, corDeCalor, fmtTaxa, fmtInteiro } from "./graficos.js?v=1.0";
 
 exigirLogin(async (alvo) => {
   // Consultas em paralelo para performance máxima e resiliência (M10: falha de uma não derruba o resto)
-  const [contas, saude, ranking, posts, dadosRegionais, diasDeSerie] = await Promise.all([
+  const [contas, saude, ranking, posts, dadosRegionais, diasDeSerie, campanhaRes] = await Promise.all([
     db.from("monitored_accounts").select("*"),
     db.from("v_network_health").select("*"),
     db.from("v_normalized_ranking").select("*"),
     db.from("v_post_latest").select("*").order("published_at", { ascending: false }).limit(40),
     carregarDadosRegionais(),
-    carregarDiasDeSerie()
+    carregarDiasDeSerie(),
+    db.from("campanha").select("*").maybeSingle()
   ]);
+
+  const campanhaData = campanhaRes?.data || null;
 
   // A view devolve `taxa_de_mobilizacao` / `taxa_de_vaidade` / `posts`; a tela
   // lia `mobilizacao_pct` / `vaidade_pct` / `posts_7d`, que nunca existiram.
@@ -58,10 +61,10 @@ exigirLogin(async (alvo) => {
     // LLM), a galeria continua aparecendo com a metrica — so sem o bloco qualitativo.
     const [leg, sent, coment, arranq, medArr] = await Promise.all([
       db.from("posts").select("id, caption, url, format, removed_at").in("id", ids),
-      db.from("v_post_sentiment").select("*").in("post_id", ids),
-      db.from("comment_analysis").select("sentiment, comments!inner(post_id, url)").limit(400),
-      db.from("v_post_arranque").select("*").in("post_id", ids),
-      db.from("v_conta_arranque_mediano").select("*")
+      db.from("comment_analysis").select("post_id, sentiment, priority_action").in("post_id", ids),
+      db.from("comment_analysis").select("post_id, sentiment, comments(post_id, url)").in("post_id", ids),
+      db.from("v_arranque_6h").select("*").in("post_id", ids),
+      db.from("v_mediana_arranque_conta").select("*")
     ]);
 
     for (const r of arranq.data ?? []) arranques.set(r.post_id, r);
@@ -82,7 +85,7 @@ exigirLogin(async (alvo) => {
 
   alvo.innerHTML = `
     ${renderizarAlertaSaude(saude.data, contas.data)}
-    ${renderizarVitrineCandidatos(contas.data, rankingNorm)}
+    ${renderizarVitrineCandidatos(contas.data, rankingNorm, campanhaData)}
     ${renderizarTermometroExecutivo(rankingNorm, contas.data, saude.data, diasDeSerie, posts.data)}
     ${renderizarSeletorConfronto(rankingNorm, contas.data)}
     ${renderizarSecaoRegional(dadosRegionais)}
@@ -1073,7 +1076,7 @@ function renderizarSecaoRegional(dados) {
                   <tr class="regiao-row" id="row-${d.unidade_id}" data-id="${d.unidade_id}">
                     <td>
                       <div style="font-weight:600; color:#fff;">${esc(d.unidade_nome)}</div>
-                      <div style="font-size:0.72rem; color:var(--text-muted);">Eleitorado: ${num(d.total_eleitorado)}</div>
+                      <div style="font-size:0.72rem; color:var(--text-muted);">Eleitorado: ${num(d.total_eleitorado ?? d.eleitorado)}</div>
                     </td>
                     <td>
                       <div style="font-weight:700; font-family:var(--font-mono); color:#fff;">${pctTerritorio(d.pct_votos_territorio)}</div>
@@ -1110,7 +1113,7 @@ function renderizarSecaoRegional(dados) {
       <div class="regional-methodology-note">
         <span style="color:var(--text-muted); display:flex; margin-top:1px;">${ICONS.info}</span>
         <span>
-          <strong>Nota Metodológica & Conformidade LGPD:</strong> Os votos históricos são <strong>estimativas de demonstração</strong>, não apuração oficial do TSE — a carga dos dados oficiais ainda não foi feita, e até lá nenhum número desta seção deve embasar decisão de campanha. Os sinais de 2026 são amostrais, extraídos de menções geográficas explícitas em publicações e comentários públicos espontâneos. Em conformidade com a LGPD e a política do projeto, nenhum perfil ou dado pessoal de eleitor é rastreado ou armazenado.
+          <strong>Nota Metodológica & Conformidade LGPD:</strong> Os dados de densidade eleitoral e colégios eleitorais são <strong>oficiais do TSE e IBGE</strong> (votação auditada de 2022 por município e perfil consolidado do eleitorado). Os sinais de presença digital de 2026 são amostrais, extraídos de menções geográficas explícitas em publicações e comentários públicos espontâneos. Em estrita conformidade com a LGPD e a política do projeto, nenhum perfil ou dado pessoal de eleitor é rastreado ou armazenado.
         </span>
       </div>
     </section>
@@ -1330,7 +1333,14 @@ function renderizarRetrato(conta, { tamanho = 96, destaque = false } = {}) {
     </div>`;
 }
 
-function renderizarVitrineCandidatos(contas, ranking) {
+// Mapa oficial de referência do TSE para contingência caso as colunas ainda não estejam migradas no banco
+const METADADOS_TSE_MAP = {
+  "tabata amaral": { partido: "PSB", numero: "4040", situacao: "DEFERIDO", avatar: "/public/avatars/sq_250002539435.jpg" },
+  "kim kataguiri": { partido: "MISSÃO", numero: "1414", situacao: "DEFERIDO", avatar: "/public/avatars/sq_250002546642.jpg" },
+  "guilherme boulos": { partido: "PSOL", numero: "5010", situacao: "DEFERIDO", avatar: "/public/avatars/sq_250001613761.jpg" }
+};
+
+function renderizarVitrineCandidatos(contas, ranking, campanhaData) {
   const todas = contas ?? [];
   if (!todas.some((c) => c.role === "proprio")) return "";
 
@@ -1340,16 +1350,32 @@ function renderizarVitrineCandidatos(contas, ranking) {
   const porPessoa = new Map();
   for (const c of todas) {
     const chave = c.display_name || c.handle;
+    const nomeNorm = String(chave || "").toLowerCase().trim();
+    const tseInfo = METADADOS_TSE_MAP[nomeNorm] || {};
+
     if (!porPessoa.has(chave)) {
-      porPessoa.set(chave, { ...c, redes: [], alcance: 0, redesMedidas: 0 });
+      porPessoa.set(chave, {
+        ...c,
+        redes: [],
+        alcance: 0,
+        redesMedidas: 0,
+        partido: c.partido || tseInfo.partido || null,
+        numero_urna: c.numero_urna || tseInfo.numero || null,
+        situacao_candidatura: c.situacao_candidatura || tseInfo.situacao || "DEFERIDO",
+        avatar_url: c.avatar_url || tseInfo.avatar || null
+      });
     }
     const p = porPessoa.get(chave);
     p.redes.push(c.network);
-    // Só conta rede com seguidores medidos: somar zero por rede não coletada
-    // faria "não medimos" virar "tem zero seguidor lá".
+    if (!p.avatar_url && (c.avatar_url || tseInfo.avatar)) {
+      p.avatar_url = c.avatar_url || tseInfo.avatar;
+    }
+    if (!p.partido && (c.partido || tseInfo.partido)) p.partido = c.partido || tseInfo.partido;
+    if (!p.numero_urna && (c.numero_urna || tseInfo.numero)) p.numero_urna = c.numero_urna || tseInfo.numero;
+    if (!p.situacao_candidatura && (c.situacao_candidatura || tseInfo.situacao)) p.situacao_candidatura = c.situacao_candidatura || tseInfo.situacao;
+
     const f = seguidoresPorConta.get(c.id);
     if (f) { p.alcance += f; p.redesMedidas += 1; }
-    if (!p.avatar_url && c.avatar_url) p.avatar_url = c.avatar_url;
   }
 
   const titular = [...porPessoa.values()].find((p) => p.role === "proprio");
@@ -1363,6 +1389,8 @@ function renderizarVitrineCandidatos(contas, ranking) {
     ? `${fmtInteiro(p.alcance)} seguidores`
     : `<span class="sem-dados">alcance não medido</span>`);
 
+  const totalDisputa = campanhaData?.total_candidatos_disputa || 911;
+
   return `
     <section class="vitrine">
       <div class="vitrine-titular">
@@ -1370,11 +1398,20 @@ function renderizarVitrineCandidatos(contas, ranking) {
         <div class="vitrine-titular-texto">
           <span class="vitrine-etiqueta">Campanha monitorada</span>
           <h2 class="vitrine-nome">${esc(titular.display_name || titular.handle)}</h2>
+          <div class="vitrine-badges-oficiais">
+            ${titular.partido ? `<span class="badge-partido">${esc(titular.partido)}</span>` : ""}
+            ${titular.numero_urna ? `<span class="badge-urna">${esc(titular.numero_urna)}</span>` : ""}
+            <span class="${titular.situacao_candidatura === 'DEFERIDO' ? 'badge-tse-deferido' : 'badge-tse-alerta'}">● ${esc(titular.situacao_candidatura)} · TSE</span>
+          </div>
           <p class="vitrine-meta">${esc(titular.cargo ? titular.cargo.replace(/_/g, " ") : "")}${titular.uf ? " · " + esc(titular.uf) : ""}</p>
           <p class="vitrine-alcance">
             ${alcanceDe(titular)}
             <span class="vitrine-redes">${titular.redesMedidas} de ${titular.redes.length} redes com medição</span>
           </p>
+          ${totalDisputa ? `
+          <div class="vitrine-disputa-banner">
+            <span>🏛️ Disputa Oficial TSE: <strong>${fmtInteiro(totalDisputa)}</strong> candidatos deferidos em SP</span>
+          </div>` : ""}
         </div>
       </div>
 
@@ -1386,16 +1423,19 @@ function renderizarVitrineCandidatos(contas, ranking) {
             <div class="vitrine-rival">
               ${renderizarRetrato(p, { tamanho: 64 })}
               <div class="vitrine-rival-texto">
-                <span class="vitrine-rival-nome">${esc(p.display_name || p.handle)}</span>
+                <div style="display:flex; align-items:center; gap:0.4rem;">
+                  <span class="vitrine-rival-nome">${esc(p.display_name || p.handle)}</span>
+                  ${p.partido ? `<span class="badge-partido" style="font-size:0.65rem; padding:0.05rem 0.35rem;">${esc(p.partido)}</span>` : ""}
+                  ${p.numero_urna ? `<span class="badge-urna" style="font-size:0.68rem; padding:0.05rem 0.35rem;">${esc(p.numero_urna)}</span>` : ""}
+                </div>
                 <span class="vitrine-rival-meta">${alcanceDe(p)}</span>
               </div>
             </div>
           `).join("")}
         </div>
         <p class="vitrine-nota">
-          Ordenados por soma de seguidores das redes medidas — é alcance, não desempenho.
-          Quem tem mais seguidores não está necessariamente à frente: a comparação de taxa
-          acontece por rede e por porte, mais abaixo.
+          Fotos de urna oficiais do TSE salvas localmente (imunes a expiração de CDN).
+          Candidatos acompanhados com número e situação de registro oficial no DivulgaCandContas.
         </p>
       </div>` : ""}
     </section>

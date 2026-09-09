@@ -2,7 +2,7 @@
 status: active
 owner_mode: goal
 objective: "grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0"
-updated_at: 2026-09-09T11:56:01-03:00
+updated_at: 2026-09-09T17:25:54-03:00
 adapter_id: monitoramento-eleitoral-goal
 ---
 
@@ -82,6 +82,18 @@ grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0
   <!-- loopx:todo todo_id=todo_d81a629a2324 status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao completion_continuation=active_goal evidence=commit%2090a5bdd:%20migracao%200010%20%28v_post_arranque%20%2B%20mediana%20da%20conta%29%20e%20selo%20no%20card%20via%20compararArranque%28%29 completed_at=2026-09-09T11:55:48-03:00 updated_at=2026-09-09T11:55:48-03:00 completion_turn_key=local_completion_5b8f6182cda643abb50b94ed05c2943c -->
 - [x] [P2] Fase 4: expurgo pos-eleicao agendado (comentarios e mencoes em 02/01/2027, agregados preservados)
   <!-- loopx:todo todo_id=todo_2026fa87118d status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao completion_continuation=active_goal evidence=commit%2090a5bdd:%20migracao%200011%2C%20expurgar_dados_pessoais%28%29%20com%20data%20vinda%20de%20campanha.data_1_turno%20e%20cron%20diario completed_at=2026-09-09T11:56:01-03:00 updated_at=2026-09-09T11:56:01-03:00 completion_turn_key=local_completion_d0b0896390e4a0098045c9c83c9b9429 -->
+- [ ] [P0] TSE bloqueia este ambiente: tse.jus.br devolve 403 em todo o dominio (CKAN, DivulgaCand, CDN) enquanto github/gov.br dao 200. Descobrir de onde a coleta consegue sair antes de escrever coletor -- maquina local do dono provavelmente sim, Edge Function do Supabase provavelmente nao (IP de datacenter).
+  <!-- loopx:todo todo_id=todo_8b7a63f7aa5b status=open task_class=advancement_task action_kind=investigation claimed_by=fase0-fundacao updated_at=2026-09-09T17:25:32-03:00 -->
+- [ ] [P0] Definir escopo da carga TSE: so o cargo e a UF da campanha (deputado federal / SP), nunca o consulta_cand_2026 BRASIL inteiro. Supabase free tem 500MB e a invariante 11 da um banco por campanha -- carregar o pais inteiro em cada cliente estoura o plano gratuito, que e o piso de preco do contrato.
+  <!-- loopx:todo todo_id=todo_7ca4fa2ccbb2 status=open task_class=advancement_task action_kind=decision claimed_by=fase0-fundacao updated_at=2026-09-09T17:25:49-03:00 -->
+- [ ] [P1] Trocar a foto do candidato de Instagram/TikTok para a foto oficial do TSE (DivulgaCand foto_url), baixada e guardada no Supabase Storage. Resolve de vez a expiracao de URL de CDN que hoje e mitigada so por monograma. Migracao 0012 e a vitrine ja aceitam qualquer URL.
+  <!-- loopx:todo todo_id=todo_4792604efa54 status=open task_class=advancement_task action_kind=implementation claimed_by=fase0-fundacao updated_at=2026-09-09T17:25:50-03:00 -->
+- [ ] [P1] Preencher campanha.total_candidatos_disputa contando SQ_CANDIDATO do TSE por cargo+UF com situacao deferida. Hoje esta NULL e a tela diz 'entre os 6 perfis monitorados' sem o denominador da disputa.
+  <!-- loopx:todo todo_id=todo_760f981a15cd status=open task_class=advancement_task action_kind=implementation claimed_by=fase0-fundacao updated_at=2026-09-09T17:25:51-03:00 -->
+- [ ] [P1] Substituir supabase/seed_geo_tse_sp.sql (estimativas de demonstracao) por votacao real do TSE. A tela ja rotula os numeros atuais como estimativa; enquanto nao trocar, nenhum numero regional embasa decisao.
+  <!-- loopx:todo todo_id=todo_a2c5bab2233b status=open task_class=advancement_task action_kind=implementation claimed_by=fase0-fundacao updated_at=2026-09-09T17:25:53-03:00 -->
+- [ ] [P2] Nao persistir nr_cpf do modelo proposto no guia. Minimizacao de LGPD: a plataforma nao precisa de CPF para nada que faz, e guardar dado pessoal sem finalidade e passivo, nao recurso.
+  <!-- loopx:todo todo_id=todo_8618310d3917 status=open task_class=advancement_task action_kind=decision claimed_by=fase0-fundacao updated_at=2026-09-09T17:25:54-03:00 -->
 
 ## Next Action
 

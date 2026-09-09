@@ -2065,6 +2065,45 @@ table.war-table td.n {
   border-top: 1px solid var(--border-subtle);
 }
 
+.vitrine-badges-oficiais {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.45rem;
+}
+
+.badge-partido {
+  display: inline-flex; align-items: center; font-family: var(--font-mono); font-size: 0.72rem;
+  font-weight: 700; color: #38bdf8; background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.28); border-radius: 4px; padding: 0.15rem 0.45rem;
+}
+
+.badge-urna {
+  display: inline-flex; align-items: center; font-family: var(--font-mono); font-size: 0.76rem;
+  font-weight: 800; color: #fbbf24; background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.3); border-radius: 4px; padding: 0.15rem 0.5rem;
+  letter-spacing: 0.04em;
+}
+
+.badge-tse-deferido {
+  display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.65rem;
+  font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--status-ok, #10b981); background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 4px; padding: 0.15rem 0.4rem;
+}
+
+.badge-tse-alerta {
+  display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.65rem;
+  font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+  color: #ef4444; background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 4px; padding: 0.15rem 0.4rem;
+}
+
+.vitrine-disputa-banner {
+  display: flex; align-items: center; gap: 0.5rem; font-size: 0.74rem;
+  color: var(--text-secondary); background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle); border-radius: 6px; padding: 0.45rem 0.75rem;
+  margin-top: 0.75rem;
+}
+.vitrine-disputa-banner strong { color: var(--text-primary); font-family: var(--font-mono); }
+
 /* --- retrato --- */
 .retrato {
   position: relative; flex-shrink: 0; border-radius: 50%; overflow: hidden;
