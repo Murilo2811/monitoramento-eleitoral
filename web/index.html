@@ -14,8 +14,8 @@ import {
   db, esc, num, taxa, horaSP, estaVelho,
   ICONS, networkIcon, calcularTermometroExecutivo, exigirLogin, carregarDiasDeSerie, calcularSobAtaque,
   QUADRANTE_CONFIG, pctTerritorio, carregarDadosRegionais, carregarMunicipiosRegiao,
-  resumirSentimento
-} from "./shared.js?v=2.6";
+  resumirSentimento, compararArranque
+} from "./shared.js?v=2.7";
 
 exigirLogin(async (alvo) => {
   // Consultas em paralelo para performance máxima e resiliência (M10: falha de uma não derruba o resto)
@@ -46,17 +46,24 @@ exigirLogin(async (alvo) => {
   const legendas = new Map();
   const sentimentos = new Map();
   const comentariosPorPost = new Map();
+  const arranques = new Map();
+  const medianasArranque = new Map();
 
   if (posts.data?.length) {
     const ids = posts.data.map((p) => p.post_id);
 
     // Consultas independentes: se a analise de sentimento nao existir (sem chave de
     // LLM), a galeria continua aparecendo com a metrica — so sem o bloco qualitativo.
-    const [leg, sent, coment] = await Promise.all([
+    const [leg, sent, coment, arranq, medArr] = await Promise.all([
       db.from("posts").select("id, caption, url, format, removed_at").in("id", ids),
       db.from("v_post_sentiment").select("*").in("post_id", ids),
-      db.from("comment_analysis").select("sentiment, comments!inner(post_id, url)").limit(400)
+      db.from("comment_analysis").select("sentiment, comments!inner(post_id, url)").limit(400),
+      db.from("v_post_arranque").select("*").in("post_id", ids),
+      db.from("v_conta_arranque_mediano").select("*")
     ]);
+
+    for (const r of arranq.data ?? []) arranques.set(r.post_id, r);
+    for (const r of medArr.data ?? []) medianasArranque.set(r.account_id, r);
 
     for (const p of leg.data ?? []) legendas.set(p.id, p);
     for (const r of sent.data ?? []) sentimentos.set(r.post_id, r);
@@ -77,10 +84,10 @@ exigirLogin(async (alvo) => {
     ${renderizarSeletorConfronto(rankingNorm, contas.data)}
     ${renderizarSecaoRegional(dadosRegionais)}
     ${renderizarSecaoDemonstracaoIA()}
-    ${renderizarGaleriaConteudos(posts.data, legendas, contas.data, sentimentos, comentariosPorPost)}
+    ${renderizarGaleriaConteudos(posts.data, legendas, contas.data, sentimentos, comentariosPorPost, arranques, medianasArranque)}
   `;
 
-  configurarInteracoes(alvo, rankingNorm, contas.data, posts.data, legendas, sentimentos, comentariosPorPost);
+  configurarInteracoes(alvo, rankingNorm, contas.data, posts.data, legendas, sentimentos, comentariosPorPost, arranques, medianasArranque);
   configurarSecaoRegional(alvo, dadosRegionais);
   configurarDemonstracaoIA();
 });
@@ -386,7 +393,7 @@ function renderizarTabelaConfronto(ranking) {
 }
 
 // ---------------------------------------------------------------- Galeria de Conteúdos e Posts Recentes
-function renderizarGaleriaConteudos(posts, legendas, contas, sentimentos, comentariosPorPost) {
+function renderizarGaleriaConteudos(posts, legendas, contas, sentimentos, comentariosPorPost, arranques, medianasArranque) {
   if (!posts || posts.length === 0) {
     return "";
   }
@@ -408,7 +415,7 @@ function renderizarGaleriaConteudos(posts, legendas, contas, sentimentos, coment
       </div>
 
       <div class="posts-grid" id="posts-grid-container">
-        ${renderizarCardsPosts(posts, legendas, mapContas, "todos", sentimentos, comentariosPorPost)}
+        ${renderizarCardsPosts(posts, legendas, mapContas, "todos", sentimentos, comentariosPorPost, arranques, medianasArranque)}
       </div>
     </section>
   `;
@@ -419,6 +426,28 @@ function renderizarGaleriaConteudos(posts, legendas, contas, sentimentos, coment
 // e zero: analisado com amostra suficiente, analisado com amostra pequena, e nao
 // analisado. Confundir os dois ultimos com "0% negativo" e a mentira que a
 // invariante 13 existe para impedir.
+// Selo de arranque: o unico sinal que chega antes de a semana fechar. Sem medicao
+// nas 6 primeiras horas o selo nao aparece — nao existe "arranque zero", existe
+// post que ninguem mediu naquela janela.
+function renderizarSeloArranque(p, arranques, medianasArranque) {
+  const a = compararArranque(arranques?.get(p.post_id), medianasArranque?.get(p.account_id));
+  if (!a) return "";
+
+  const janela = a.janela_parcial
+    ? `${a.horas}h medida${a.medicoes > 1 ? ` · ${a.medicoes} medições` : ""}`
+    : "6h";
+
+  if (!a.veredito) {
+    // Numero sem regua: aparece, mas sem veredito. A conta ainda nao tem posts
+    // suficientes para a propria mediana significar alguma coisa.
+    return `<span class="arranque-selo neutro" title="A conta ainda não tem posts suficientes para uma mediana servir de comparação">arranque ${janela}: ${num(a.curtidas)} curtidas</span>`;
+  }
+
+  const rotulo = { acima: "acima do normal", abaixo: "abaixo do normal", no_padrao: "no padrão" }[a.veredito];
+  const sinal = a.diferenca_pct > 0 ? "+" : "";
+  return `<span class="arranque-selo ${esc(a.veredito)}" title="Comparado com a mediana da própria conta (${num(Math.round(a.referencia))} curtidas), nunca com outra conta">arranque ${janela}: ${num(a.curtidas)} · ${esc(rotulo)} (${sinal}${a.diferenca_pct}%)</span>`;
+}
+
 function renderizarFaixaSentimento(postId, sentimentos, comentariosPorPost) {
   const s = resumirSentimento(sentimentos?.get(postId));
 
@@ -464,7 +493,7 @@ function renderizarFaixaSentimento(postId, sentimentos, comentariosPorPost) {
   `;
 }
 
-function renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, comentariosPorPost) {
+function renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, comentariosPorPost, arranques, medianasArranque) {
   let filtrados = [...posts];
 
   if (filtro === "proprio") {
@@ -520,6 +549,7 @@ function renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, c
           <span>Pub: ${esc(dataPub)}</span>
           ${isVelho ? '<span class="stale-warning">coleta >26h</span>' : ''}
         </div>
+        ${renderizarSeloArranque(p, arranques, medianasArranque)}
        </a>
        ${renderizarFaixaSentimento(p.post_id, sentimentos, comentariosPorPost)}
       </article>
@@ -528,7 +558,7 @@ function renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, c
 }
 
 // ---------------------------------------------------------------- Interações
-function configurarInteracoes(alvo, ranking, contas, posts, legendas, sentimentos, comentariosPorPost) {
+function configurarInteracoes(alvo, ranking, contas, posts, legendas, sentimentos, comentariosPorPost, arranques, medianasArranque) {
   const containerConfronto = document.getElementById("confronto-container");
   const btnCards = document.getElementById("view-cards-btn");
   const btnTable = document.getElementById("view-table-btn");
@@ -560,7 +590,7 @@ function configurarInteracoes(alvo, ranking, contas, posts, legendas, sentimento
       c.classList.add("active");
       const filtro = c.dataset.filter;
       if (postsGrid && posts) {
-        postsGrid.innerHTML = renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, comentariosPorPost);
+        postsGrid.innerHTML = renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, comentariosPorPost, arranques, medianasArranque);
       }
     });
   });
@@ -642,7 +672,7 @@ function configurarDemonstracaoIA() {
       return;
     }
 
-    const { carregarConfigIA, analisarAmostraPolitica } = await import("./ai-service.js?v=2.6");
+    const { carregarConfigIA, analisarAmostraPolitica } = await import("./ai-service.js?v=2.7");
     const cfg = carregarConfigIA();
 
     resultBox.innerHTML = `

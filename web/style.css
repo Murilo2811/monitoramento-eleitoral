@@ -1855,3 +1855,21 @@ table.war-table td.n {
 }
 
 .sentiment-link:hover { text-decoration: underline; }
+
+/* ------------------------------------------------ selo de arranque das 6 horas */
+.arranque-selo {
+  display: inline-block;
+  align-self: flex-start;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 0.15rem 0.4rem;
+  border-radius: var(--radius-sm);
+}
+
+.arranque-selo.acima     { background: rgba(34, 197, 94, 0.12); color: var(--status-ok); }
+.arranque-selo.abaixo    { background: rgba(239, 68, 68, 0.12); color: var(--status-danger); }
+.arranque-selo.no_padrao { background: rgba(255, 255, 255, 0.05); color: var(--text-secondary); }
+/* Sem regua de comparacao: cinza, sem cor de veredito. O numero existe, o
+   julgamento nao — e cor de status sugeriria um julgamento que ninguem fez. */
+.arranque-selo.neutro    { background: rgba(255, 255, 255, 0.04); color: var(--text-muted); }

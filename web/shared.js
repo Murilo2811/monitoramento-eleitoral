@@ -90,15 +90,19 @@ export function networkIcon(net) {
 // estável" — uma afirmação sobre um período que ninguém mediu.
 import {
   DIAS_PARA_VEREDITO_SEMANAL,
+  MIN_POSTS_PARA_MEDIANA,
   PISO_SENTIMENTO,
   calcularSobAtaque,
+  compararArranque,
   modoDaTela,
   resumirSentimento,
 } from "./logic-tela.js";
 export {
   DIAS_PARA_VEREDITO_SEMANAL,
+  MIN_POSTS_PARA_MEDIANA,
   PISO_SENTIMENTO,
   calcularSobAtaque,
+  compararArranque,
   modoDaTela,
   resumirSentimento,
 };

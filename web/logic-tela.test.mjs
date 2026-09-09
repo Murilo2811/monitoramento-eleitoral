@@ -72,3 +72,38 @@ console.log("logic-tela: todos os testes passaram");
   assert.ok(PISO_SENTIMENTO >= 10);
   console.log("sentimento: piso e dominancia ok");
 }
+
+// ---------------------------------------------------------------- arranque 6h
+{
+  const { compararArranque, MIN_POSTS_PARA_MEDIANA } = await import("./logic-tela.js");
+  const conta = { mediana_curtidas: 300, posts_com_arranque: 10 };
+
+  // Sem medição na janela: null. A tela mostra ausência, não zero.
+  assert.equal(compararArranque(null, conta), null);
+  assert.equal(compararArranque({ curtidas_arranque: null, horas_cobertas: 5 }, conta), null);
+
+  const acima = compararArranque({ curtidas_arranque: 450, horas_cobertas: 5.5, medicoes: 2 }, conta);
+  assert.equal(acima.veredito, "acima");
+  assert.equal(acima.diferenca_pct, 50);
+  assert.equal(acima.janela_parcial, false);
+
+  assert.equal(compararArranque({ curtidas_arranque: 200, horas_cobertas: 6, medicoes: 2 }, conta).veredito, "abaixo");
+  // Faixa morta: 6% de diferença não é sinal, é ruído.
+  assert.equal(compararArranque({ curtidas_arranque: 318, horas_cobertas: 6, medicoes: 2 }, conta).veredito, "no_padrao");
+
+  // Janela curta é declarada: 1 medição a 40 min não é "arranque de 6 horas".
+  assert.equal(compararArranque({ curtidas_arranque: 90, horas_cobertas: 0.7, medicoes: 1 }, conta).janela_parcial, true);
+
+  // Mediana sobre poucos posts não vira régua: número existe, comparação não.
+  const semRegua = compararArranque(
+    { curtidas_arranque: 450, horas_cobertas: 6, medicoes: 2 },
+    { mediana_curtidas: 300, posts_com_arranque: MIN_POSTS_PARA_MEDIANA - 1 },
+  );
+  assert.equal(semRegua.referencia, null);
+  assert.equal(semRegua.veredito, null);
+  assert.equal(semRegua.curtidas, 450);
+
+  // Conta sem mediana nenhuma também não inventa comparação.
+  assert.equal(compararArranque({ curtidas_arranque: 10, horas_cobertas: 6 }, undefined).referencia, null);
+  console.log("arranque: janela, regua e faixa morta ok");
+}

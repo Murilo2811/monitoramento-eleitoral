@@ -85,3 +85,49 @@ export function resumirSentimento(linha, { piso = PISO_SENTIMENTO } = {}) {
       : (negativos > positivos ? "negativo" : "positivo"),
   };
 }
+
+// Mínimo de posts com arranque medido para a mediana da conta virar régua. Com dois
+// posts, "mediana" é só o ponto entre dois números — e comparar contra ela produz
+// "acima da média" sem média nenhuma.
+export const MIN_POSTS_PARA_MEDIANA = 4;
+
+/**
+ * Compara o arranque de 6h de um post com a mediana da própria conta.
+ *
+ * Devolve `null` quando não há medição na janela (ausência, não zero) e
+ * `referencia: null` quando a conta ainda não tem posts suficientes para uma
+ * mediana significar algo. Nunca compara com outra conta: arranque de portes
+ * diferentes não é páreo (invariante 12).
+ */
+export function compararArranque(arranque, medianaDaConta, { minPosts = MIN_POSTS_PARA_MEDIANA } = {}) {
+  const curtidas = arranque?.curtidas_arranque;
+  if (!arranque || curtidas === null || curtidas === undefined) return null;
+
+  const horas = Number(arranque.horas_cobertas ?? 0);
+  const base = {
+    curtidas: Number(curtidas),
+    comentarios: arranque.comentarios_arranque ?? null,
+    horas,
+    medicoes: Number(arranque.medicoes ?? 1),
+    // Uma medição a 40 minutos do post não é "arranque de 6 horas". A tela precisa
+    // dizer a janela real, ou o rótulo mente sobre o que foi medido.
+    janela_parcial: horas < 3,
+    referencia: null,
+    diferenca_pct: null,
+    veredito: null,
+  };
+
+  const mediana = Number(medianaDaConta?.mediana_curtidas ?? NaN);
+  const posts = Number(medianaDaConta?.posts_com_arranque ?? 0);
+  if (!Number.isFinite(mediana) || mediana <= 0 || posts < minPosts) return base;
+
+  const diferenca = Math.round(((base.curtidas - mediana) / mediana) * 100);
+  return {
+    ...base,
+    referencia: mediana,
+    diferenca_pct: diferenca,
+    // Faixa morta de 20%: variação pequena em amostra pequena é ruído, e apontar
+    // "acima" para 6% de diferença treina o operador a ignorar o indicador.
+    veredito: diferenca >= 20 ? "acima" : (diferenca <= -20 ? "abaixo" : "no_padrao"),
+  };
+}
