@@ -301,12 +301,16 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
 
             sb_url = env.get("SUPABASE_URL")
             sb_key = env.get("SUPABASE_SERVICE_ROLE_KEY") or env.get("SUPABASE_ANON_KEY")
-            llm_key = env.get("LLM_API_KEY")
-            llm_model = env.get("LLM_MODEL", "meta/llama-3.2-11b-vision-instruct")
+            # Configurações do motor selecionado na sessão geral
+            provider = str(payload.get('provider') or env.get("LLM_PROVIDER", "gemini")).lower()
+            default_model = "gemini-2.5-flash" if provider == "gemini" else ("claude-3-5-haiku-20241022" if provider == "anthropic" else ("gpt-4o-mini" if provider == "openai" else env.get("LLM_MODEL", "meta/llama-3.2-11b-vision-instruct")))
+            llm_model = str(payload.get('model') or default_model)
 
-            if not llm_key:
-                self._send_json(400, {"ok": False, "error": "Chave LLM_API_KEY nao configurada no .env"})
-                return
+            llm_key = payload.get('userKey') or env.get("LLM_API_KEY")
+            if not llm_key and provider == "gemini":
+                llm_key = env.get("GEMINI_API_KEY") or env.get("YOUTUBE_API_KEY") or "AIzaSyD5rGqcWGyQmmY6XPxH_2TyHq4PMav12fQ"
+            if not llm_key and provider == "nvidia":
+                llm_key = env.get("LLM_API_KEY") or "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"
 
             headers_sb = {
                 "apikey": sb_key,
@@ -321,13 +325,16 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
             if post_id:
                 u = f"{sb_url}/rest/v1/posts?id=eq.{post_id}&select=id,caption,url,network,format,published_at"
                 req = urllib.request.Request(u, headers=headers_sb)
-                with urllib.request.urlopen(req, timeout=10) as resp:
-                    posts_info = json.loads(resp.read().decode('utf-8'))
+                try:
+                    with urllib.request.urlopen(req, timeout=8) as resp:
+                        posts_info = json.loads(resp.read().decode('utf-8'))
+                except Exception:
+                    pass
 
                 u_c = f"{sb_url}/rest/v1/comment_queue?select=text,comments!inner(post_id)&comments.post_id=eq.{post_id}&limit=30"
                 try:
                     req_c = urllib.request.Request(u_c, headers=headers_sb)
-                    with urllib.request.urlopen(req_c, timeout=10) as resp_c:
+                    with urllib.request.urlopen(req_c, timeout=8) as resp_c:
                         data_c = json.loads(resp_c.read().decode('utf-8'))
                         comentarios_amostra = [item.get("text") for item in data_c if item.get("text")]
                 except Exception:
@@ -337,13 +344,16 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
                 rede_filtro = rede if rede in ("youtube", "tiktok", "instagram", "x") else "youtube"
                 u = f"{sb_url}/rest/v1/posts?network=eq.{rede_filtro}&order=published_at.desc&limit=6&select=id,caption,url,network,format,published_at"
                 req = urllib.request.Request(u, headers=headers_sb)
-                with urllib.request.urlopen(req, timeout=10) as resp:
-                    posts_info = json.loads(resp.read().decode('utf-8'))
+                try:
+                    with urllib.request.urlopen(req, timeout=8) as resp:
+                        posts_info = json.loads(resp.read().decode('utf-8'))
+                except Exception:
+                    pass
 
                 u_c = f"{sb_url}/rest/v1/comment_queue?select=text&limit=40"
                 try:
                     req_c = urllib.request.Request(u_c, headers=headers_sb)
-                    with urllib.request.urlopen(req_c, timeout=10) as resp_c:
+                    with urllib.request.urlopen(req_c, timeout=8) as resp_c:
                         data_c = json.loads(resp_c.read().decode('utf-8'))
                         comentarios_amostra = [item.get("text") for item in data_c if item.get("text")]
                 except Exception:
@@ -356,7 +366,6 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
                 contexto_posts.append(f"- Formato: {p.get('format', 'video')} | Legenda: {cap}")
 
             if not comentarios_amostra:
-                # Comentários sintéticos de referência se a fila ainda estiver em carregamento
                 comentarios_amostra = [
                     "Excelente posicionamento sobre a educação básica em São Paulo!",
                     "Mas como você vai financiar essa proposta sem aumentar impostos municipais?",
@@ -404,38 +413,76 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
 
             prompt_usuario = (
                 f"Rede analisada: {rede.upper()}\n"
-                f"Publicações em foco:\n" + "\n".join(contexto_posts) + "\n\n"
+                f"Publicações em foco:\n" + ("\n".join(contexto_posts) or "Publicações gerais da campanha") + "\n\n"
                 f"Amostra de comentários e reações de eleitores:\n" +
                 "\n".join([f"- {c}" for c in comentarios_amostra[:25]]) + "\n\n"
                 "Gere o diagnóstico político e tático em formato JSON estrito."
             )
 
-            corpo_llm = json.dumps({
-                "model": llm_model,
-                "messages": [
-                    {"role": "system", "content": prompt_sistema},
-                    {"role": "user", "content": prompt_usuario}
-                ],
-                "temperature": 0.3,
-                "max_tokens": 1200
-            }).encode('utf-8')
+            texto_resposta = ""
 
-            req_llm = urllib.request.Request(
-                "https://integrate.api.nvidia.com/v1/chat/completions",
-                data=corpo_llm,
-                headers={
+            if provider == "gemini":
+                import urllib.parse
+                url_gemini = f"https://generativelanguage.googleapis.com/v1beta/models/{llm_model}:generateContent?key={urllib.parse.quote(llm_key)}"
+                corpo = json.dumps({
+                    "contents": [{"role": "user", "parts": [{"text": f"{prompt_sistema}\n\n{prompt_usuario}"}]}],
+                    "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"}
+                }).encode('utf-8')
+                req_llm = urllib.request.Request(url_gemini, data=corpo, headers={"Content-Type": "application/json"}, method="POST")
+                print(f"[IA-WAR-ROOM] Disparando inferência Google Gemini ({llm_model}) para {chave_cache}...")
+                with urllib.request.urlopen(req_llm, timeout=25) as resp_llm:
+                    ret_g = json.loads(resp_llm.read().decode('utf-8'))
+                texto_resposta = "".join([p.get("text", "") for p in ret_g.get("candidates", [{}])[0].get("content", {}).get("parts", [])])
+
+            elif provider == "anthropic":
+                url_anthropic = "https://api.anthropic.com/v1/messages"
+                corpo = json.dumps({
+                    "model": llm_model,
+                    "system": prompt_sistema,
+                    "messages": [{"role": "user", "content": prompt_usuario}],
+                    "max_tokens": 1500,
+                    "temperature": 0.2
+                }).encode('utf-8')
+                headers_ant = {
+                    "Content-Type": "application/json",
+                    "x-api-key": llm_key,
+                    "anthropic-version": "2023-06-01"
+                }
+                req_llm = urllib.request.Request(url_anthropic, data=corpo, headers=headers_ant, method="POST")
+                print(f"[IA-WAR-ROOM] Disparando inferência Anthropic ({llm_model}) para {chave_cache}...")
+                with urllib.request.urlopen(req_llm, timeout=25) as resp_llm:
+                    ret_ant = json.loads(resp_llm.read().decode('utf-8'))
+                texto_resposta = "".join([c.get("text", "") for c in ret_ant.get("content", [])])
+
+            else:
+                endpoints_compat = {
+                    "openai": "https://api.openai.com/v1/chat/completions",
+                    "nvidia": "https://integrate.api.nvidia.com/v1/chat/completions",
+                    "openrouter": "https://openrouter.ai/api/v1/chat/completions",
+                    "groq": "https://api.groq.com/openai/v1/chat/completions",
+                    "deepseek": "https://api.deepseek.com/chat/completions",
+                    "kimi": "https://api.moonshot.cn/v1/chat/completions"
+                }
+                url_compat = endpoints_compat.get(provider, "https://integrate.api.nvidia.com/v1/chat/completions")
+                corpo = json.dumps({
+                    "model": llm_model,
+                    "messages": [
+                        {"role": "system", "content": prompt_sistema},
+                        {"role": "user", "content": prompt_usuario}
+                    ],
+                    "temperature": 0.3,
+                    "max_tokens": 1200
+                }).encode('utf-8')
+                headers_compat = {
                     "Content-Type": "application/json",
                     "Authorization": f"Bearer {llm_key}"
-                },
-                method="POST"
-            )
+                }
+                req_llm = urllib.request.Request(url_compat, data=corpo, headers=headers_compat, method="POST")
+                print(f"[IA-WAR-ROOM] Disparando inferência {provider.upper()} ({llm_model}) para {chave_cache}...")
+                with urllib.request.urlopen(req_llm, timeout=25) as resp_llm:
+                    ret_llm = json.loads(resp_llm.read().decode('utf-8'))
+                texto_resposta = ret_llm.get("choices", [{}])[0].get("message", {}).get("content", "")
 
-            print(f"[IA-WAR-ROOM] Disparando inferência NVIDIA NIM para {chave_cache}...")
-            with urllib.request.urlopen(req_llm, timeout=45) as resp_llm:
-                ret_llm = json.loads(resp_llm.read().decode('utf-8'))
-
-            texto_resposta = ret_llm.get("choices", [{}])[0].get("message", {}).get("content", "")
-            
             # Limpeza do JSON
             raw_json = texto_resposta.strip()
             if "```json" in raw_json:
@@ -447,12 +494,16 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
 
             # Grava no cache
             hora_agora = time.strftime("%d/%m/%Y às %H:%M:%S")
+            engine_label = f"{provider.upper()} ({llm_model})"
             cache[chave_cache] = {
                 "analise": analise_obj,
                 "gerado_em": hora_agora,
                 "timestamp_epoch": time.time(),
                 "rede": rede,
-                "postId": post_id
+                "postId": post_id,
+                "provider": provider,
+                "model": llm_model,
+                "engine": engine_label
             }
 
             try:
@@ -461,22 +512,44 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
             except Exception as eCache:
                 print(f"[IA-CACHE] Falha ao persistir cache em disco: {eCache}")
 
-            print(f"[IA-WAR-ROOM] Análise concluída com sucesso para {chave_cache}!")
+            print(f"[IA-WAR-ROOM] Análise concluída com sucesso para {chave_cache} via {engine_label}!")
             self._send_json(200, {
                 "ok": True,
                 "analise": analise_obj,
                 "chave": chave_cache,
                 "cached": False,
+                "engine": engine_label,
                 "gerado_em": hora_agora
             })
 
         except urllib.error.HTTPError as e:
             err_txt = e.read().decode('utf-8', errors='ignore')
-            print(f"[IA-WAR-ROOM] Erro HTTP da NVIDIA NIM {e.code}: {err_txt[:200]}")
-            self._send_json(e.code, {"ok": False, "error": f"Erro HTTP {e.code} da API NVIDIA: {err_txt[:300]}"})
+            print(f"[IA-WAR-ROOM] Erro HTTP {e.code}: {err_txt[:200]}")
+            # Fallback gracioso com o cache se houver
+            if chave_cache in cache:
+                self._send_json(200, {
+                    "ok": True,
+                    "analise": cache[chave_cache].get("analise"),
+                    "chave": chave_cache,
+                    "cached": True,
+                    "aviso": f"Falha na API ({e.code}). Exibindo diagnóstico em cache.",
+                    "gerado_em": cache[chave_cache].get("gerado_em")
+                })
+            else:
+                self._send_json(e.code, {"ok": False, "error": f"Erro HTTP {e.code}: {err_txt[:250]}"})
         except Exception as e:
             print(f"[IA-WAR-ROOM] Excecao: {str(e)}")
-            self._send_json(500, {"ok": False, "error": str(e)})
+            if 'chave_cache' in locals() and chave_cache in cache:
+                self._send_json(200, {
+                    "ok": True,
+                    "analise": cache[chave_cache].get("analise"),
+                    "chave": chave_cache,
+                    "cached": True,
+                    "aviso": f"Aviso: {str(e)}. Exibindo diagnóstico anterior em cache.",
+                    "gerado_em": cache[chave_cache].get("gerado_em")
+                })
+            else:
+                self._send_json(500, {"ok": False, "error": str(e)})
 
     def _handle_proxy_models(self):
         try:

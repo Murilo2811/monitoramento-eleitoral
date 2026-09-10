@@ -24,9 +24,10 @@ import {
   resumirSentimento, compararArranque,
   agruparPorComparabilidade, resumirDesempenhoDePosts, taxaEhExibivel,
   executarColetaRemota,
+  AI_PROVIDERS,
   analisarTop5Comentarios, carregarConfigIA, mostrarToast,
   carregarShareOfVoice, carregarRendimentoPorFormato, fraseDoDenominador
-} from "./shared.js?v=3.5";
+} from "./shared.js?v=3.6";
 import { graficoBarras, graficoColunas, corDeCalor, fmtTaxa, fmtInteiro } from "./graficos.js?v=1.1";
 
 exigirLogin(async (alvo) => {
@@ -1040,8 +1041,20 @@ function renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, c
 }
 
 // ---------------------------------------------------------------- Componentes do Briefing de IA (Sala de Guerra)
-function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = false) {
+function obterLabelMotorIA(cfg, analise) {
+  if (analise && analise.engine) return analise.engine;
+  if (!cfg) cfg = carregarConfigIA();
+  const provId = cfg?.provider || "nvidia";
+  const nomeProv = (typeof AI_PROVIDERS !== "undefined" && AI_PROVIDERS[provId] && AI_PROVIDERS[provId].name)
+    ? AI_PROVIDERS[provId].name
+    : provId.toUpperCase();
+  const modelo = cfg?.model || "padrão";
+  return `${nomeProv} (${modelo})`;
+}
+
+function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = false, engineLabel = "") {
   const nomeRede = NOMES_REDE[rede] || rede.toUpperCase();
+  const labelMotor = engineLabel || (analise && analise.engine) || obterLabelMotorIA();
 
   if (carregando) {
     return `
@@ -1049,7 +1062,8 @@ function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = fal
         <div class="briefing-ia-topo">
           <div class="briefing-ia-selo-grupo">
             <span class="briefing-ia-badge">${ICONS.sparkles || '✨'} SALA DE GUERRA · IA ESTRATÉGICA</span>
-            <span class="briefing-ia-timestamp">Processando inteligência de ${esc(nomeRede)} via Llama-3.2…</span>
+            <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem; background: rgba(99,102,241,0.12); color: #818cf8; border-color: rgba(99,102,241,0.25);">${esc(labelMotor)}</span>
+            <span class="briefing-ia-timestamp">Processando inteligência de ${esc(nomeRede)} via ${esc(labelMotor)}…</span>
           </div>
           <button id="btn-atualizar-briefing-ia" class="btn-atualizar-ia carregando" disabled>
             ${ICONS.refresh} Analisando…
@@ -1057,7 +1071,7 @@ function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = fal
         </div>
         <div style="padding: 2.5rem 1rem; text-align: center; color: var(--text-secondary); font-size: 0.85rem; display: flex; flex-direction: column; align-items: center; gap: 0.75rem;">
           <div style="display: inline-block; width: 32px; height: 32px; border: 3px solid rgba(99, 102, 241, 0.25); border-top-color: #6366f1; border-radius: 50%; animation: spin 0.8s linear infinite;"></div>
-          <span>Consultando modelo Llama-3.2 e sintetizando reações dos eleitores na Quádrupla Dimensão…</span>
+          <span>Consultando motor de inteligência política (${esc(labelMotor)}) e sintetizando reações dos eleitores na Quádrupla Dimensão…</span>
         </div>
       </div>
     `;
@@ -1070,14 +1084,15 @@ function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = fal
           <div class="briefing-ia-selo-grupo">
             <span class="briefing-ia-badge">${ICONS.sparkles || '✨'} SALA DE GUERRA · IA ESTRATÉGICA</span>
             <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem;">${esc(nomeRede)}</span>
+            <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem; background: rgba(99,102,241,0.12); color: #818cf8; border-color: rgba(99,102,241,0.25);">${esc(labelMotor)}</span>
             <span class="briefing-ia-timestamp">Nenhuma análise sintetizada para esta rede ainda.</span>
           </div>
           <button id="btn-atualizar-briefing-ia" class="btn-atualizar-ia" data-rede="${esc(rede)}">
-            ${ICONS.sparkles || '✨'} Gerar Análise com IA
+            ${ICONS.sparkles || '✨'} Gerar Análise (${esc(labelMotor)})
           </button>
         </div>
         <p style="font-size: 0.82rem; color: var(--text-secondary); margin: 0; line-height: 1.4;">
-          Clique em <strong>Gerar Análise com IA</strong> para que o modelo de inteligência política da Sala de Guerra avalie os comentários dos eleitores, meça o termômetro de apoio, detecte crises coordenadas e proponha diretrizes de <em>Como Agir</em> para a campanha.
+          Clique em <strong>Gerar Análise</strong> para que o motor ativo (<strong>${esc(labelMotor)}</strong>) avalie os comentários dos eleitores, meça o termômetro de apoio, detecte crises coordenadas e proponha diretrizes de <em>Como Agir</em> para a campanha.
         </p>
       </div>
     `;
@@ -1092,6 +1107,7 @@ function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = fal
   const agir = analise.como_agir || {};
   const respostas = agir.respostas_recomendadas || [];
   const pautas = agir.pautas_proximos_posts || [];
+  const motorAtivo = analise.engine || labelMotor;
 
   return `
     <div class="briefing-ia-wrap">
@@ -1099,10 +1115,11 @@ function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = fal
         <div class="briefing-ia-selo-grupo">
           <span class="briefing-ia-badge">${ICONS.sparkles || '✨'} SALA DE GUERRA · IA ESTRATÉGICA</span>
           <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem;">${esc(nomeRede)}</span>
+          <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem; background: rgba(99,102,241,0.12); color: #818cf8; border-color: rgba(99,102,241,0.25);" title="Motor configurado no Painel de Chaves">${esc(motorAtivo)}</span>
           <span class="briefing-ia-timestamp">Última atualização: ${esc(analise.gerado_em || 'recentemente')}</span>
         </div>
         <button id="btn-atualizar-briefing-ia" class="btn-atualizar-ia" data-rede="${esc(rede)}">
-          ${ICONS.refresh} Atualizar Análise IA
+          ${ICONS.refresh} Atualizar Análise (${esc(labelMotor)})
         </button>
       </div>
 
@@ -1216,12 +1233,13 @@ function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = fal
   `;
 }
 
-function renderizarConteudoDrawerPost(analisePost, carregando = false) {
+function renderizarConteudoDrawerPost(analisePost, carregando = false, engineLabel = "") {
+  const labelMotor = engineLabel || (analisePost && analisePost.engine) || obterLabelMotorIA();
   if (carregando) {
     return `
       <div style="display:flex; align-items:center; gap:0.5rem; font-size:0.75rem; color:var(--text-secondary); padding:0.4rem;">
         <div style="width:16px; height:16px; border:2px solid rgba(99,102,241,0.3); border-top-color:#6366f1; border-radius:50%; animation:spin 0.8s linear infinite;"></div>
-        <span>Gerando análise semântica e recomendações táticas deste post…</span>
+        <span>Gerando análise semântica e recomendações táticas via ${esc(labelMotor)}…</span>
       </div>
     `;
   }
@@ -1232,12 +1250,13 @@ function renderizarConteudoDrawerPost(analisePost, carregando = false) {
   const t = analisePost.termometro || {};
   const agir = analisePost.como_agir || {};
   const resp = agir.respostas_recomendadas?.[0];
+  const motorAtivo = analisePost.engine || labelMotor;
 
   return `
     <div style="display:flex; flex-direction:column; gap:0.45rem;">
       <div style="display:flex; align-items:center; justify-content:space-between; font-size:0.72rem; border-bottom:1px solid var(--border-subtle); padding-bottom:0.3rem;">
         <span style="font-weight:700; color:var(--text-primary); display:flex; align-items:center; gap:0.3rem;">
-          ${ICONS.sparkles || '✨'} Diagnóstico Tático do Post
+          ${ICONS.sparkles || '✨'} Diagnóstico Tático (${esc(motorAtivo)})
         </span>
         <span style="color:#10b981; font-weight:700;">${t.apoio_pct || 0}% Apoio</span>
         <span style="color:#ef4444; font-weight:700;">${t.criticas_pct || 0}% Críticas</span>
@@ -1297,13 +1316,22 @@ async function configurarBriefingIA(alvo) {
     const btnAtualizar = ev.target.closest("#btn-atualizar-briefing-ia");
     if (btnAtualizar) {
       const rede = btnAtualizar.dataset.rede || redeAtivaBriefing;
-      container.innerHTML = renderizarBriefingIAWarRoom(null, rede, true);
+      const cfg = carregarConfigIA();
+      const userKey = cfg.userKeys?.[cfg.provider] || "";
+      const labelMotor = obterLabelMotorIA(cfg);
+      container.innerHTML = renderizarBriefingIAWarRoom(null, rede, true, labelMotor);
 
       try {
         const res = await fetch("/api/analisar-comentarios-ia", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ rede, forcar: true }),
+          body: JSON.stringify({
+            rede,
+            forcar: true,
+            provider: cfg.provider,
+            model: cfg.model,
+            userKey: userKey
+          }),
         });
         const data = await res.json();
         if (data.ok && data.analise) {
@@ -1311,14 +1339,14 @@ async function configurarBriefingIA(alvo) {
             analise: data.analise,
             gerado_em: data.gerado_em,
           };
-          container.innerHTML = renderizarBriefingIAWarRoom(data.analise, rede, false);
-          mostrarToastFeedback(`✓ Análise de IA da Sala de Guerra atualizada para ${NOMES_REDE[rede] || rede}!`);
+          container.innerHTML = renderizarBriefingIAWarRoom(data.analise, rede, false, data.analise.engine || labelMotor);
+          mostrarToastFeedback(`✓ Análise de IA da Sala de Guerra atualizada via ${data.analise.engine || labelMotor} para ${NOMES_REDE[rede] || rede}!`);
         } else {
-          container.innerHTML = renderizarBriefingIAWarRoom(analiseInicial, rede, false);
+          container.innerHTML = renderizarBriefingIAWarRoom(analiseInicial, rede, false, labelMotor);
           mostrarToastFeedback(`Aviso: ${data.error || "Não foi possível gerar análise."}`, true);
         }
       } catch (err) {
-        container.innerHTML = renderizarBriefingIAWarRoom(analiseInicial, rede, false);
+        container.innerHTML = renderizarBriefingIAWarRoom(analiseInicial, rede, false, labelMotor);
         mostrarToastFeedback(`Erro de conexão com o servidor de IA: ${err.message}`, true);
       }
     }
@@ -1353,23 +1381,33 @@ async function configurarBriefingIA(alvo) {
       drawer.style.display = "block";
       const chavePost = `post:${pid}`;
 
+      const cfg = carregarConfigIA();
+      const userKey = cfg.userKeys?.[cfg.provider] || "";
+      const labelMotor = obterLabelMotorIA(cfg);
+
       if (cacheAnaliseIAGlobal[chavePost]?.analise) {
-        drawer.innerHTML = renderizarConteudoDrawerPost(cacheAnaliseIAGlobal[chavePost].analise, false);
+        drawer.innerHTML = renderizarConteudoDrawerPost(cacheAnaliseIAGlobal[chavePost].analise, false, cacheAnaliseIAGlobal[chavePost].analise.engine || labelMotor);
         return;
       }
 
-      drawer.innerHTML = renderizarConteudoDrawerPost(null, true);
+      drawer.innerHTML = renderizarConteudoDrawerPost(null, true, labelMotor);
 
       try {
         const res = await fetch("/api/analisar-comentarios-ia", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ postId: pid, forcar: false }),
+          body: JSON.stringify({
+            postId: pid,
+            forcar: false,
+            provider: cfg.provider,
+            model: cfg.model,
+            userKey: userKey
+          }),
         });
         const data = await res.json();
         if (data.ok && data.analise) {
           cacheAnaliseIAGlobal[chavePost] = { analise: data.analise };
-          drawer.innerHTML = renderizarConteudoDrawerPost(data.analise, false);
+          drawer.innerHTML = renderizarConteudoDrawerPost(data.analise, false, data.analise.engine || labelMotor);
         } else {
           drawer.innerHTML = `<div style="font-size:0.75rem; color:var(--status-danger);">Falha: ${esc(data.error || "Não foi possível carregar")}</div>`;
         }
@@ -1389,6 +1427,16 @@ async function configurarBriefingIA(alvo) {
         });
       }
     }
+  });
+
+  // 6. Sincronização em tempo real quando o usuário troca o motor no Painel de Chaves API
+  window.addEventListener("ai-config-changed", (evt) => {
+    const novaCfg = evt?.detail || carregarConfigIA();
+    const novaLabel = obterLabelMotorIA(novaCfg);
+    const chaveRede = `rede:${redeAtivaBriefing}`;
+    const analiseAtual = cacheAnaliseIAGlobal[chaveRede]?.analise;
+    container.innerHTML = renderizarBriefingIAWarRoom(analiseAtual, redeAtivaBriefing, false, novaLabel);
+    mostrarToastFeedback(`ℹ️ Motor da Sala de Guerra alternado para: ${novaLabel}`);
   });
 }
 
