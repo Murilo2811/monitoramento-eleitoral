@@ -24,7 +24,8 @@ import {
   resumirSentimento, compararArranque,
   agruparPorComparabilidade, resumirDesempenhoDePosts, taxaEhExibivel,
   executarColetaRemota,
-  analisarTop5Comentarios, carregarConfigIA, mostrarToast
+  analisarTop5Comentarios, carregarConfigIA, mostrarToast,
+  carregarShareOfVoice, carregarRendimentoPorFormato, fraseDoDenominador
 } from "./shared.js?v=3.5";
 import { graficoBarras, graficoColunas, corDeCalor, fmtTaxa, fmtInteiro } from "./graficos.js?v=1.1";
 
@@ -96,12 +97,28 @@ exigirLogin(async (alvo) => {
     }
   }
 
+  // Fatia da conversa e rendimento por formato (views da 0015). Consultas
+  // independentes das de cima: se uma falhar, a outra secao continua na tela, e
+  // quem falhou escreve ausencia — nunca zero (inv. 13).
+  const idsProprios = new Set((contas.data ?? []).filter((c) => c.role === "proprio").map((c) => c.id));
+  const [blocosSov, blocosFormatoTodos] = await Promise.all([
+    carregarShareOfVoice(),
+    carregarRendimentoPorFormato(),
+  ]);
+  // Sem conta propria cadastrada mostramos todas: melhor o operador ver o dado de
+  // quem esta cadastrado do que uma secao vazia sem explicacao.
+  const blocosFormato = idsProprios.size
+    ? blocosFormatoTodos.filter((b) => idsProprios.has(b.account_id))
+    : blocosFormatoTodos;
+
   alvo.innerHTML = `
     ${renderizarAlertaSaude(saude.data, contas.data)}
     ${renderizarVitrineCandidatos(contas.data, rankingNorm, campanhaData)}
     ${renderizarTermometroExecutivo(rankingNorm, contas.data, saude.data, diasDeSerie, posts.data)}
     ${renderizarSecaoTop5Comentarios()}
     ${renderizarSeletorConfronto(rankingNorm, contas.data)}
+    ${renderizarShareOfVoice(blocosSov)}
+    ${renderizarRendimentoPorFormato(blocosFormato)}
     ${renderizarSecaoRegional(dadosRegionais)}
     ${renderizarSecaoDemonstracaoIA()}
     ${renderizarDesempenhoConteudo(posts.data, contas.data)}
@@ -113,7 +130,108 @@ exigirLogin(async (alvo) => {
   configurarSecaoRegional(alvo, dadosRegionais);
   configurarDemonstracaoIA();
   configurarAbasEMapa(alvo);
+  configurarBriefingIA(alvo);
 });
+
+// -------------------------------------------------------- Fatia da Conversa (0015)
+//
+// Share of voice DENTRO da mesma rede e do mesmo porte. Bloco sem comparacao nao
+// vira grafico: vira uma linha dizendo por que o numero nao existe. Barra sozinha
+// sob rotulo de disputa e disputa inventada — a invariante 12 com outra roupa.
+function renderizarShareOfVoice(blocos) {
+  if (!blocos || blocos.length === 0) return "";
+
+  const corpo = blocos.filter((b) => b.comparavel).map((b) => {
+    const itens = b.linhas
+      .filter((l) => l.share_of_voice !== null && l.share_of_voice !== undefined)
+      .map((l) => ({
+        rotulo: l.handle,
+        subtitulo: `${fmtInteiro(l.followers) ?? "sem base"} seguidores · ${l.posts_medidos} de ${l.posts} posts medidos`,
+        valor: Number(l.share_of_voice) * 100,
+        destaque: l.role === "proprio",
+      }));
+
+    const nota = fraseDoDenominador(b);
+    const fora = Number(b.contas_fora_do_calculo || 0);
+
+    return `
+      <div class="account-card" style="margin-bottom:1rem;">
+        <div class="section-head" style="margin-bottom:0.5rem;">
+          <h4 class="section-title" style="font-size:0.95rem;">
+            ${networkIcon(b.rede)} ${esc(NOME_DA_REDE[b.rede] || b.rede)}
+          </h4>
+        </div>
+        ${graficoBarras({ itens, formatar: (v) => `${v.toFixed(1)}%` })}
+        ${nota ? `<p style="color:var(--text-muted); font-size:0.78rem; margin-top:0.6rem;">${esc(nota)}</p>` : ""}
+        ${fora > 0 ? `<p style="color:var(--status-warning); font-size:0.78rem; margin-top:0.25rem;">
+            ${fora} conta sem medicao ficou fora do calculo — a fatia acima divide so quem foi medido.
+          </p>` : ""}
+      </div>`;
+  }).join("");
+
+  // Rede sem fatia NAO some da tela. "O TikTok nao foi coletado esta semana" e
+  // informacao que muda decisao; uma secao que desaparece nao avisa nada.
+  const ausencias = blocos.filter((b) => !b.comparavel).map((b) => `
+    <li style="color:var(--text-muted); font-size:0.8rem; margin-bottom:0.2rem;">
+      <strong>${esc(NOME_DA_REDE[b.rede] || b.rede)}</strong>: sem fatia — ${esc(b.motivo || "sem dado")}
+    </li>`).join("");
+
+  return `
+    <section>
+      <div class="section-head">
+        <h3 class="section-title">${ICONS.barChart} Fatia da Conversa</h3>
+      </div>
+      ${corpo || `<p style="color:var(--text-muted); font-size:0.85rem;">
+          Nenhuma rede tem duas contas medidas no mesmo porte — sem isso nao existe fatia para calcular.
+        </p>`}
+      ${ausencias ? `<ul style="margin:0.75rem 0 0 1.1rem; padding:0;">${ausencias}</ul>` : ""}
+    </section>`;
+}
+
+// ------------------------------------------------- Rendimento por Formato (0015)
+//
+// Mediana de interacao por formato, DENTRO de cada rede. Rede com um formato so
+// nao chega aqui (a view ja a exclui), porque comparar um formato consigo mesmo e
+// uma comparacao inventada. O `n` anda colado no numero: mediana de 3 posts e uma
+// opiniao, nao uma medida.
+function renderizarRendimentoPorFormato(blocos) {
+  if (!blocos || blocos.length === 0) return "";
+
+  const corpo = blocos.map((b) => {
+    const itens = b.formatos.map((f) => ({
+      rotulo: f.format,
+      subtitulo: `${f.n} post${Number(f.n) === 1 ? "" : "s"} medido${Number(f.n) === 1 ? "" : "s"}`,
+      valor: Number(f.mediana_interacoes),
+    }));
+
+    const sf = b.sem_formato;
+    return `
+      <div class="account-card" style="margin-bottom:1rem;">
+        <div class="section-head" style="margin-bottom:0.5rem;">
+          <h4 class="section-title" style="font-size:0.95rem;">
+            ${networkIcon(b.rede)} ${esc(NOME_DA_REDE[b.rede] || b.rede)}
+          </h4>
+        </div>
+        ${graficoBarras({ itens, formatar: (v) => fmtInteiro(Math.round(v)) })}
+        ${sf ? `<p style="color:var(--text-muted); font-size:0.78rem; margin-top:0.6rem;">
+            ${sf.n} post sem formato identificado pelo coletor — fora da comparacao acima, nao somado a nenhum formato.
+          </p>` : ""}
+      </div>`;
+  }).join("");
+
+  return `
+    <section>
+      <div class="section-head">
+        <h3 class="section-title">${ICONS.barChart} Rendimento por Formato</h3>
+      </div>
+      <p style="color:var(--text-muted); font-size:0.8rem; margin:-0.25rem 0 0.75rem;">
+        Mediana de curtidas + comentarios por post, nos ultimos 90 dias. Comparavel
+        so dentro da mesma rede: <em>reel</em> e do Instagram e <em>short</em> e do
+        YouTube, e o TikTok grava <em>video</em> em tudo que publica.
+      </p>
+      ${corpo}
+    </section>`;
+}
 
 // ---------------------------------------------------------------- Saúde da Coleta (M8)
 function renderizarAlertaSaude(saude, contas) {
@@ -658,6 +776,10 @@ function renderizarGaleriaConteudos(posts, legendas, contas, sentimentos, coment
         moeda — um ranking único entre redes é aritmeticamente correto e factualmente falso.
       </p>
 
+      <div id="briefing-ia-war-room-container" style="margin-top: 1rem;">
+        <!-- Briefing Estratégico de IA (Sala de Guerra) injetado via JS -->
+      </div>
+
       <div id="redes-container">
         ${renderizarFaixasPorRede(posts, legendas, mapContas, redesMonitoradas, "comentarios", sentimentos, comentariosPorPost, arranques, medianasArranque)}
       </div>
@@ -701,7 +823,7 @@ function renderizarFaixaDeRede(banda, legendas, mapContas, criterio, sentimentos
         : "Nenhum post desta rede tem essa métrica medida ainda."}</p>`;
 
   return `
-    <section class="rede-faixa">
+    <section class="rede-faixa" data-rede="${esc(banda.rede)}">
       <div class="rede-head">
         ${networkIcon(banda.rede)}
         <span class="rede-nome">${esc(nome)}</span>
@@ -735,35 +857,43 @@ function renderizarDestaqueDaRede(banda, legendas, mapContas, criterio, arranque
   const aceso = (qual) => (qual === criterio || (ataque && qual === "comentarios")) ? "aceso" : "";
 
   return `
-    <a href="${esc(leg.url || "#")}" target="_blank" rel="noopener noreferrer" class="rede-destaque ${ataque ? "ataque" : ""}">
-      <div class="rede-destaque-corpo">
-        <div class="rede-destaque-topo">
-          <span class="destaque-selo ${ataque ? "ataque" : ""}">${esc(ROTULOS[criterio] || ROTULOS.comentarios)}</span>
-          <span class="destaque-autor">${esc(conta.display_name || conta.handle || "Perfil")}</span>
-          ${leg.format ? `<span class="format-pill ${leg.format === "short" ? "shorts" : ""}">${esc(leg.format)}</span>` : ""}
+    <div class="destaque-wrapper" style="display:flex; flex-direction:column; margin-bottom: 1rem;">
+      <a href="${esc(leg.url || "#")}" target="_blank" rel="noopener noreferrer" class="rede-destaque ${ataque ? "ataque" : ""}">
+        <div class="rede-destaque-corpo">
+          <div class="rede-destaque-topo">
+            <span class="destaque-selo ${ataque ? "ataque" : ""}">${esc(ROTULOS[criterio] || ROTULOS.comentarios)}</span>
+            <span class="destaque-autor">${esc(conta.display_name || conta.handle || "Perfil")}</span>
+            ${leg.format ? `<span class="format-pill ${leg.format === "short" ? "shorts" : ""}">${esc(leg.format)}</span>` : ""}
+          </div>
+          <p class="rede-destaque-titulo">${esc(leg.caption || "Sem título disponível")}</p>
+          <div class="rede-destaque-rodape">
+            <span>Pub: ${esc(p.published_at ? horaSP(p.published_at) : "sem data")}</span>
+            ${estaVelho(p.collected_at) ? '<span class="stale-warning">coleta &gt;26h</span>' : ""}
+            ${renderizarSeloArranque(p, arranques, medianasArranque)}
+          </div>
         </div>
-        <p class="rede-destaque-titulo">${esc(leg.caption || "Sem título disponível")}</p>
-        <div class="rede-destaque-rodape">
-          <span>Pub: ${esc(p.published_at ? horaSP(p.published_at) : "sem data")}</span>
-          ${estaVelho(p.collected_at) ? '<span class="stale-warning">coleta &gt;26h</span>' : ""}
-          ${renderizarSeloArranque(p, arranques, medianasArranque)}
+        <div class="rede-destaque-numeros">
+          <div class="destaque-num ${aceso("comentarios")}">
+            <span class="destaque-num-rotulo">Comentários</span>
+            <span class="destaque-num-valor">${num(p.comments)}</span>
+          </div>
+          <div class="destaque-num ${aceso("curtidas")}">
+            <span class="destaque-num-rotulo">Curtidas</span>
+            <span class="destaque-num-valor">${num(p.likes)}</span>
+          </div>
+          <div class="destaque-num">
+            <span class="destaque-num-rotulo">Views</span>
+            <span class="destaque-num-valor">${num(p.views)}</span>
+          </div>
         </div>
+      </a>
+      <div style="display:flex; flex-direction:column; margin-top:-0.4rem; padding: 0 0.5rem;">
+        <button type="button" class="btn-ia-post" data-post-id="${p.post_id || ''}" style="align-self:flex-start;" title="Análise Semântica e Como Agir para este post destaque">
+          ${ICONS.sparkles || '✨'} Análise Tática do Destaque & Como Agir
+        </button>
+        <div class="painel-ia-post-drawer" id="ia-drawer-${p.post_id || ''}" style="display:none;"></div>
       </div>
-      <div class="rede-destaque-numeros">
-        <div class="destaque-num ${aceso("comentarios")}">
-          <span class="destaque-num-rotulo">Comentários</span>
-          <span class="destaque-num-valor">${num(p.comments)}</span>
-        </div>
-        <div class="destaque-num ${aceso("curtidas")}">
-          <span class="destaque-num-rotulo">Curtidas</span>
-          <span class="destaque-num-valor">${num(p.likes)}</span>
-        </div>
-        <div class="destaque-num">
-          <span class="destaque-num-rotulo">Views</span>
-          <span class="destaque-num-valor">${num(p.views)}</span>
-        </div>
-      </div>
-    </a>
+    </div>
   `;
 }
 
@@ -898,9 +1028,368 @@ function renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, c
         ${renderizarSeloArranque(p, arranques, medianasArranque)}
        </a>
        ${renderizarFaixaSentimento(p.post_id, sentimentos, comentariosPorPost)}
+       <div class="post-ia-action-area" style="padding: 0 0.75rem 0.6rem;">
+         <button type="button" class="btn-ia-post" data-post-id="${p.post_id || ''}" title="Análise Semântica e Ação Estratégica deste Post">
+           ${ICONS.sparkles || '✨'} Análise Tática & Como Agir
+         </button>
+         <div class="painel-ia-post-drawer" id="ia-drawer-${p.post_id || ''}" style="display:none;"></div>
+       </div>
       </article>
     `;
   }).join("");
+}
+
+// ---------------------------------------------------------------- Componentes do Briefing de IA (Sala de Guerra)
+function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = false) {
+  const nomeRede = NOMES_REDE[rede] || rede.toUpperCase();
+
+  if (carregando) {
+    return `
+      <div class="briefing-ia-wrap">
+        <div class="briefing-ia-topo">
+          <div class="briefing-ia-selo-grupo">
+            <span class="briefing-ia-badge">${ICONS.sparkles || '✨'} SALA DE GUERRA · IA ESTRATÉGICA</span>
+            <span class="briefing-ia-timestamp">Processando inteligência de ${esc(nomeRede)} via Llama-3.2…</span>
+          </div>
+          <button id="btn-atualizar-briefing-ia" class="btn-atualizar-ia carregando" disabled>
+            ${ICONS.refresh} Analisando…
+          </button>
+        </div>
+        <div style="padding: 2.5rem 1rem; text-align: center; color: var(--text-secondary); font-size: 0.85rem; display: flex; flex-direction: column; align-items: center; gap: 0.75rem;">
+          <div style="display: inline-block; width: 32px; height: 32px; border: 3px solid rgba(99, 102, 241, 0.25); border-top-color: #6366f1; border-radius: 50%; animation: spin 0.8s linear infinite;"></div>
+          <span>Consultando modelo Llama-3.2 e sintetizando reações dos eleitores na Quádrupla Dimensão…</span>
+        </div>
+      </div>
+    `;
+  }
+
+  if (!analise) {
+    return `
+      <div class="briefing-ia-wrap">
+        <div class="briefing-ia-topo">
+          <div class="briefing-ia-selo-grupo">
+            <span class="briefing-ia-badge">${ICONS.sparkles || '✨'} SALA DE GUERRA · IA ESTRATÉGICA</span>
+            <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem;">${esc(nomeRede)}</span>
+            <span class="briefing-ia-timestamp">Nenhuma análise sintetizada para esta rede ainda.</span>
+          </div>
+          <button id="btn-atualizar-briefing-ia" class="btn-atualizar-ia" data-rede="${esc(rede)}">
+            ${ICONS.sparkles || '✨'} Gerar Análise com IA
+          </button>
+        </div>
+        <p style="font-size: 0.82rem; color: var(--text-secondary); margin: 0; line-height: 1.4;">
+          Clique em <strong>Gerar Análise com IA</strong> para que o modelo de inteligência política da Sala de Guerra avalie os comentários dos eleitores, meça o termômetro de apoio, detecte crises coordenadas e proponha diretrizes de <em>Como Agir</em> para a campanha.
+        </p>
+      </div>
+    `;
+  }
+
+  const t = analise.termometro || {};
+  const apoio = Number(t.apoio_pct) || 0;
+  const crit = Number(t.criticas_pct) || 0;
+  const duv = Number(t.duvidas_pct) || 0;
+  const temas = analise.temas_em_alta || [];
+  const alertas = analise.alertas_vulnerabilidade || [];
+  const agir = analise.como_agir || {};
+  const respostas = agir.respostas_recomendadas || [];
+  const pautas = agir.pautas_proximos_posts || [];
+
+  return `
+    <div class="briefing-ia-wrap">
+      <div class="briefing-ia-topo">
+        <div class="briefing-ia-selo-grupo">
+          <span class="briefing-ia-badge">${ICONS.sparkles || '✨'} SALA DE GUERRA · IA ESTRATÉGICA</span>
+          <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem;">${esc(nomeRede)}</span>
+          <span class="briefing-ia-timestamp">Última atualização: ${esc(analise.gerado_em || 'recentemente')}</span>
+        </div>
+        <button id="btn-atualizar-briefing-ia" class="btn-atualizar-ia" data-rede="${esc(rede)}">
+          ${ICONS.refresh} Atualizar Análise IA
+        </button>
+      </div>
+
+      <div class="briefing-ia-grid">
+        <!-- 1. Termômetro Semântico & Tom -->
+        <div class="briefing-ia-card">
+          <div class="briefing-ia-card-title">
+            ${ICONS.flame} 1. Termômetro Semântico
+          </div>
+          <div class="termometro-rotulos">
+            <span class="termometro-rotulo apoio">${apoio}% Apoio</span>
+            <span class="termometro-rotulo critica">${crit}% Críticas</span>
+            <span class="termometro-rotulo duvida">${duv}% Dúvidas</span>
+          </div>
+          <div class="termometro-barra-tripla">
+            <div class="termometro-fatia apoio" style="width: ${apoio}%;" title="Apoio: ${apoio}%"></div>
+            <div class="termometro-fatia critica" style="width: ${crit}%;" title="Críticas/Ataques: ${crit}%"></div>
+            <div class="termometro-fatia duvida" style="width: ${duv}%;" title="Dúvidas/Neutro: ${duv}%"></div>
+          </div>
+          <div class="termometro-detalhes">
+            <div><strong>Tom geral:</strong> ${esc(t.tom_geral || 'Equilibrado')}</div>
+            <div style="margin-top:0.2rem;">
+              <strong>Ironia percebida:</strong>
+              <span class="termometro-tag">${esc(t.indice_ironia || 'Baixo')}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Narrativas & Temas em Alta -->
+        <div class="briefing-ia-card">
+          <div class="briefing-ia-card-title">
+            ${ICONS.users} 2. Temas & Narrativas
+          </div>
+          <ul class="temas-lista">
+            ${temas.length ? temas.map((tm) => {
+              const vol = String(tm.volume || 'médio').toLowerCase();
+              return `
+                <li class="tema-item">
+                  <div class="tema-cabecalho">
+                    <span class="tema-nome">${esc(tm.tema)}</span>
+                    <span class="tema-vol-pill ${vol}">${esc(tm.volume || 'Médio')}</span>
+                  </div>
+                  <span class="tema-desc">${esc(tm.descricao)}</span>
+                </li>
+              `;
+            }).join('') : '<li style="font-size:0.75rem; color:var(--text-muted);">Nenhum tema crítico detectado.</li>'}
+          </ul>
+        </div>
+
+        <!-- 3. Alertas de Crise & Vulnerabilidades -->
+        <div class="briefing-ia-card">
+          <div class="briefing-ia-card-title">
+            ${ICONS.alert} 3. Alertas & Vulnerabilidades
+          </div>
+          ${alertas.length ? alertas.map((al) => {
+            const grav = String(al.gravidade || 'alta').toLowerCase();
+            return `
+              <div class="alerta-card-ia ${grav}">
+                <div class="alerta-ia-head">
+                  <span class="alerta-ia-titulo">${esc(al.titulo)}</span>
+                  <span class="alerta-ia-badge">${esc(al.gravidade || 'Alta')}</span>
+                </div>
+                <div class="alerta-ia-desc">${esc(al.descricao)}</div>
+                ${al.risco_eleitoral ? `<div class="alerta-ia-risco">Risco: ${esc(al.risco_eleitoral)}</div>` : ''}
+              </div>
+            `;
+          }).join('') : `
+            <div style="font-size:0.75rem; color:#10b981; display:flex; align-items:center; gap:0.35rem; padding:0.5rem; background:rgba(16,185,129,0.06); border-radius:var(--radius-sm);">
+              ${ICONS.check} Nenhuma anomalia ou ataque coordenado detectado no momento.
+            </div>
+          `}
+        </div>
+
+        <!-- 4. Como Agir (War Room) -->
+        <div class="briefing-ia-card">
+          <div class="briefing-ia-card-title">
+            ${ICONS.arrowUpRight} 4. Como Agir (War Room)
+          </div>
+          <div class="como-agir-bloco">
+            ${respostas.length ? `
+              <div>
+                <span class="como-agir-secao-rotulo">Resposta Estratégica:</span>
+                <div class="resposta-pronta-box">
+                  <span class="resposta-pronta-ctx">${esc(respostas[0].contexto || 'Resposta recomendada')}:</span>
+                  <p class="resposta-pronta-texto">"${esc(respostas[0].resposta_sugerida)}"</p>
+                  <button type="button" class="btn-copiar-resposta" data-texto="${esc(respostas[0].resposta_sugerida)}">
+                    📋 Copiar para Social Media
+                  </button>
+                </div>
+              </div>
+            ` : ''}
+
+            ${pautas.length ? `
+              <div>
+                <span class="como-agir-secao-rotulo">Pautas Próximos Conteúdos:</span>
+                <ul class="pautas-ia-lista">
+                  ${pautas.map((p) => `<li>${esc(p)}</li>`).join('')}
+                </ul>
+              </div>
+            ` : ''}
+
+            ${agir.orientacao_geral ? `
+              <div class="orientacao-geral-ia">
+                <strong>Diretriz:</strong> ${esc(agir.orientacao_geral)}
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderizarConteudoDrawerPost(analisePost, carregando = false) {
+  if (carregando) {
+    return `
+      <div style="display:flex; align-items:center; gap:0.5rem; font-size:0.75rem; color:var(--text-secondary); padding:0.4rem;">
+        <div style="width:16px; height:16px; border:2px solid rgba(99,102,241,0.3); border-top-color:#6366f1; border-radius:50%; animation:spin 0.8s linear infinite;"></div>
+        <span>Gerando análise semântica e recomendações táticas deste post…</span>
+      </div>
+    `;
+  }
+  if (!analisePost) {
+    return `<div style="font-size:0.75rem; color:var(--text-muted);">Não foi possível carregar o diagnóstico deste post.</div>`;
+  }
+
+  const t = analisePost.termometro || {};
+  const agir = analisePost.como_agir || {};
+  const resp = agir.respostas_recomendadas?.[0];
+
+  return `
+    <div style="display:flex; flex-direction:column; gap:0.45rem;">
+      <div style="display:flex; align-items:center; justify-content:space-between; font-size:0.72rem; border-bottom:1px solid var(--border-subtle); padding-bottom:0.3rem;">
+        <span style="font-weight:700; color:var(--text-primary); display:flex; align-items:center; gap:0.3rem;">
+          ${ICONS.sparkles || '✨'} Diagnóstico Tático do Post
+        </span>
+        <span style="color:#10b981; font-weight:700;">${t.apoio_pct || 0}% Apoio</span>
+        <span style="color:#ef4444; font-weight:700;">${t.criticas_pct || 0}% Críticas</span>
+      </div>
+      <div style="font-size:0.73rem; color:var(--text-secondary); line-height:1.35;">
+        <strong>Tom:</strong> ${esc(t.tom_geral || 'Neutro')} · <strong>Ironia:</strong> ${esc(t.indice_ironia || 'Baixa')}
+      </div>
+      ${resp ? `
+        <div class="resposta-pronta-box" style="margin-top:0.2rem;">
+          <span class="resposta-pronta-ctx">Orientação de Resposta (${esc(resp.contexto || 'Contexto')}):</span>
+          <p class="resposta-pronta-texto">"${esc(resp.resposta_sugerida)}"</p>
+          <button type="button" class="btn-copiar-resposta" data-texto="${esc(resp.resposta_sugerida)}">
+            📋 Copiar Resposta
+          </button>
+        </div>
+      ` : ''}
+      ${agir.orientacao_geral ? `
+        <div style="font-size:0.7rem; font-style:italic; color:var(--text-muted);">
+          👉 ${esc(agir.orientacao_geral)}
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+let cacheAnaliseIAGlobal = {};
+let redeAtivaBriefing = "youtube";
+
+async function configurarBriefingIA(alvo) {
+  const container = document.getElementById("briefing-ia-war-room-container");
+  if (!container) return;
+
+  // 1. Descobre a rede em foco (pega a primeira rede com posts medidos ou youtube)
+  const primeiraSecaoRede = alvo.querySelector(".rede-faixa[data-rede]");
+  if (primeiraSecaoRede) {
+    redeAtivaBriefing = primeiraSecaoRede.dataset.rede || "youtube";
+  }
+
+  // 2. Carrega cache inicial
+  try {
+    const res = await fetch("/api/analisar-comentarios-ia");
+    if (res.ok) {
+      const data = await res.json();
+      cacheAnaliseIAGlobal = data.cache || {};
+    }
+  } catch (e) {
+    console.warn("Aviso ao carregar cache de IA:", e);
+  }
+
+  // 3. Renderiza o briefing com base no cache existente
+  const chaveRede = `rede:${redeAtivaBriefing}`;
+  const analiseInicial = cacheAnaliseIAGlobal[chaveRede]?.analise;
+  container.innerHTML = renderizarBriefingIAWarRoom(analiseInicial, redeAtivaBriefing, false);
+
+  // 4. Delegação de eventos no container do briefing
+  container.addEventListener("click", async (ev) => {
+    const btnAtualizar = ev.target.closest("#btn-atualizar-briefing-ia");
+    if (btnAtualizar) {
+      const rede = btnAtualizar.dataset.rede || redeAtivaBriefing;
+      container.innerHTML = renderizarBriefingIAWarRoom(null, rede, true);
+
+      try {
+        const res = await fetch("/api/analisar-comentarios-ia", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rede, forcar: true }),
+        });
+        const data = await res.json();
+        if (data.ok && data.analise) {
+          cacheAnaliseIAGlobal[`rede:${rede}`] = {
+            analise: data.analise,
+            gerado_em: data.gerado_em,
+          };
+          container.innerHTML = renderizarBriefingIAWarRoom(data.analise, rede, false);
+          mostrarToastFeedback(`✓ Análise de IA da Sala de Guerra atualizada para ${NOMES_REDE[rede] || rede}!`);
+        } else {
+          container.innerHTML = renderizarBriefingIAWarRoom(analiseInicial, rede, false);
+          mostrarToastFeedback(`Aviso: ${data.error || "Não foi possível gerar análise."}`, true);
+        }
+      } catch (err) {
+        container.innerHTML = renderizarBriefingIAWarRoom(analiseInicial, rede, false);
+        mostrarToastFeedback(`Erro de conexão com o servidor de IA: ${err.message}`, true);
+      }
+    }
+
+    const btnCopiar = ev.target.closest(".btn-copiar-resposta");
+    if (btnCopiar) {
+      const texto = btnCopiar.dataset.texto;
+      if (texto) {
+        navigator.clipboard.writeText(texto).then(() => {
+          const original = btnCopiar.innerHTML;
+          btnCopiar.innerHTML = "✓ Copiado!";
+          setTimeout(() => { btnCopiar.innerHTML = original; }, 2000);
+        });
+      }
+    }
+  });
+
+  // 5. Delegação de eventos para botões de IA em posts individuais
+  alvo.addEventListener("click", async (ev) => {
+    const btnPostIA = ev.target.closest(".btn-ia-post");
+    if (btnPostIA) {
+      const pid = btnPostIA.dataset.postId;
+      if (!pid) return;
+      const drawer = alvo.querySelector(`#ia-drawer-${pid}`);
+      if (!drawer) return;
+
+      if (drawer.style.display === "block") {
+        drawer.style.display = "none";
+        return;
+      }
+
+      drawer.style.display = "block";
+      const chavePost = `post:${pid}`;
+
+      if (cacheAnaliseIAGlobal[chavePost]?.analise) {
+        drawer.innerHTML = renderizarConteudoDrawerPost(cacheAnaliseIAGlobal[chavePost].analise, false);
+        return;
+      }
+
+      drawer.innerHTML = renderizarConteudoDrawerPost(null, true);
+
+      try {
+        const res = await fetch("/api/analisar-comentarios-ia", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ postId: pid, forcar: false }),
+        });
+        const data = await res.json();
+        if (data.ok && data.analise) {
+          cacheAnaliseIAGlobal[chavePost] = { analise: data.analise };
+          drawer.innerHTML = renderizarConteudoDrawerPost(data.analise, false);
+        } else {
+          drawer.innerHTML = `<div style="font-size:0.75rem; color:var(--status-danger);">Falha: ${esc(data.error || "Não foi possível carregar")}</div>`;
+        }
+      } catch (ePost) {
+        drawer.innerHTML = `<div style="font-size:0.75rem; color:var(--status-danger);">Erro de conexão ao analisar post.</div>`;
+      }
+    }
+
+    const btnCopiarPost = ev.target.closest(".painel-ia-post-drawer .btn-copiar-resposta");
+    if (btnCopiarPost) {
+      const texto = btnCopiarPost.dataset.texto;
+      if (texto) {
+        navigator.clipboard.writeText(texto).then(() => {
+          const orig = btnCopiarPost.innerHTML;
+          btnCopiarPost.innerHTML = "✓ Copiado!";
+          setTimeout(() => { btnCopiarPost.innerHTML = orig; }, 2000);
+        });
+      }
+    }
+  });
 }
 
 // ---------------------------------------------------------------- Interações

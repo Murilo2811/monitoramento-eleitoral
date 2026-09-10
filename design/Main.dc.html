@@ -1,0 +1,269 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+  <style>
+    body { margin: 0; background: #060911; font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+    a { color: #3b82f6; text-decoration: none; }
+    a:hover { color: #2563eb; }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+  </style>
+</helmet>
+
+<div style="background: #060911; color: #f8fafc; padding: 28px 32px 40px;">
+
+  <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 6px;">
+    <h3 style="font-size: 1.15rem; font-weight: 700; letter-spacing: -0.01em; color: #f8fafc; display: flex; align-items: center; gap: 0.6rem; margin: 0;">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"></line><polyline points="7 7 17 7 17 17"></polyline></svg>
+      Desempenho de Conteúdos Recentes
+    </h3>
+    <div style="display: flex; align-items: center; gap: 0.4rem;">
+      <span style="font-size: 0.72rem; color: #64748b; margin-right: 0.2rem;">Destacar por</span>
+      <span style="background: {{chipCom.bg}}; border: 1px solid {{chipCom.borda}}; color: {{chipCom.cor}}; font-size: 0.78rem; padding: 0.3rem 0.75rem; border-radius: 999px; white-space: nowrap;">Comentários</span>
+      <span style="background: {{chipCur.bg}}; border: 1px solid {{chipCur.borda}}; color: {{chipCur.cor}}; font-size: 0.78rem; padding: 0.3rem 0.75rem; border-radius: 999px; white-space: nowrap;">Curtidas</span>
+      <span style="background: {{chipAtq.bg}}; border: 1px solid {{chipAtq.borda}}; color: {{chipAtq.cor}}; font-size: 0.78rem; padding: 0.3rem 0.75rem; border-radius: 999px; white-space: nowrap;">Sob ataque</span>
+    </div>
+  </div>
+
+  <p style="font-size: 0.78rem; color: #94a3b8; margin: 0 0 22px; max-width: 76ch; line-height: 1.55;">
+    <strong style="color: #f8fafc; font-weight: 600;">3 redes monitoradas.</strong>
+    Cada rede é medida contra ela mesma. Curtida de TikTok e curtida de YouTube não são a mesma moeda —
+    um ranking único entre redes é aritmeticamente correto e factualmente falso.
+  </p>
+
+  <!-- ══ YOUTUBE ═══════════════════════════════════════════════════════ -->
+  <section style="margin-bottom: 34px;">
+    <div style="display: flex; align-items: center; gap: 0.6rem; padding-bottom: 0.7rem; margin-bottom: 1.15rem; border-bottom: 1px solid rgba(255,255,255,0.07);">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="#ef4444"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+      <span style="font-weight: 700; font-size: 0.95rem; letter-spacing: -0.01em;">YouTube</span>
+      <span class="mono" style="font-size: 0.72rem; color: #64748b;">12 posts medidos · última coleta 09/09 13:24</span>
+      <span style="flex-grow: 1;"></span>
+      <a href="#" style="font-size: 0.74rem; color: #64748b;">ver os 12</a>
+    </div>
+
+    <div style="background: linear-gradient(145deg, rgba(30, 58, 138, 0.22) 0%, rgba(12, 18, 32, 0.85) 100%); border: 1px solid {{hero.borda}}; border-radius: 10px; padding: 1.15rem; margin-bottom: 1.15rem; display: flex; gap: 1.4rem; align-items: stretch;">
+      <div style="display: flex; flex-direction: column; gap: 0.65rem; flex-grow: 1; min-width: 0;">
+        <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+          <span class="mono" style="background: {{hero.selo.bg}}; color: {{hero.selo.cor}}; border: 1px solid {{hero.selo.borda}}; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 0.22rem 0.5rem; border-radius: 6px;">{{hero.selo.texto}}</span>
+          <span style="font-weight: 600; color: #fff; font-size: 0.82rem;">Canal da Campanha</span>
+          <span style="background: #121a2d; border: 1px solid rgba(255,255,255,0.07); color: #94a3b8; font-size: 0.68rem; padding: 0.15rem 0.5rem; border-radius: 999px;">short</span>
+        </div>
+        <p style="font-size: 1.02rem; font-weight: 600; line-height: 1.4; color: #f8fafc; margin: 0; text-wrap: pretty;">Fila da UPA às 5h da manhã: o que a gente viu e o que vai mudar</p>
+        <span style="flex-grow: 1;"></span>
+        <div style="display: flex; align-items: center; gap: 0.9rem; font-size: 0.7rem; color: #64748b; flex-wrap: wrap;">
+          <span>Pub: 08/09 19:40</span>
+          <span class="mono" style="background: rgba(34, 197, 94, 0.12); color: #10b981; font-size: 0.66rem; font-weight: 700; padding: 0.15rem 0.4rem; border-radius: 6px;">arranque 6h: 1.204 · acima do normal (+68%)</span>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem; align-items: center; border-left: 1px solid rgba(255,255,255,0.07); padding-left: 1.4rem; min-width: 320px;">
+        <div style="display: flex; flex-direction: column; gap: 0.15rem;">
+          <span style="font-size: 0.64rem; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em;">Comentários</span>
+          <span class="mono" style="font-size: 1.35rem; font-weight: 700; color: {{hero.corComentarios}};">842</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 0.15rem;">
+          <span style="font-size: 0.64rem; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em;">Curtidas</span>
+          <span class="mono" style="font-size: 1.35rem; font-weight: 700; color: {{hero.corCurtidas}};">3.418</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 0.15rem;">
+          <span style="font-size: 0.64rem; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em;">Views</span>
+          <span class="mono" style="font-size: 1.35rem; font-weight: 700; color: #94a3b8;">96,2 mil</span>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.15rem;">
+      <article style="background: #0c1220; border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 1.15rem; display: flex; flex-direction: column; gap: 0.9rem;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
+          <div style="display: flex; align-items: center; gap: 0.4rem;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="#ef4444"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+            <span style="font-weight: 600; color: #fff; font-size: 0.78rem;">Canal da Campanha</span>
+          </div>
+          <span style="background: #121a2d; border: 1px solid rgba(255,255,255,0.07); color: #94a3b8; font-size: 0.66rem; padding: 0.12rem 0.45rem; border-radius: 999px;">vídeo</span>
+        </div>
+        <p style="font-size: 0.86rem; line-height: 1.45; color: #f8fafc; margin: 0; text-wrap: pretty;">Sabatina na rádio: transporte e o passe do estudante</p>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <span class="mono" style="background: #121a2d; color: #94a3b8; font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 6px;">311 coment.</span>
+          <span class="mono" style="background: #121a2d; color: #94a3b8; font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 6px;">1.902 curt.</span>
+        </div>
+        <span style="font-size: 0.7rem; color: #64748b;">Pub: 07/09 12:10</span>
+      </article>
+
+      <article style="background: #0c1220; border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 10px; padding: 1.15rem; display: flex; flex-direction: column; gap: 0.9rem;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
+          <div style="display: flex; align-items: center; gap: 0.4rem;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="#ef4444"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+            <span style="font-weight: 600; color: #fff; font-size: 0.78rem;">Canal da Campanha</span>
+          </div>
+          <span class="mono" style="background: rgba(239, 68, 68, 0.15); color: #ef4444; border: 1px solid rgba(239,68,68,0.3); font-size: 0.62rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; padding: 0.12rem 0.45rem; border-radius: 6px;">sob ataque</span>
+        </div>
+        <p style="font-size: 0.86rem; line-height: 1.45; color: #f8fafc; margin: 0; text-wrap: pretty;">Nota sobre o vídeo que circulou ontem</p>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <span class="mono" style="background: rgba(239, 68, 68, 0.12); color: #ef4444; font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 6px;">508 coment.</span>
+          <span class="mono" style="background: #121a2d; color: #94a3b8; font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 6px;">214 curt.</span>
+        </div>
+        <p style="font-size: 0.68rem; color: #94a3b8; margin: 0; line-height: 1.45;">2,4 comentários por curtida — 7× a mediana da própria conta.</p>
+      </article>
+
+      <article style="background: #0c1220; border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 1.15rem; display: flex; flex-direction: column; gap: 0.9rem; opacity: 0.6;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
+          <div style="display: flex; align-items: center; gap: 0.4rem;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="#ef4444"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+            <span style="font-weight: 600; color: #fff; font-size: 0.78rem;">Canal da Campanha</span>
+          </div>
+          <span class="mono" style="background: rgba(245, 158, 11, 0.12); color: #f59e0b; font-size: 0.62rem; font-weight: 700; padding: 0.12rem 0.45rem; border-radius: 6px;">coleta &gt;26h</span>
+        </div>
+        <p style="font-size: 0.86rem; line-height: 1.45; color: #f8fafc; margin: 0; text-wrap: pretty;">Visita à obra da creche no Jardim Aeroporto</p>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <span class="mono" style="background: #121a2d; color: #94a3b8; font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 6px;">64 coment.</span>
+          <span class="mono" style="background: #121a2d; color: #94a3b8; font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 6px;">890 curt.</span>
+        </div>
+        <span style="font-size: 0.7rem; color: #64748b;">Pub: 05/09 09:15</span>
+      </article>
+    </div>
+  </section>
+
+  <!-- ══ INSTAGRAM ═════════════════════════════════════════════════════ -->
+  <section style="margin-bottom: 34px;">
+    <div style="display: flex; align-items: center; gap: 0.6rem; padding-bottom: 0.7rem; margin-bottom: 1.15rem; border-bottom: 1px solid rgba(255,255,255,0.07);">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ec4899" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line></svg>
+      <span style="font-weight: 700; font-size: 0.95rem; letter-spacing: -0.01em;">Instagram</span>
+      <span class="mono" style="font-size: 0.72rem; color: #64748b;">8 posts medidos · última coleta 09/09 13:24</span>
+      <span style="flex-grow: 1;"></span>
+      <a href="#" style="font-size: 0.74rem; color: #64748b;">ver os 8</a>
+    </div>
+
+    <div style="background: linear-gradient(145deg, rgba(30, 58, 138, 0.22) 0%, rgba(12, 18, 32, 0.85) 100%); border: 1px solid {{hero.borda}}; border-radius: 10px; padding: 1.15rem; margin-bottom: 1.15rem; display: flex; gap: 1.4rem; align-items: stretch;">
+      <div style="display: flex; flex-direction: column; gap: 0.65rem; flex-grow: 1; min-width: 0;">
+        <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+          <span class="mono" style="background: {{hero.selo.bg}}; color: {{hero.selo.cor}}; border: 1px solid {{hero.selo.borda}}; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 0.22rem 0.5rem; border-radius: 6px;">{{hero.selo.texto}}</span>
+          <span style="font-weight: 600; color: #fff; font-size: 0.82rem;">Perfil da Campanha</span>
+          <span style="background: #121a2d; border: 1px solid rgba(255,255,255,0.07); color: #94a3b8; font-size: 0.68rem; padding: 0.15rem 0.5rem; border-radius: 999px;">reel</span>
+        </div>
+        <p style="font-size: 1.02rem; font-weight: 600; line-height: 1.4; color: #f8fafc; margin: 0; text-wrap: pretty;">Bastidor da caminhada no centro — 40 segundos</p>
+        <span style="flex-grow: 1;"></span>
+        <span style="font-size: 0.7rem; color: #64748b;">Pub: 09/09 08:22</span>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem; align-items: center; border-left: 1px solid rgba(255,255,255,0.07); padding-left: 1.4rem; min-width: 320px;">
+        <div style="display: flex; flex-direction: column; gap: 0.15rem;">
+          <span style="font-size: 0.64rem; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em;">Comentários</span>
+          <span class="mono" style="font-size: 1.35rem; font-weight: 700; color: {{hero.corComentarios}};">396</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 0.15rem;">
+          <span style="font-size: 0.64rem; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em;">Curtidas</span>
+          <span class="mono" style="font-size: 1.35rem; font-weight: 700; color: {{hero.corCurtidas}};">7.740</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 0.15rem;">
+          <span style="font-size: 0.64rem; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em;">Compart.</span>
+          <span class="mono" style="font-size: 0.86rem; font-weight: 600; color: #64748b; line-height: 1.9;">sem dado</span>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.15rem;">
+      <article style="background: #0c1220; border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 1.15rem; display: flex; flex-direction: column; gap: 0.9rem;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
+          <div style="display: flex; align-items: center; gap: 0.4rem;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ec4899" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line></svg>
+            <span style="font-weight: 600; color: #fff; font-size: 0.78rem;">Perfil da Campanha</span>
+          </div>
+          <span style="background: #121a2d; border: 1px solid rgba(255,255,255,0.07); color: #94a3b8; font-size: 0.66rem; padding: 0.12rem 0.45rem; border-radius: 999px;">carrossel</span>
+        </div>
+        <p style="font-size: 0.86rem; line-height: 1.45; color: #f8fafc; margin: 0; text-wrap: pretty;">Cinco números da saúde que ninguém mostra</p>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <span class="mono" style="background: #121a2d; color: #94a3b8; font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 6px;">122 coment.</span>
+          <span class="mono" style="background: #121a2d; color: #94a3b8; font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 6px;">4.311 curt.</span>
+        </div>
+        <span style="font-size: 0.7rem; color: #64748b;">Pub: 08/09 17:30</span>
+      </article>
+
+      <article style="background: #0c1220; border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 1.15rem; display: flex; flex-direction: column; gap: 0.9rem;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
+          <div style="display: flex; align-items: center; gap: 0.4rem;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ec4899" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line></svg>
+            <span style="font-weight: 600; color: #fff; font-size: 0.78rem;">Perfil da Campanha</span>
+          </div>
+          <span style="background: #121a2d; border: 1px solid rgba(255,255,255,0.07); color: #94a3b8; font-size: 0.66rem; padding: 0.12rem 0.45rem; border-radius: 999px;">foto</span>
+        </div>
+        <p style="font-size: 0.86rem; line-height: 1.45; color: #f8fafc; margin: 0; text-wrap: pretty;">Reunião com o sindicato dos professores</p>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <span class="mono" style="background: #121a2d; color: #94a3b8; font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 6px;">48 coment.</span>
+          <span class="mono" style="background: #121a2d; color: #94a3b8; font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 6px;">2.104 curt.</span>
+        </div>
+        <span style="font-size: 0.7rem; color: #64748b;">Pub: 07/09 20:05</span>
+      </article>
+
+      <div style="border: 1px dashed rgba(255,255,255,0.14); border-radius: 10px; padding: 1.15rem; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 0.4rem; text-align: center;">
+        <span class="mono" style="font-size: 0.72rem; color: #64748b;">+ 5 posts nesta rede</span>
+        <a href="#" style="font-size: 0.78rem;">abrir a lista completa</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══ TIKTOK — a rede sem post medido ═══════════════════════════════ -->
+  <section>
+    <div style="display: flex; align-items: center; gap: 0.6rem; padding-bottom: 0.7rem; margin-bottom: 1.15rem; border-bottom: 1px solid rgba(255,255,255,0.07);">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="#06b6d4"><path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.24 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg>
+      <span style="font-weight: 700; font-size: 0.95rem; letter-spacing: -0.01em;">TikTok</span>
+      <span class="mono" style="font-size: 0.72rem; color: #f59e0b;">nenhum post medido</span>
+    </div>
+    <div style="border: 1px dashed rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.04); border-radius: 10px; padding: 1.3rem 1.15rem; display: flex; align-items: center; gap: 1rem;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+      <div style="display: flex; flex-direction: column; gap: 0.2rem;">
+        <span style="font-size: 0.85rem; font-weight: 600; color: #f8fafc;">A conta está cadastrada, mas nenhuma coleta trouxe post desde 04/09.</span>
+        <span style="font-size: 0.76rem; color: #94a3b8;">Isto não é engajamento zero — é ausência de medição. A última tentativa falhou às 09/09 06:00.</span>
+      </div>
+      <span style="flex-grow: 1;"></span>
+      <a href="#" style="font-size: 0.78rem; white-space: nowrap;">ver o histórico de coleta</a>
+    </div>
+  </section>
+
+</div>
+</x-dc>
+
+<script data-dc-script data-props='{"criterio":{"editor":"enum","options":["comentarios","curtidas","ataque"],"default":"comentarios","section":"Destaque"},"$preview":{"width":1180,"height":1420}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const criterio = this.props.criterio ?? 'comentarios';
+
+    // O selo diz POR QUE aquele post está grande. Sem ele o card maior é só um
+    // card maior, e o leitor supõe o critério errado — quase sempre "mais
+    // curtidas", que é o menos útil dos três para uma campanha.
+    const SELOS = {
+      comentarios: { texto: 'destaque · mais comentarios da rede', bg: 'rgba(59, 130, 246, 0.14)', cor: '#3b82f6', borda: 'rgba(59, 130, 246, 0.45)' },
+      curtidas:    { texto: 'destaque · mais curtidas da rede',    bg: 'rgba(59, 130, 246, 0.14)', cor: '#3b82f6', borda: 'rgba(59, 130, 246, 0.45)' },
+      ataque:      { texto: 'destaque · sob ataque',               bg: 'rgba(239, 68, 68, 0.15)',  cor: '#ef4444', borda: 'rgba(239, 68, 68, 0.45)' },
+    };
+    const selo = SELOS[criterio] ?? SELOS.comentarios;
+
+    // A métrica que motivou o destaque acende; as outras recuam. Três números do
+    // mesmo peso visual não dizem qual deles é o motivo.
+    const aceso = '#f8fafc', apagado = '#94a3b8';
+
+    const chip = (ativo) => ativo
+      ? { bg: '#121a2d', cor: '#ffffff', borda: 'rgba(255,255,255,0.14)' }
+      : { bg: '#0c1220', cor: '#94a3b8', borda: 'rgba(255,255,255,0.07)' };
+
+    return {
+      hero: {
+        selo,
+        borda: criterio === 'ataque' ? 'rgba(239, 68, 68, 0.45)' : 'rgba(59, 130, 246, 0.45)',
+        corComentarios: (criterio === 'comentarios' || criterio === 'ataque') ? aceso : apagado,
+        corCurtidas: criterio === 'curtidas' ? aceso : apagado,
+      },
+      chipCom: chip(criterio === 'comentarios'),
+      chipCur: chip(criterio === 'curtidas'),
+      chipAtq: chip(criterio === 'ataque'),
+    };
+  }
+}
+</script>
+</body>
+</html>

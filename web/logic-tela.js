@@ -302,3 +302,111 @@ export function organizarPorRede(posts, { criterio = "comentarios" } = {}) {
   // concentra a atividade atrás de uma que mal publica.
   return bandas.sort((a, b) => b.total - a.total);
 }
+
+// ============================================================
+// Share of Voice e rendimento por formato (views da 0015)
+// ============================================================
+
+// Uma fatia só significa alguma coisa se houver com quem dividir. A view já
+// devolve share_of_voice NULL quando não há (e motivo_sem_share diz por quê);
+// estas funções decidem o que a TELA faz com esse NULL — e a resposta nunca é
+// mostrar zero, nem esconder a linha.
+export const MIN_CONTAS_PARA_FATIA = 2;
+
+/**
+ * Agrupa v_share_of_voice em blocos por (rede, faixa de porte).
+ *
+ * O bloco sai com `comparavel: false` quando menos de duas contas têm fatia, e
+ * mesmo assim `linhas` continua cheio: a conta aparece com o motivo escrito no
+ * lugar da porcentagem. "O Instagram não foi coletado esta semana" é informação
+ * que a campanha precisa; uma seção que some da tela não é.
+ */
+export function montarShareOfVoice(linhas, { minContas = MIN_CONTAS_PARA_FATIA } = {}) {
+  const blocos = new Map();
+  for (const l of linhas ?? []) {
+    const chave = `${l.network}|${l.faixa ?? "sem_porte"}`;
+    if (!blocos.has(chave)) {
+      blocos.set(chave, {
+        rede: l.network,
+        faixa: l.faixa ?? null,
+        linhas: [],
+        contas_fora_do_calculo: Number(l.contas_fora_do_calculo ?? 0),
+        total_candidatos_disputa: l.total_candidatos_disputa ?? null,
+      });
+    }
+    blocos.get(chave).linhas.push(l);
+  }
+
+  const temFatia = (l) => l.share_of_voice !== null && l.share_of_voice !== undefined;
+
+  return [...blocos.values()]
+    .map((b) => {
+      const comFatia = b.linhas.filter(temFatia);
+      return {
+        ...b,
+        comparavel: comFatia.length >= minContas,
+        contas_com_fatia: comFatia.length,
+        motivo: comFatia.length >= minContas ? null : (b.linhas[0]?.motivo_sem_share ?? "sem dado"),
+        // Fatia maior primeiro; quem não tem fatia vai para o fim, com o motivo.
+        linhas: [...b.linhas].sort(
+          (x, y) => Number(y.share_of_voice ?? -1) - Number(x.share_of_voice ?? -1),
+        ),
+      };
+    })
+    .sort((a, b) => Number(b.comparavel) - Number(a.comparavel) || b.linhas.length - a.linhas.length);
+}
+
+/**
+ * Frase do denominador da disputa.
+ *
+ * Sem `total_candidatos_disputa` devolve null e a tela OMITE a frase. "À frente de
+ * 3 dos 5 pares" numa câmara com 800 candidatos mente por omissão — e preencher o
+ * 800 no chute seria a invariante 13 sendo violada para deixar a frase bonita.
+ */
+export function fraseDoDenominador(bloco) {
+  const total = Number(bloco?.total_candidatos_disputa ?? 0);
+  if (!(total > 0)) return null;
+  const n = bloco.linhas?.length ?? 0;
+  return `entre ${n} ${n === 1 ? "conta monitorada" : "contas monitoradas"}`
+       + ` — de ${total} candidatos na disputa`;
+}
+
+/**
+ * Blocos de rendimento por formato, por conta e por rede.
+ *
+ * Rede com um formato só não vira bloco: não há comparação, e uma barra sozinha
+ * sob um rótulo de comparação É uma comparação inventada. O TikTok cai fora daqui
+ * sozinho, porque o coletor grava 'video' em tudo — não há `if rede === 'tiktok'`
+ * aqui e não deve haver: no dia em que o coletor distinguir foto de vídeo, o bloco
+ * passa a aparecer sem ninguém tocar nesta função.
+ */
+export function montarRendimentoPorFormato(linhas, accountId = null) {
+  const porContaRede = new Map();
+  for (const l of linhas ?? []) {
+    if (accountId && l.account_id !== accountId) continue;
+    const chave = `${l.account_id}|${l.network}`;
+    if (!porContaRede.has(chave)) porContaRede.set(chave, []);
+    porContaRede.get(chave).push(l);
+  }
+
+  const temFormato = (l) => l.format !== null && l.format !== undefined;
+  const blocos = [];
+
+  for (const itens of porContaRede.values()) {
+    const comparaveis = itens.filter(temFormato);
+    if (Number(itens[0]?.formatos_na_rede ?? comparaveis.length) < MIN_CONTAS_PARA_FATIA) continue;
+    blocos.push({
+      account_id: itens[0].account_id,
+      rede: itens[0].network,
+      formatos: [...comparaveis].sort(
+        (a, b) => Number(b.mediana_interacoes) - Number(a.mediana_interacoes),
+      ),
+      // Post que o coletor não soube classificar vira nota de rodapé visível,
+      // nunca um post somado a um formato que talvez não seja o dele.
+      sem_formato: itens.find((l) => !temFormato(l)) ?? null,
+      posts_na_rede: Number(itens[0]?.posts_na_rede ?? 0),
+    });
+  }
+
+  return blocos.sort((a, b) => b.posts_na_rede - a.posts_na_rede);
+}

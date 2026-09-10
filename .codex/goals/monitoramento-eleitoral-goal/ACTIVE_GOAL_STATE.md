@@ -2,7 +2,7 @@
 status: active
 owner_mode: goal
 objective: "grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0"
-updated_at: 2026-09-09T17:25:54-03:00
+updated_at: 2026-09-10T10:31:57-03:00
 adapter_id: monitoramento-eleitoral-goal
 ---
 
@@ -94,6 +94,38 @@ grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0
   <!-- loopx:todo todo_id=todo_a2c5bab2233b status=open task_class=advancement_task action_kind=implementation claimed_by=fase0-fundacao updated_at=2026-09-09T17:25:53-03:00 -->
 - [ ] [P2] Nao persistir nr_cpf do modelo proposto no guia. Minimizacao de LGPD: a plataforma nao precisa de CPF para nada que faz, e guardar dado pessoal sem finalidade e passivo, nao recurso.
   <!-- loopx:todo todo_id=todo_8618310d3917 status=open task_class=advancement_task action_kind=decision claimed_by=fase0-fundacao updated_at=2026-09-09T17:25:54-03:00 -->
+- [ ] [P0] Migracao 0014: arquivado_em + tse_snapshot em monitored_accounts
+  <!-- loopx:todo todo_id=todo_2f002fedf0cd status=open task_class=advancement_task action_kind=code_change claimed_by=fase0-fundacao updated_at=2026-09-09T22:58:10-03:00 -->
+- [ ] [P0] Casar TSE por sq_candidato em vez de nome no coletar-tse.mjs
+  <!-- loopx:todo todo_id=todo_438164ceab68 status=open task_class=advancement_task action_kind=code_change claimed_by=fase0-fundacao updated_at=2026-09-09T22:58:11-03:00 -->
+- [ ] [P0] Situacao de candidatura: sobrescreve sempre + alerta na alert_outbox
+  <!-- loopx:todo todo_id=todo_2c109443c1ab status=open task_class=advancement_task action_kind=code_change claimed_by=fase0-fundacao updated_at=2026-09-09T22:58:12-03:00 -->
+- [ ] [P1] Edicao inline de contas na cadastro.html (@, nome, papel, UF) com guarda no handle
+  <!-- loopx:todo todo_id=todo_ece50eb6ba6c status=open task_class=advancement_task action_kind=code_change claimed_by=fase0-fundacao updated_at=2026-09-09T22:58:13-03:00 -->
+- [ ] [P1] Remover: apaga sem coleta, arquiva com coleta
+  <!-- loopx:todo todo_id=todo_5e35ab68a89e status=open task_class=advancement_task action_kind=code_change claimed_by=fase0-fundacao updated_at=2026-09-09T22:58:14-03:00 -->
+- [ ] [P1] Quadro de divergencias do TSE no clique de sincronizar
+  <!-- loopx:todo todo_id=todo_9c1ce39cc5d0 status=open task_class=advancement_task action_kind=code_change claimed_by=fase0-fundacao updated_at=2026-09-09T22:58:14-03:00 -->
+- [ ] [P2] Contas & Alvos abre cadastro.html e remove a gaveta duplicada
+  <!-- loopx:todo todo_id=todo_12d331b19668 status=open task_class=advancement_task action_kind=code_change claimed_by=fase0-fundacao updated_at=2026-09-09T22:58:15-03:00 -->
+- [ ] [P0] FEITO: 0014 + reconciliacao + edicao/arquivamento; falta aplicar a migracao no Supabase
+  <!-- loopx:todo todo_id=todo_d25fa61566d5 status=open task_class=advancement_task action_kind=validation claimed_by=fase0-fundacao updated_at=2026-09-09T23:08:45-03:00 -->
+- [ ] [P0] Agrupar posts por rede em renderizarGaleriaConteudos com faixa por rede
+  <!-- loopx:todo todo_id=todo_70aa89f35a86 status=open task_class=advancement_task action_kind=code_change claimed_by=fase0-fundacao updated_at=2026-09-10T08:50:27-03:00 -->
+- [ ] [P0] Destaque por rede com selo que diz o criterio (comentarios/curtidas/sob ataque)
+  <!-- loopx:todo todo_id=todo_bf1eb1542293 status=open task_class=advancement_task action_kind=code_change claimed_by=fase0-fundacao updated_at=2026-09-10T08:50:28-03:00 -->
+- [ ] [P1] Sob ataque calculado por rede, nao no conjunto todo
+  <!-- loopx:todo todo_id=todo_84bb2d7b4ef2 status=open task_class=advancement_task action_kind=code_change claimed_by=fase0-fundacao updated_at=2026-09-10T08:50:29-03:00 -->
+- [ ] [P1] Faixa de rede sem post medido: motivo escrito, nunca zero
+  <!-- loopx:todo todo_id=todo_685914c4a51c status=open task_class=advancement_task action_kind=code_change claimed_by=fase0-fundacao updated_at=2026-09-10T08:50:30-03:00 -->
+- [ ] [P2] CSS das faixas e do card de destaque
+  <!-- loopx:todo todo_id=todo_7b3f5d4d31d4 status=open task_class=advancement_task action_kind=code_change claimed_by=fase0-fundacao updated_at=2026-09-10T08:50:31-03:00 -->
+- [ ] [P0] FEITO: faixas por rede no painel (organizarPorRede + render + CSS), suite verde
+  <!-- loopx:todo todo_id=todo_4037ba4cc6cb status=open task_class=advancement_task action_kind=validation claimed_by=fase0-fundacao updated_at=2026-09-10T08:55:02-03:00 -->
+- [x] [P0] Migracao 0015: view v_share_of_voice particionada por (network, faixa) e view v_rendimento_por_formato por (network, format) com mediana e n. Rede sem coleta sai rotulada, nunca como fatia baixa (inv. 2 e 7); formato NULL vira categoria propria.
+  <!-- loopx:todo todo_id=todo_785b07899544 status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao completion_continuation=active_goal target_key=supabase%2Fmigrations%2F0015_sov_e_formato.sql evidence=supabase%2Fmigrations%2F0015_sov_e_formato.sql%20%282%20views%29%20%2B%200015_sov_e_formato.test.mjs%20%28PGlite%2C%2010%20migracoes%20reais%2C%209%20grupos%20de%20assercao%29%20%2B%20package.json%20test completed_at=2026-09-10T10:26:17-03:00 updated_at=2026-09-10T10:26:17-03:00 completion_turn_key=local_completion_5ad56778c6795b88209ab800fd4ab3ab -->
+- [x] [P1] Ligar as duas views novas na tela: bloco de Share of Voice com denominador da disputa (campanha.total_candidatos_disputa) e bloco de rendimento por formato que nao renderiza onde a rede tem um formato so (TikTok).
+  <!-- loopx:todo todo_id=todo_012a1b023330 status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao completion_continuation=active_goal target_key=web%2Flogic-tela.js evidence=logic-tela.js%20%28montarShareOfVoice%2C%20fraseDoDenominador%2C%20montarRendimentoPorFormato%29%20%2B%20logic-tela.test.mjs%20%2B%20shared.js%20%28carregadores%20e%20reexport%29%20%2B%20index.html%20%282%20secoes%20e%202%20render%29 completed_at=2026-09-10T10:31:57-03:00 updated_at=2026-09-10T10:31:57-03:00 completion_turn_key=local_completion_e276ca6bff039a14ec6953cf711fb286 -->
 
 ## Next Action
 

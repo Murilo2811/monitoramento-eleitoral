@@ -81,6 +81,7 @@ export const ICONS = {
   x: `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`,
   sun: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>`,
   moon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>`,
+  sparkles: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path></svg>`,
 };
 
 export function networkIcon(net) {
@@ -107,6 +108,10 @@ import {
   resumirSentimento,
   organizarPorRede,
   CRITERIOS_DESTAQUE,
+  MIN_CONTAS_PARA_FATIA,
+  montarShareOfVoice,
+  fraseDoDenominador,
+  montarRendimentoPorFormato,
 } from "./logic-tela.js?v=1.1";
 export {
   DIAS_PARA_VEREDITO_SEMANAL,
@@ -122,6 +127,10 @@ export {
   resumirSentimento,
   organizarPorRede,
   CRITERIOS_DESTAQUE,
+  MIN_CONTAS_PARA_FATIA,
+  montarShareOfVoice,
+  fraseDoDenominador,
+  montarRendimentoPorFormato,
 };
 
 export async function carregarDiasDeSerie() {
@@ -1354,3 +1363,28 @@ export function configurarAlternadorTema() {
   });
 }
 
+
+// ============================================================
+// SHARE OF VOICE E RENDIMENTO POR FORMATO (views da 0015)
+// ============================================================
+
+// Erro de consulta devolve lista vazia, e lista vazia faz a tela escrever
+// "sem dado" — nunca um número (invariante 13). O `console.error` é o que
+// diferencia "não coletou" de "a consulta quebrou" para quem for depurar.
+export async function carregarShareOfVoice() {
+  const { data, error } = await db.from("v_share_of_voice").select("*");
+  if (error) {
+    console.error("v_share_of_voice:", error.message);
+    return [];
+  }
+  return montarShareOfVoice(data ?? []);
+}
+
+export async function carregarRendimentoPorFormato(accountId = null) {
+  const { data, error } = await db.from("v_rendimento_por_formato").select("*");
+  if (error) {
+    console.error("v_rendimento_por_formato:", error.message);
+    return [];
+  }
+  return montarRendimentoPorFormato(data ?? [], accountId);
+}

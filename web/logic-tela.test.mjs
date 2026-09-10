@@ -237,3 +237,89 @@ console.log("logic-tela: todos os testes passaram");
 }
 
 console.log("organizarPorRede: todos os casos passaram.");
+
+// --- Share of Voice e rendimento por formato (views da 0015)
+import {
+  montarShareOfVoice,
+  fraseDoDenominador,
+  montarRendimentoPorFormato,
+} from "./logic-tela.js";
+{
+  // Linhas como a v_share_of_voice devolve: numeric vem do Postgres como string.
+  const linha = (o) => ({
+    contas_fora_do_calculo: 0, total_candidatos_disputa: 800,
+    share_of_voice: null, motivo_sem_share: null, ...o,
+  });
+
+  const blocos = montarShareOfVoice([
+    linha({ handle: "propria", network: "instagram", faixa: 4, share_of_voice: "0.36" }),
+    linha({ handle: "rival",   network: "instagram", faixa: 4, share_of_voice: "0.64" }),
+    linha({ handle: "gigante", network: "instagram", faixa: 6,
+            motivo_sem_share: "sozinho na faixa comparavel" }),
+    linha({ handle: "semseg",  network: "instagram", faixa: null, contas_fora_do_calculo: 1,
+            motivo_sem_share: "sem medicao de seguidores" }),
+    linha({ handle: "tk",      network: "tiktok", faixa: 4,
+            motivo_sem_share: "sem medicao de post na janela" }),
+  ]);
+
+  const igFaixa4 = blocos.find((b) => b.rede === "instagram" && b.faixa === 4);
+  assert.equal(igFaixa4.comparavel, true);
+  assert.equal(igFaixa4.linhas[0].handle, "rival", "fatia maior tem de vir primeiro");
+
+  // Faixa de porte diferente NAO entra no mesmo bloco (inv. 12).
+  assert.ok(blocos.find((b) => b.rede === "instagram" && b.faixa === 6),
+    "gigante foi misturado na faixa da campanha");
+
+  // Rede sem coleta: o bloco existe, nao e comparavel, e carrega o motivo. Some da
+  // tela seria tao ruim quanto mostrar 0% — a campanha precisa saber que faltou dado.
+  const tk = blocos.find((b) => b.rede === "tiktok");
+  assert.equal(tk.comparavel, false);
+  assert.equal(tk.motivo, "sem medicao de post na janela");
+  assert.equal(tk.linhas.length, 1, "a linha sumiu junto com a fatia");
+
+  // Conta sem fatia vai para o fim do bloco, nunca para fora dele.
+  const semPorte = blocos.find((b) => b.faixa === null);
+  assert.equal(semPorte.motivo, "sem medicao de seguidores");
+  assert.equal(semPorte.contas_fora_do_calculo, 1);
+
+  // Blocos comparaveis primeiro: a tela abre no que da para comparar.
+  assert.equal(blocos[0].comparavel, true);
+
+  // --- denominador da disputa
+  assert.match(fraseDoDenominador(igFaixa4), /de 800 candidatos na disputa/);
+  assert.equal(fraseDoDenominador({ ...igFaixa4, total_candidatos_disputa: null }), null,
+    "sem total_candidatos_disputa a frase tem de sumir, nao chutar numero");
+
+  // --- rendimento por formato
+  const fmt = (o) => ({ account_id: "A", posts_na_rede: 4, ...o });
+  const rend = montarRendimentoPorFormato([
+    fmt({ network: "youtube", format: "short", mediana_interacoes: "77", n: 1, formatos_na_rede: 2 }),
+    fmt({ network: "youtube", format: "video", mediana_interacoes: "20", n: 3, formatos_na_rede: 2 }),
+    fmt({ network: "tiktok",  format: "video", mediana_interacoes: "420", n: 1, formatos_na_rede: 1 }),
+    fmt({ network: "instagram", format: "reel", mediana_interacoes: "110", n: 1, formatos_na_rede: 2 }),
+    fmt({ network: "instagram", format: "foto", mediana_interacoes: "55", n: 1, formatos_na_rede: 2 }),
+    fmt({ network: "instagram", format: null,   mediana_interacoes: "30", n: 1, formatos_na_rede: 2 }),
+  ]);
+
+  // TikTok tem um formato so: nao vira bloco, e nao ha regra escrita para isso.
+  assert.equal(rend.find((b) => b.rede === "tiktok"), undefined,
+    "rede de formato unico virou comparacao de uma barra so");
+
+  const yt = rend.find((b) => b.rede === "youtube");
+  assert.deepEqual(yt.formatos.map((f) => f.format), ["short", "video"],
+    "mediana maior tem de vir primeiro");
+
+  // Formato desconhecido nao entra na comparacao, mas continua visivel.
+  const ig = rend.find((b) => b.rede === "instagram");
+  assert.deepEqual(ig.formatos.map((f) => f.format), ["reel", "foto"]);
+  assert.equal(Number(ig.sem_formato.n), 1, "post sem formato sumiu da tela");
+
+  // Filtro por conta: a tela mostra a campanha, nao o adversario junto.
+  const outraConta = montarRendimentoPorFormato([
+    fmt({ account_id: "B", network: "youtube", format: "short", mediana_interacoes: "1", n: 1, formatos_na_rede: 2 }),
+    fmt({ account_id: "B", network: "youtube", format: "video", mediana_interacoes: "2", n: 1, formatos_na_rede: 2 }),
+  ], "A");
+  assert.equal(outraConta.length, 0);
+}
+
+console.log("share of voice + formato: todos os casos passaram.");

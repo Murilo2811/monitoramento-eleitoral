@@ -1,0 +1,169 @@
+{
+  "rede:youtube": {
+    "analise": {
+      "termometro": {
+        "apoio_pct": 55,
+        "criticas_pct": 30,
+        "duvidas_pct": 15,
+        "tom_geral": "Desfavorável com polarização em tópicos de alianças e personalidades",
+        "indice_ironia": "Alto"
+      },
+      "temas_em_alta": [
+        {
+          "tema": "Bets e financiamento de campanha",
+          "descricao": "Eleitores questionam a honestidade de Tabata Amaral sobre suas declarações e ações",
+          "volume": "Alto"
+        },
+        {
+          "tema": "Renan Santos e sua imagem pública",
+          "descricao": "Eleitores expressam opiniões divididas sobre o candidato e sua conduta",
+          "volume": "Médio"
+        },
+        {
+          "tema": "Estratégias de campanha e desinformação",
+          "descricao": "Eleitores discutem a eficácia das estratégias de campanha e a presença de desinformação nas redes sociais",
+          "volume": "Médio"
+        }
+      ],
+      "alertas_vulnerabilidade": [
+        {
+          "titulo": "Risco de perda de apoio eleitoral",
+          "gravidade": "Alta",
+          "descricao": "A campanha de Tabata Amaral pode perder apoio eleitoral devido às críticas e questionamentos sobre sua honestidade",
+          "risco_eleitoral": "Impacto na imagem da candidata"
+        }
+      ],
+      "como_agir": {
+        "respostas_recomendadas": [
+          {
+            "contexto": "Quando questionados sobre financiamento de campanha",
+            "resposta_sugerida": "Fornecer evidências claras e transparentes sobre o financiamento da campanha e explicar as medidas tomadas para garantir a honestidade"
+          },
+          {
+            "contexto": "Quando criticados por sua imagem pública",
+            "resposta_sugerida": "Reafirmar sua posição e compromisso com a honestidade e a transparência, e explicar as ações tomadas para melhorar sua imagem pública"
+          }
+        ],
+        "pautas_proximos_posts": [
+          "Criar conteúdo que aborde as críticas e questionamentos sobre a honestidade de Tabata Amaral",
+          "Desenvolver estratégias para melhorar a imagem pública da candidata e aumentar o apoio eleitoral"
+        ],
+        "orientacao_geral": "Foco na transparência e honestidade, e desenvolvimento de estratégias para melhorar a imagem pública e aumentar o apoio eleitoral"
+      }
+    },
+    "gerado_em": "10/09/2026 às 10:05:34",
+    "timestamp_epoch": 1789045534.5181625,
+    "rede": "youtube",
+    "postId": null
+  },
+  "rede:tiktok": {
+    "analise": {
+      "termometro": {
+        "apoio_pct": 55,
+        "criticas_pct": 30,
+        "duvidas_pct": 15,
+        "tom_geral": "Desfavorável com polarização em tópicos de desinformação e ataques pessoais",
+        "indice_ironia": "Alto"
+      },
+      "temas_em_alta": [
+        {
+          "tema": "Desinformação e ataques pessoais",
+          "descricao": "Comentários sobre a falta de respeito e a manipulação de informações para atacar adversários políticos",
+          "volume": "Alto"
+        },
+        {
+          "tema": "Candidatura de Renan Santos",
+          "descricao": "Comentários sobre a candidatura de Renan Santos e sua imagem pública",
+          "volume": "Médio"
+        },
+        {
+          "tema": "Eleição presidencial",
+          "descricao": "Comentários sobre a eleição presidencial e as opções de voto",
+          "volume": "Baixo"
+        }
+      ],
+      "alertas_vulnerabilidade": [
+        {
+          "titulo": "Risco de desinformação e polarização",
+          "gravidade": "Alta",
+          "descricao": "A presença de desinformação e ataques pessoais pode afetar negativamente a imagem pública do candidato e polarizar a opinião pública",
+          "risco_eleitoral": "Impacto na imagem do candidato e na confiança dos eleitores"
+        }
+      ],
+      "como_agir": {
+        "respostas_recomendadas": [
+          {
+            "contexto": "Quando cobrarem desinformação e ataques pessoais",
+            "resposta_sugerida": "Reafirme a importância da verificação de informações e da respeito mútuo entre os adversários políticos"
+          }
+        ],
+        "pautas_proximos_posts": [
+          "Pauta para reforçar a importância da transparência e da responsabilidade em política",
+          "Pauta para destacar a experiência e a visão do candidato em questões importantes"
+        ],
+        "orientacao_geral": "Diretriz tática clara para o comitê de comunicação da campanha: abordar a desinformação e os ataques pessoais com firmeza e respeito, e enfatizar a importância da transparência e da responsabilidade em política"
+      }
+    },
+    "gerado_em": "10/09/2026 às 10:12:48",
+    "timestamp_epoch": 1789045968.6311255,
+    "rede": "tiktok",
+    "postId": null
+  },
+  "rede:instagram": {
+    "analise": {
+      "termometro": {
+        "apoio_pct": 40,
+        "criticas_pct": 30,
+        "duvidas_pct": 30,
+        "tom_geral": "Desfavorável com polarização em tópicos de alianças e personalidades",
+        "indice_ironia": "Alto"
+      },
+      "temas_em_alta": [
+        {
+          "tema": "Acusações de mentira e distorção de informações",
+          "descricao": "Eleitores criticam a candidata por acusá-la de mentir e distorcer informações sobre o adversário",
+          "volume": "Alto"
+        },
+        {
+          "tema": "Bets e relacionamento com o marido",
+          "descricao": "Eleitores questionam a candidata sobre suas atividades de bets e seu relacionamento com o marido",
+          "volume": "Médio"
+        },
+        {
+          "tema": "Política e alianças",
+          "descricao": "Eleitores discutem a política e as alianças da candidata, incluindo sua relação com o Renan Santos",
+          "volume": "Médio"
+        }
+      ],
+      "alertas_vulnerabilidade": [
+        {
+          "titulo": "Risco de perda de apoio eleitoral",
+          "gravidade": "Alta",
+          "descricao": "A candidata está enfrentando críticas e acusações de mentira e distorção de informações, o que pode afetar seu apoio eleitoral",
+          "risco_eleitoral": "Perda de votos"
+        }
+      ],
+      "como_agir": {
+        "respostas_recomendadas": [
+          {
+            "contexto": "Quando acusarem a candidata de mentira e distorção de informações",
+            "resposta_sugerida": "Reagir com calma e apresentar evidências para comprovar as afirmações"
+          },
+          {
+            "contexto": "Quando questionarem a candidata sobre suas atividades de bets e relacionamento com o marido",
+            "resposta_sugerida": "Ser transparente e honesta sobre suas atividades e relacionamentos"
+          }
+        ],
+        "pautas_proximos_posts": [
+          "Criar um post que aborde as acusações de mentira e distorção de informações e apresente evidências para comprovar as afirmações",
+          "Criar um post que explique as atividades de bets e relacionamento com o marido da candidata e mostre sua transparência e honestidade"
+        ],
+        "orientacao_geral": "A candidata deve ser mais transparente e honesta em suas declarações e atividades, e apresentar evidências para comprovar suas afirmações"
+      }
+    },
+    "gerado_em": "10/09/2026 às 10:13:51",
+    "timestamp_epoch": 1789046031.1577928,
+    "rede": "instagram",
+    "postId": null
+  }
+}

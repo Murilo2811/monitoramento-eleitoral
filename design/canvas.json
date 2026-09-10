@@ -1,0 +1,70 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1180,
+      "h": 1420,
+      "title": "Faixas por rede (implementado)",
+      "page": "page-1"
+    },
+    {
+      "file": "Abas.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1180,
+      "h": 720,
+      "title": "B — Abas (uma rede por vez)",
+      "page": "page-2"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "nota-dislikes",
+      "x": 0,
+      "y": -250,
+      "w": 520,
+      "text": "SOBRE \"MAIS DISLIKES\"\n\nNão existe dislike em lugar nenhum do sistema: não há coluna em post_metrics e não há como coletar. O YouTube tirou a contagem pública em dez/2021; Instagram e TikTok nunca tiveram.\n\nNo lugar, os destaques usam SOB ATAQUE — comentários por curtida muito acima da mediana da própria conta. É a heurística que já existe em logic-tela.js (calcularSobAtaque) e é o sinal mais próximo de \"este post está apanhando\".",
+      "page": "page-1"
+    },
+    {
+      "id": "nota-opcao-a",
+      "x": 580,
+      "y": -250,
+      "w": 400,
+      "text": "ESCOLHIDA E IMPLEMENTADA\n\nEsta e a direcao que foi para o painel: web/index.html renderiza uma faixa por rede, cada uma com seu destaque e sua grade, e os chips \"Destacar por\" trocam o criterio de destaque de TODAS as faixas de uma vez.\n\nO agrupamento e o criterio moram em logic-tela.js (organizarPorRede), com teste. A pagina 2 guarda a alternativa em abas, que foi descartada.",
+      "page": "page-1"
+    },
+    {
+      "id": "nota-opcao-b",
+      "x": 1300,
+      "y": -250,
+      "w": 400,
+      "text": "DESCARTADA\n\nA favor: mais espaço por post, página curta, escala bem para 5 redes.\n\nContra: só uma rede por vez. Um post sob ataque no Instagram não aparece enquanto a aba do YouTube estiver aberta — num painel cuja função é avisar, esconder é caro.\n\nAs abas funcionam: clique. A contagem fica colada no nome para você não precisar clicar para descobrir que não há nada ali.",
+      "page": "page-2"
+    },
+    {
+      "id": "nota-comum",
+      "x": 1300,
+      "y": -250,
+      "w": 520,
+      "text": "O QUE VALE NAS DUAS\n\n· O selo diz POR QUE o post está em destaque. Card maior sem motivo escrito faz o leitor supor o critério errado — quase sempre \"mais curtidas\".\n· A métrica que motivou o destaque acende; as outras recuam.\n· TikTok sem post medido aparece com o motivo escrito: não some da tela e não mostra 0.\n· Post com coleta acima de 26h fica esmaecido.\n· Nenhuma soma entre redes: curtida de TikTok e de YouTube não são a mesma moeda.",
+      "page": "page-1"
+    }
+  ],
+  "launch": {
+    "view": "canvas",
+    "page": "page-1"
+  },
+  "pages": [
+    {
+      "id": "page-1",
+      "name": "Escolhido — faixas por rede"
+    },
+    {
+      "id": "page-2",
+      "name": "Descartado — abas"
+    }
+  ]
+}

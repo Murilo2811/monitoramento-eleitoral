@@ -11,10 +11,10 @@
     "seed:demonstracao": "node scripts/cadastrar-contas-demonstracao.mjs",
     "seed:tse-historico": "node scripts/carregar-historico-tse-2022.mjs",
     "eval:rubrica": "node scripts/rubrica/avaliar.mjs",
-    "test": "node web/logic-tela.test.mjs && node web/ai-service.test.mjs && node scripts/reconciliar-tse.test.mjs && node scripts/rubrica/avaliar.test.mjs"
+    "test": "node supabase/migrations/0015_sov_e_formato.test.mjs && node web/logic-tela.test.mjs && node web/ai-service.test.mjs && node scripts/reconciliar-tse.test.mjs && node scripts/rubrica/avaliar.test.mjs"
   },
-  "dependencies": {},
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.8",
     "playwright": "^1.40.0"
   }
 }
