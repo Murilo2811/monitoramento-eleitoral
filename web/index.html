@@ -4,7 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Monitor de Engajamento Eleitoral — War Room</title>
-  <link rel="stylesheet" href="./style.css?v=3.4">
+  <link rel="stylesheet" href="./style.css?v=3.5">
+  <script>
+    (function() {
+      var t = localStorage.getItem("eleitoral_theme") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+      document.documentElement.setAttribute("data-theme", t);
+    })();
+  </script>
 </head>
 <body>
 <div id="app"></div>
@@ -13,13 +19,14 @@
 import {
   db, esc, num, taxa, horaSP, estaVelho,
   ICONS, networkIcon, calcularTermometroExecutivo, exigirLogin, carregarDiasDeSerie, calcularSobAtaque,
+  organizarPorRede,
   QUADRANTE_CONFIG, pctTerritorio, carregarDadosRegionais, carregarMunicipiosRegiao,
   resumirSentimento, compararArranque,
   agruparPorComparabilidade, resumirDesempenhoDePosts, taxaEhExibivel,
   executarColetaRemota,
   analisarTop5Comentarios, carregarConfigIA, mostrarToast
-} from "./shared.js?v=3.4";
-import { graficoBarras, graficoColunas, corDeCalor, fmtTaxa, fmtInteiro } from "./graficos.js?v=1.0";
+} from "./shared.js?v=3.5";
+import { graficoBarras, graficoColunas, corDeCalor, fmtTaxa, fmtInteiro } from "./graficos.js?v=1.1";
 
 exigirLogin(async (alvo) => {
   // Consultas em paralelo para performance máxima e resiliência (M10: falha de uma não derruba o resto)
@@ -613,12 +620,23 @@ function renderizarTabelaConfronto(ranking) {
 }
 
 // ---------------------------------------------------------------- Galeria de Conteúdos e Posts Recentes
+const NOMES_REDE = {
+  youtube: "YouTube", instagram: "Instagram", tiktok: "TikTok",
+  x: "X", facebook: "Facebook", desconhecida: "Rede não identificada",
+};
+
+// A galeria mostrava tudo numa grade só, ordenada por número cru — o que punha
+// uma curtida de TikTok e uma de YouTube lado a lado como se fossem a mesma
+// moeda. Agora cada rede é uma faixa e se compara com ela mesma. A regra fica
+// escrita na tela porque quem lê o painel precisa saber que não deve somar as
+// colunas; escondê-la num comentário de código não ajudaria ninguém.
 function renderizarGaleriaConteudos(posts, legendas, contas, sentimentos, comentariosPorPost, arranques, medianasArranque) {
   if (!posts || posts.length === 0) {
     return "";
   }
 
   const mapContas = new Map((contas ?? []).map((c) => [c.id, c]));
+  const redesMonitoradas = [...new Set((contas ?? []).filter((c) => c.active).map((c) => c.network))];
 
   return `
     <section>
@@ -627,17 +645,125 @@ function renderizarGaleriaConteudos(posts, legendas, contas, sentimentos, coment
           ${ICONS.arrowUpRight} Desempenho de Conteúdos Recentes
         </h3>
         <div class="filter-bar">
-          <button class="filter-chip active" data-filter="todos">Todos os Formatos</button>
-          <button class="filter-chip" data-filter="proprio">Só Nossa Conta</button>
-          <button class="filter-chip" data-filter="shorts">Só Shorts / Reels</button>
-          <button class="filter-chip" data-filter="engajados">Mais Mobilizados</button>
+          <span class="filter-rotulo">Destacar por</span>
+          <button class="criterio-chip active" data-criterio="comentarios">Comentários</button>
+          <button class="criterio-chip" data-criterio="curtidas">Curtidas</button>
+          <button class="criterio-chip" data-criterio="ataque">Sob ataque</button>
         </div>
       </div>
 
-      <div class="posts-grid" id="posts-grid-container">
-        ${renderizarCardsPosts(posts, legendas, mapContas, "todos", sentimentos, comentariosPorPost, arranques, medianasArranque)}
+      <p class="secao-nota">
+        <strong>${redesMonitoradas.length} rede${redesMonitoradas.length === 1 ? "" : "s"} monitorada${redesMonitoradas.length === 1 ? "" : "s"}.</strong>
+        Cada rede é medida contra ela mesma. Curtida de TikTok e curtida de YouTube não são a mesma
+        moeda — um ranking único entre redes é aritmeticamente correto e factualmente falso.
+      </p>
+
+      <div id="redes-container">
+        ${renderizarFaixasPorRede(posts, legendas, mapContas, redesMonitoradas, "comentarios", sentimentos, comentariosPorPost, arranques, medianasArranque)}
       </div>
     </section>
+  `;
+}
+
+function renderizarFaixasPorRede(posts, legendas, mapContas, redesMonitoradas, criterio, sentimentos, comentariosPorPost, arranques, medianasArranque) {
+  const bandas = organizarPorRede(posts, { criterio });
+  const comPost = new Set(bandas.map((b) => b.rede));
+
+  // Rede cadastrada e sem post medido continua na tela, com o motivo escrito.
+  // Sumir com ela diria que a rede não existe; mostrar 0 diria que ela não teve
+  // engajamento. As duas coisas são falsas (inv. 7 e 13).
+  const vazias = redesMonitoradas.filter((r) => !comPost.has(r));
+
+  return bandas.map((b) => renderizarFaixaDeRede(b, legendas, mapContas, criterio, sentimentos, comentariosPorPost, arranques, medianasArranque)).join("")
+    + vazias.map((r) => `
+      <section class="rede-faixa">
+        <div class="rede-head">
+          ${networkIcon(r)}
+          <span class="rede-nome">${esc(NOMES_REDE[r] || r)}</span>
+          <span class="rede-contagem alerta">nenhum post medido</span>
+        </div>
+        <div class="rede-vazia">
+          ${ICONS.alert}
+          <div>
+            <span class="rede-vazia-titulo">A conta está cadastrada, mas nenhuma coleta trouxe post.</span>
+            <span class="rede-vazia-glossa">Isto não é engajamento zero — é ausência de medição.</span>
+          </div>
+        </div>
+      </section>`).join("");
+}
+
+function renderizarFaixaDeRede(banda, legendas, mapContas, criterio, sentimentos, comentariosPorPost, arranques, medianasArranque) {
+  const nome = NOMES_REDE[banda.rede] || banda.rede;
+  const destaque = banda.destaque
+    ? renderizarDestaqueDaRede(banda, legendas, mapContas, criterio, arranques, medianasArranque)
+    : `<p class="rede-sem-destaque">${criterio === "ataque"
+        ? "Nenhum post desta rede está com comentários fora do padrão da própria conta."
+        : "Nenhum post desta rede tem essa métrica medida ainda."}</p>`;
+
+  return `
+    <section class="rede-faixa">
+      <div class="rede-head">
+        ${networkIcon(banda.rede)}
+        <span class="rede-nome">${esc(nome)}</span>
+        <span class="rede-contagem">${banda.total} post${banda.total === 1 ? "" : "s"} medido${banda.total === 1 ? "" : "s"}</span>
+      </div>
+      ${destaque}
+      <div class="posts-grid">
+        ${renderizarCardsPosts(banda.outros, legendas, mapContas, "todos", sentimentos, comentariosPorPost, arranques, medianasArranque, 6)}
+      </div>
+    </section>
+  `;
+}
+
+// O selo diz POR QUE aquele post está grande. Card maior sem motivo escrito faz
+// o leitor supor o critério — e a suposição mais comum é "mais curtidas", que é
+// o menos útil dos três para uma campanha.
+function renderizarDestaqueDaRede(banda, legendas, mapContas, criterio, arranques, medianasArranque) {
+  const p = banda.destaque;
+  const leg = legendas.get(p.post_id) || {};
+  const conta = mapContas.get(p.account_id) || {};
+  const ataque = criterio === "ataque";
+
+  const ROTULOS = {
+    comentarios: "destaque · mais comentários da rede",
+    curtidas: "destaque · mais curtidas da rede",
+    ataque: "destaque · sob ataque",
+  };
+
+  // A métrica que motivou o destaque acende; as outras recuam. Três números do
+  // mesmo peso visual não dizem qual deles é o motivo.
+  const aceso = (qual) => (qual === criterio || (ataque && qual === "comentarios")) ? "aceso" : "";
+
+  return `
+    <a href="${esc(leg.url || "#")}" target="_blank" rel="noopener noreferrer" class="rede-destaque ${ataque ? "ataque" : ""}">
+      <div class="rede-destaque-corpo">
+        <div class="rede-destaque-topo">
+          <span class="destaque-selo ${ataque ? "ataque" : ""}">${esc(ROTULOS[criterio] || ROTULOS.comentarios)}</span>
+          <span class="destaque-autor">${esc(conta.display_name || conta.handle || "Perfil")}</span>
+          ${leg.format ? `<span class="format-pill ${leg.format === "short" ? "shorts" : ""}">${esc(leg.format)}</span>` : ""}
+        </div>
+        <p class="rede-destaque-titulo">${esc(leg.caption || "Sem título disponível")}</p>
+        <div class="rede-destaque-rodape">
+          <span>Pub: ${esc(p.published_at ? horaSP(p.published_at) : "sem data")}</span>
+          ${estaVelho(p.collected_at) ? '<span class="stale-warning">coleta &gt;26h</span>' : ""}
+          ${renderizarSeloArranque(p, arranques, medianasArranque)}
+        </div>
+      </div>
+      <div class="rede-destaque-numeros">
+        <div class="destaque-num ${aceso("comentarios")}">
+          <span class="destaque-num-rotulo">Comentários</span>
+          <span class="destaque-num-valor">${num(p.comments)}</span>
+        </div>
+        <div class="destaque-num ${aceso("curtidas")}">
+          <span class="destaque-num-rotulo">Curtidas</span>
+          <span class="destaque-num-valor">${num(p.likes)}</span>
+        </div>
+        <div class="destaque-num">
+          <span class="destaque-num-rotulo">Views</span>
+          <span class="destaque-num-valor">${num(p.views)}</span>
+        </div>
+      </div>
+    </a>
   `;
 }
 
@@ -713,7 +839,7 @@ function renderizarFaixaSentimento(postId, sentimentos, comentariosPorPost) {
   `;
 }
 
-function renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, comentariosPorPost, arranques, medianasArranque) {
+function renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, comentariosPorPost, arranques, medianasArranque, limite = 24) {
   let filtrados = [...posts];
 
   if (filtro === "proprio") {
@@ -730,7 +856,7 @@ function renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, c
     filtrados = filtrados.sort((a, b) => (b.comments || 0) - (a.comments || 0));
   }
 
-  return filtrados.slice(0, 24).map((p) => {
+  return filtrados.slice(0, limite).map((p) => {
     const leg = legendas.get(p.post_id) || {};
     const conta = mapContas.get(p.account_id) || {};
     const isRemovido = Boolean(leg.removed_at);
@@ -799,18 +925,21 @@ function configurarInteracoes(alvo, ranking, contas, posts, legendas, sentimento
     });
   }
 
-  // Filtros de Posts
-  const chips = alvo.querySelectorAll(".filter-chip");
-  const postsGrid = document.getElementById("posts-grid-container");
+  // Critério de destaque. Redesenha as faixas inteiras e não só uma grade: trocar
+  // o critério muda qual post é o destaque de CADA rede, não a ordem de uma lista.
+  const chips = alvo.querySelectorAll(".criterio-chip");
+  const redesContainer = document.getElementById("redes-container");
   const mapContas = new Map((contas ?? []).map((c) => [c.id, c]));
+  const redesMonitoradas = [...new Set((contas ?? []).filter((c) => c.active).map((c) => c.network))];
 
   chips.forEach((c) => {
     c.addEventListener("click", () => {
       chips.forEach((x) => x.classList.remove("active"));
       c.classList.add("active");
-      const filtro = c.dataset.filter;
-      if (postsGrid && posts) {
-        postsGrid.innerHTML = renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, comentariosPorPost, arranques, medianasArranque);
+      if (redesContainer && posts) {
+        redesContainer.innerHTML = renderizarFaixasPorRede(
+          posts, legendas, mapContas, redesMonitoradas, c.dataset.criterio,
+          sentimentos, comentariosPorPost, arranques, medianasArranque);
       }
     });
   });
@@ -893,7 +1022,7 @@ function renderizarSecaoDemonstracaoIA() {
             <span style="color:#818cf8; display:flex;">${ICONS.cpu}</span>
             <span style="font-family:var(--font-mono); font-size:0.7rem; font-weight:700; color:#818cf8; text-transform:uppercase; letter-spacing:0.06em;">INTELIGÊNCIA QUALITATIVA ELEITORAL</span>
           </div>
-          <h3 style="font-size:1.15rem; font-weight:700; color:#fff; margin-top:0.25rem;">
+          <h3 style="font-size:1.15rem; font-weight:700; color:var(--text-primary); margin-top:0.25rem;">
             Análise Semântica de Comentários & Sinal Geográfico
           </h3>
           <p style="font-size:0.85rem; color:var(--text-secondary); max-width:800px; margin-top:0.2rem;">
@@ -985,7 +1114,7 @@ function configurarDemonstracaoIA() {
         <div style="width:100%; text-align:left; display:flex; flex-direction:column; gap:0.75rem;">
           <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-subtle); padding-bottom:0.5rem;">
             <span style="font-family:var(--font-mono); font-size:0.72rem; color:var(--text-muted);">
-              MOTOR: <strong style="color:#fff;">${esc(res.engine)}</strong>
+              MOTOR: <strong style="color:var(--text-primary);">${esc(res.engine)}</strong>
             </span>
             <span style="font-family:var(--font-mono); font-size:0.72rem; color:var(--status-ok);">✓ Processado</span>
           </div>
@@ -1000,7 +1129,7 @@ function configurarDemonstracaoIA() {
 
             <div style="background:var(--bg-surface-elevated); padding:0.5rem; border-radius:var(--radius-sm); text-align:center;">
               <div style="font-size:0.65rem; color:var(--text-muted); text-transform:uppercase;">Sinal Geográfico</div>
-              <div style="font-weight:700; color:#fff; font-size:0.82rem; margin-top:0.15rem;">
+              <div style="font-weight:700; color:var(--text-primary); font-size:0.82rem; margin-top:0.15rem;">
                 ${esc(res.localidade || 'Não detectado')}
               </div>
             </div>
@@ -1095,7 +1224,7 @@ function renderizarSecaoRegional(dados) {
       <path id="path-${r.id}" class="regiao-path" data-id="${r.id}" d="${r.d}"
             data-cor-peso="${corPeso ?? ""}" data-cor-sinal="${corSinal ?? ""}"
             fill="${corPeso ?? "url(#hachura-sem-dado)"}"
-            stroke="rgba(255,255,255,0.22)" stroke-width="0.8">
+            stroke="var(--border-strong)" stroke-width="0.8">
         <title>${esc(titulo)}</title>
       </path>
     `;
@@ -1106,7 +1235,7 @@ function renderizarSecaoRegional(dados) {
       <div class="regional-header">
         <div class="regional-title-wrap">
           <div style="display:flex; align-items:center; gap:0.6rem;">
-            <h2 style="font-size:1.25rem; font-weight:700; color:#fff; margin:0;">
+            <h2 style="font-size:1.25rem; font-weight:700; color:var(--text-primary); margin:0;">
               Desempenho Regional & Vazios Eleitorais
             </h2>
             <span class="regional-badge-uf">
@@ -1249,11 +1378,11 @@ function renderizarSecaoRegional(dados) {
                 return `
                   <tr class="regiao-row" id="row-${d.unidade_id}" data-id="${d.unidade_id}">
                     <td>
-                      <div style="font-weight:600; color:#fff;">${esc(d.unidade_nome)}</div>
+                      <div style="font-weight:600; color:var(--text-primary);">${esc(d.unidade_nome)}</div>
                       <div style="font-size:0.72rem; color:var(--text-muted);">Eleitorado: ${num(d.total_eleitorado ?? d.eleitorado)}</div>
                     </td>
                     <td>
-                      <div style="font-weight:700; font-family:var(--font-mono); color:#fff;">${pctTerritorio(d.pct_votos_territorio)}</div>
+                      <div style="font-weight:700; font-family:var(--font-mono); color:var(--text-primary);">${pctTerritorio(d.pct_votos_territorio)}</div>
                       <div style="font-size:0.7rem; color:var(--text-muted);">${num(d.total_votos_tse)} votos</div>
                     </td>
                     <td>
@@ -1310,7 +1439,7 @@ function configurarSecaoRegional(alvo, dados) {
     gaveta.innerHTML = `
       <div class="municipios-drawer">
         <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-subtle); padding-bottom:0.4rem;">
-          <div style="font-weight:700; color:#fff; font-size:0.85rem;">
+          <div style="font-weight:700; color:var(--text-primary); font-size:0.85rem;">
             Pólos Municipais da ${esc(reg.unidade_nome)}
           </div>
           <button id="btn-fechar-gaveta" class="btn-ghost" style="font-size:0.75rem; padding:0.2rem 0.4rem;">✕ Fechar</button>
@@ -1331,7 +1460,7 @@ function configurarSecaoRegional(alvo, dados) {
 
     contentBox.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-subtle); padding-bottom:0.4rem;">
-        <div style="font-weight:700; color:#fff; font-size:0.85rem;">
+        <div style="font-weight:700; color:var(--text-primary); font-size:0.85rem;">
           Pólos Municipais da ${esc(reg.unidade_nome)}
         </div>
         <button id="btn-fechar-gaveta" class="btn-ghost" style="font-size:0.75rem; padding:0.2rem 0.4rem;">✕ Fechar</button>

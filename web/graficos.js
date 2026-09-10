@@ -76,20 +76,20 @@ export function graficoBarras({
       <g>
         <text x="${margemEsq - 14}" y="${item.subtitulo ? meio - 2 : meio + 4}" text-anchor="end"
               font-size="12.5" font-weight="${item.destaque ? 700 : 500}"
-              fill="${item.destaque ? "#f8fafc" : "#94a3b8"}">${escapar(item.rotulo)}</text>
+              fill="${item.destaque ? "var(--text-primary)" : "var(--text-secondary)"}">${escapar(item.rotulo)}</text>
         ${item.subtitulo
           ? `<text x="${margemEsq - 14}" y="${meio + 12}" text-anchor="end" font-size="10.5"
-                   fill="#64748b">${escapar(item.subtitulo)}</text>`
+                   fill="var(--text-muted)">${escapar(item.subtitulo)}</text>`
           : ""}
         ${semDado
           ? `<text x="${margemEsq + 8}" y="${meio + 4}" font-size="11.5" font-style="italic"
-                   fill="#64748b">sem base de seguidores — taxa indisponível</text>`
-          : `<rect x="${margemEsq}" y="${y}" width="${w}" height="${alturaBarra}" rx="3"
-                   fill="${preenchimento}" fill-opacity="${item.destaque ? 0.95 : 0.5}"></rect>
+                   fill="var(--text-muted)">sem base de seguidores — taxa indisponível</text>`
+          : `<rect x="${margemEsq}" y="${y}" width="${w}" height="${alturaBarra}" rx="4"
+                   fill="${preenchimento}" fill-opacity="${item.destaque ? 0.95 : 0.65}"></rect>
              <text x="${margemEsq + w + 10}" y="${meio + 4}" font-size="12"
                    font-family="ui-monospace, SFMono-Regular, monospace"
                    font-weight="${item.destaque ? 700 : 500}"
-                   fill="${item.destaque ? "#f8fafc" : "#cbd5e1"}">${escapar(formatar(item.valor))}</text>`}
+                   fill="${item.destaque ? "var(--text-primary)" : "var(--text-secondary)"}">${escapar(formatar(item.valor))}</text>`}
       </g>`;
   }).join("");
 
@@ -110,7 +110,7 @@ export function graficoBarras({
          font-family="system-ui, -apple-system, sans-serif" style="height:auto; overflow:visible;">
       <g transform="translate(0,14)">
         <line x1="${margemEsq}" y1="-8" x2="${margemEsq}" y2="${fundo + 6}"
-              stroke="rgba(255,255,255,0.16)" stroke-width="1"></line>
+              stroke="var(--border-strong)" stroke-width="1"></line>
         ${barras}
         ${linhas}
       </g>
@@ -155,17 +155,17 @@ export function graficoColunas({
     const h = Math.max(alturaPlot - topo, 2);
     return `
       <g>
-        <rect x="${cx - larguraCol / 2}" y="${topo}" width="${larguraCol}" height="${h}" rx="3"
+        <rect x="${cx - larguraCol / 2}" y="${topo}" width="${larguraCol}" height="${h}" rx="4"
               fill="${item.destaque ? corDestaque : cor}"
-              fill-opacity="${item.destaque ? 0.95 : 0.55}"></rect>
+              fill-opacity="${item.destaque ? 0.95 : 0.65}"></rect>
         <text x="${cx}" y="${topo - 7}" text-anchor="middle" font-size="11.5"
               font-family="ui-monospace, SFMono-Regular, monospace" font-weight="600"
-              fill="#e2e8f0">${escapar(formatar(item.valor))}</text>
+              fill="var(--text-primary)">${escapar(formatar(item.valor))}</text>
         <text x="${cx}" y="${alturaPlot + 17}" text-anchor="middle" font-size="10.5"
-              fill="#94a3b8">${escapar(item.rotulo)}</text>
+              fill="var(--text-secondary)">${escapar(item.rotulo)}</text>
         ${item.subtitulo
           ? `<text x="${cx}" y="${alturaPlot + 31}" text-anchor="middle" font-size="9.5"
-                   fill="#64748b">${escapar(item.subtitulo)}</text>`
+                   fill="var(--text-muted)">${escapar(item.subtitulo)}</text>`
           : ""}
       </g>`;
   }).join("");
@@ -183,7 +183,7 @@ export function graficoColunas({
     <svg viewBox="0 0 ${largura} ${altura}" width="100%" role="img"
          font-family="system-ui, -apple-system, sans-serif" style="height:auto; overflow:visible;">
       <line x1="${margemEsq}" y1="${alturaPlot}" x2="${largura - margemDir}" y2="${alturaPlot}"
-            stroke="rgba(255,255,255,0.16)" stroke-width="1"></line>
+            stroke="var(--border-strong)" stroke-width="1"></line>
       ${colunas}
       ${reguaMediana}
     </svg>`;

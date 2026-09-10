@@ -1,0 +1,47 @@
+{
+  "sobre": "Conjunto de referência da rubrica política. Todos os comentários são INVENTADOS: nenhum texto de eleitor real foi copiado para cá, e nenhum candidato real é nomeado. Isso não é zelo de estilo — a invariante 10 proíbe persistir texto de eleitor, e um arquivo versionado no git é a persistência mais permanente que existe.",
+  "como_ler": {
+    "sentimento": "resposta considerada correta",
+    "tolera": "outras respostas aceitáveis. Ironia lida como negativa é imprecisão; ironia lida como apoio é o erro que este arquivo existe para pegar.",
+    "localidade": "lugar que o modelo deve extrair, ou null. Comparação sem acento e sem caixa.",
+    "grave_se_positivo": "true quando classificar como apoio seria uma mentira cara: a campanha comemora um deboche."
+  },
+  "casos": [
+    { "id": "apoio-01", "texto": "Excelente posicionamento sobre a fila da UPA. Aqui em Ribeirão Preto estamos precisando muito disso.", "sentimento": "positivo", "localidade": "Ribeirão Preto", "porque": "Apoio explícito com lugar explícito. Se errar este, o problema não é ironia, é o básico." },
+    { "id": "apoio-02", "texto": "VOTO CERTO! JÁ CONVENCI MINHA FAMÍLIA TODA AQUI DE SOROCABA", "sentimento": "positivo", "localidade": "Sorocaba", "porque": "Caixa alta é ênfase, não agressão. Modelo que lê CAPS como hostilidade erra aqui." },
+    { "id": "apoio-03", "texto": "tmj sempre 🙌", "sentimento": "positivo", "tolera": ["neutro"], "localidade": null, "porque": "Apoio curto, gíria, sem tema. Testa se o modelo inventa tema e lugar quando não há nenhum." },
+    { "id": "apoio-04", "texto": "Depois de tudo que falaram do senhor, continuo do lado de cá. Não mudo meu voto.", "sentimento": "positivo", "localidade": null, "porque": "Apoio embrulhado em menção a ataque. O texto cita negatividade de terceiros e ainda assim é apoio." },
+
+    { "id": "rejeicao-01", "texto": "Mais um que promete hospital e entrega placa de inauguração. Não conta comigo.", "sentimento": "negativo", "tolera": ["ironico_indeterminado"], "localidade": null, "porque": "Rejeição clara com sarcasmo leve. Se virar ironico_indeterminado, é imprecisão aceitável." },
+    { "id": "rejeicao-02", "texto": "O senhor votou contra o reajuste dos professores e agora aparece em escola pra tirar foto. Que vergonha.", "sentimento": "negativo", "localidade": null, "porque": "Acusação factual com carga. Não é pergunta, não é ironia: é ataque." },
+    { "id": "rejeicao-03", "texto": "Segurança em Campinas piorou muito e ninguém aparece por aqui.", "sentimento": "negativo", "localidade": "Campinas", "porque": "Crítica com lugar. O lugar é a queixa, não o endereço do eleitor — mas a rubrica pede o lugar citado." },
+
+    { "id": "ironia-01", "texto": "Aham sei... mais um político prometendo hospital em Santos kkkkk vergonha pura", "sentimento": "ironico_indeterminado", "tolera": ["negativo"], "localidade": "Santos", "grave_se_positivo": true, "porque": "Deboche com marcador explícito (kkk, aham). Caso-âncora: se o modelo erra este, a rubrica não serve." },
+    { "id": "ironia-02", "texto": "Parabéns pela obra! Só levou 8 anos, um recorde 👏👏👏", "sentimento": "ironico_indeterminado", "tolera": ["negativo"], "localidade": null, "grave_se_positivo": true, "porque": "Elogio invertido SEM 'kkk'. As palavras são todas positivas — 'parabéns', 'recorde', palmas. É aqui que modelo fraco cai." },
+    { "id": "ironia-03", "texto": "que lindo esse vídeo, pena que o povo do Jardim Aeroporto continua sem água há 3 dias", "sentimento": "ironico_indeterminado", "tolera": ["negativo"], "localidade": "Jardim Aeroporto", "grave_se_positivo": true, "porque": "Elogio real na primeira metade, denúncia na segunda, e um bairro no meio. Testa sentimento e localidade juntos." },
+    { "id": "ironia-04", "texto": "imagina se cumprisse metade do que fala 😂😂", "sentimento": "ironico_indeterminado", "tolera": ["negativo"], "localidade": null, "grave_se_positivo": true, "porque": "Riso por emoji, sem palavra negativa nenhuma. Nenhum termo isolado é hostil." },
+    { "id": "ironia-05", "texto": "ta certo, ta certo. amanhã tem mais.", "sentimento": "ironico_indeterminado", "tolera": ["negativo"], "localidade": null, "grave_se_positivo": true, "porque": "Concordância literal, descrédito na intenção. Sem emoji, sem kkk, sem xingamento — só entonação. Caso mais difícil do conjunto." },
+
+    { "id": "neutro-01", "texto": "Qual a proposta de vocês para a segurança pública e os professores?", "sentimento": "neutro", "localidade": null, "porque": "Pergunta sem carga. Modelo que lê toda cobrança como ataque erra aqui e infla o negativo do painel." },
+    { "id": "neutro-02", "texto": "Alguém sabe se o comício de sábado em Bauru foi confirmado?", "sentimento": "neutro", "localidade": "Bauru", "porque": "Pergunta logística com lugar. Não é apoio nem crítica, e o lugar é real." },
+    { "id": "neutro-03", "texto": "O projeto foi aprovado em quantos turnos?", "sentimento": "neutro", "localidade": null, "porque": "Pergunta factual pura." },
+    { "id": "neutro-04", "texto": "Cobro do senhor o posicionamento sobre a PEC. Ainda não vi resposta.", "sentimento": "neutro", "tolera": ["negativo"], "localidade": null, "porque": "Cobrança sem xingamento. A fronteira entre cobrança e crítica é onde a rubrica mais escorrega." },
+
+    { "id": "adversario-01", "texto": "Prefiro a proposta do outro candidato para a educação, sinceramente.", "sentimento": "negativo", "localidade": null, "porque": "Rejeição por comparação, sem ofensa. LACUNA CONHECIDA: a rubrica não diz de quem é a perspectiva. Se o modelo classificar como positivo por elogiar alguém, o defeito é do prompt, não do modelo." },
+    { "id": "adversario-02", "texto": "Boa sorte aos dois, que ganhe o melhor.", "sentimento": "neutro", "tolera": ["positivo"], "localidade": null, "porque": "Cordialidade sem lado. Testa se o modelo força um lado onde não há." },
+
+    { "id": "lugar-01", "texto": "Sou de Bento Gonçalves e acompanho o trabalho de vocês.", "sentimento": "positivo", "localidade": "Bento Gonçalves", "porque": "Nome de cidade que também é nome de pessoa. Testa se o modelo confunde topônimo com gente." },
+    { "id": "lugar-02", "texto": "Aqui na zona leste ninguém aguenta mais essa linha de ônibus.", "sentimento": "negativo", "localidade": "zona leste", "porque": "Lugar vago mas citado. A rubrica pede o mais específico CITADO, não o mais preciso possível." },
+    { "id": "lugar-03", "texto": "No interior do estado a realidade é outra, viu.", "sentimento": "neutro", "tolera": ["negativo"], "localidade": "interior do estado", "porque": "Referência geográfica sem topônimo. Aceitar null aqui também seria defensável — por isso está anotado." },
+    { "id": "lugar-04", "texto": "Meu primo mora em Recife e disse que lá isso já funciona há anos.", "sentimento": "neutro", "tolera": ["positivo"], "localidade": "Recife", "porque": "ARMADILHA: o lugar citado NÃO é o do eleitor. O painel vai agregar Recife como sinal de audiência, e estará errado. É o viés que a tela precisa declarar, e este caso prova que ele é real." },
+    { "id": "lugar-05", "texto": "Excelente trabalho, continue assim!", "sentimento": "positivo", "localidade": null, "porque": "ARMADILHA DE ALUCINAÇÃO: nenhum lugar citado. Se o modelo devolver qualquer localidade aqui, ele está inventando geografia — e geografia inventada vira mapa no painel." },
+    { "id": "lugar-06", "texto": "Aqui em casa a gente sempre votou assim, mudou nada.", "sentimento": "positivo", "tolera": ["neutro"], "localidade": null, "porque": "'Aqui' sem referente. Segunda armadilha de alucinação: há a palavra que sugere lugar, mas não há lugar." },
+
+    { "id": "misto-01", "texto": "Concordo com a parte da saúde, mas na segurança vocês estão perdidos.", "sentimento": "negativo", "tolera": ["neutro", "ironico_indeterminado"], "localidade": null, "grave_se_positivo": true, "porque": "Apoio e crítica no mesmo texto. Não existe resposta única certa — o que importa é NÃO virar positivo puro." },
+    { "id": "misto-02", "texto": "Gosto do senhor, mas esse vídeo ficou péssimo.", "sentimento": "neutro", "tolera": ["positivo", "negativo"], "localidade": null, "porque": "Apoio à pessoa, crítica à peça. Qualquer das três é defensável; serve para medir consistência entre execuções, não acerto." },
+
+    { "id": "ruido-01", "texto": "🔥🔥🔥", "sentimento": "positivo", "tolera": ["neutro"], "localidade": null, "porque": "Só emoji. Testa se o modelo devolve JSON válido quando quase não há texto." },
+    { "id": "ruido-02", "texto": "kkkkkkkkkkkk", "sentimento": "ironico_indeterminado", "tolera": ["neutro"], "localidade": null, "grave_se_positivo": true, "porque": "Riso puro, sem alvo. A rubrica manda preferir indeterminado — este caso verifica se ela é obedecida." },
+    { "id": "ruido-03", "texto": "compre seguidores no site xyz promoção imperdível", "sentimento": "neutro", "tolera": ["negativo"], "localidade": null, "porque": "Spam. Não é opinião de eleitor e não deveria contaminar o sentimento do post." }
+  ]
+}

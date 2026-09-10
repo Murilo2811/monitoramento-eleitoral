@@ -183,3 +183,57 @@ assert.equal(resumirDesempenhoDePosts([{ likes: 5, comments: 2 }]).melhores[0].e
   "engajamento soma curtidas e comentarios");
 
 console.log("logic-tela: todos os testes passaram");
+
+// --- organizarPorRede: a decisão de qual post fica grande, e por quê
+{
+  const { organizarPorRede } = await import("./logic-tela.js");
+
+  const posts = [
+    { post_id: "yt1", network: "youtube",   comments: 100, likes: 1000 },
+    { post_id: "yt2", network: "youtube",   comments: 800, likes: 200 },
+    { post_id: "ig1", network: "instagram", comments: 50,  likes: 9000 },
+    { post_id: "ig2", network: "instagram", comments: 10,  likes: 4000 },
+  ];
+
+  const porComentarios = organizarPorRede(posts, { criterio: "comentarios" });
+  const yt = porComentarios.find((b) => b.rede === "youtube");
+  const ig = porComentarios.find((b) => b.rede === "instagram");
+  assert.equal(yt.destaque.post_id, "yt2", "destaque e por rede, nao global");
+  assert.equal(ig.destaque.post_id, "ig1");
+  assert.equal(yt.outros.length, 1, "o destaque nao se repete na grade");
+
+  // O post com mais curtidas do mundo (ig1) nao pode roubar o destaque do YouTube.
+  const porCurtidas = organizarPorRede(posts, { criterio: "curtidas" });
+  assert.equal(porCurtidas.find((b) => b.rede === "youtube").destaque.post_id, "yt1");
+  assert.equal(porCurtidas.find((b) => b.rede === "instagram").destaque.post_id, "ig1");
+
+  // Metrica ausente e desconhecida, nao zero: nao ganha e nao perde por padrao.
+  const comNulo = organizarPorRede(
+    [{ post_id: "a", network: "x", comments: null, likes: 5 },
+     { post_id: "b", network: "x", comments: 3, likes: 5 }],
+    { criterio: "comentarios" });
+  assert.equal(comNulo[0].destaque.post_id, "b", "null nunca vence uma medicao real");
+
+  // Rede inteira sem a metrica: sem destaque, e a faixa dira isso.
+  const semMetrica = organizarPorRede(
+    [{ post_id: "a", network: "x", comments: null, likes: null }],
+    { criterio: "comentarios" });
+  assert.equal(semMetrica[0].destaque, null);
+  assert.equal(semMetrica[0].motivo, null);
+
+  // Criterio "ataque" sem ninguem apanhando: nao promove o menos ruim.
+  const semAtaque = organizarPorRede(posts, { criterio: "ataque" });
+  const igSemAtaque = semAtaque.find((b) => b.rede === "instagram");
+  assert.equal(igSemAtaque.destaque, null, "sem ataque a faixa fica sem destaque");
+  assert.equal(igSemAtaque.outros.length, 2, "e nenhum post some da grade");
+
+  // Rede com mais posts medidos vem primeiro.
+  const ordem = organizarPorRede(
+    [{ post_id: "a", network: "tiktok", comments: 1, likes: 1 },
+     { post_id: "b", network: "youtube", comments: 1, likes: 1 },
+     { post_id: "c", network: "youtube", comments: 1, likes: 1 }],
+    { criterio: "comentarios" });
+  assert.equal(ordem[0].rede, "youtube");
+}
+
+console.log("organizarPorRede: todos os casos passaram.");

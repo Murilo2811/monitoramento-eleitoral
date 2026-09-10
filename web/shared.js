@@ -79,6 +79,8 @@ export const ICONS = {
   refresh: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg>`,
   info: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>`,
   x: `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`,
+  sun: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>`,
+  moon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>`,
 };
 
 export function networkIcon(net) {
@@ -103,7 +105,9 @@ import {
   resumirDesempenhoDePosts,
   taxaEhExibivel,
   resumirSentimento,
-} from "./logic-tela.js";
+  organizarPorRede,
+  CRITERIOS_DESTAQUE,
+} from "./logic-tela.js?v=1.1";
 export {
   DIAS_PARA_VEREDITO_SEMANAL,
   MIN_POSTS_PARA_MEDIANA,
@@ -116,6 +120,8 @@ export {
   resumirDesempenhoDePosts,
   taxaEhExibivel,
   resumirSentimento,
+  organizarPorRede,
+  CRITERIOS_DESTAQUE,
 };
 
 export async function carregarDiasDeSerie() {
@@ -347,6 +353,12 @@ function montarShell(session, aoEntrar) {
             <span style="color:#818cf8; display:flex;">${ICONS.cpu}</span>
             <span id="ai-active-label">Gemini 2.5 Flash</span>
           </div>
+
+          <!-- Alternador de Tema Claro / Escuro -->
+          <button id="btn-toggle-theme" class="btn-theme-toggle" type="button" title="Alternar Modo Claro / Escuro" aria-label="Alternar tema">
+            ${obterTemaAtual() === "light" ? ICONS.moon : ICONS.sun}
+            <span>${obterTemaAtual() === "light" ? "Escuro" : "Claro"}</span>
+          </button>
 
           <a id="btn-abrir-drawer" href="./cadastro.html" class="btn-ghost"
              style="text-decoration:none;" title="Cadastrar, editar e arquivar candidatos">
@@ -646,6 +658,7 @@ function montarShell(session, aoEntrar) {
     location.reload();
   });
 
+  configurarAlternadorTema();
   inicializarModalIA();
   preencherIdentidadeCampanha();
   preencherSeloDeColeta();
@@ -1285,3 +1298,59 @@ export function pararAutoRefresh() {
   }
   autoRefreshCountdown = 0;
 }
+
+// ============================================================
+// GERENCIADOR DE TEMA (MODO CLARO E ESCURO)
+// ============================================================
+export const THEME_KEY = "eleitoral_theme";
+
+export function obterTemaAtual() {
+  const salvo = localStorage.getItem(THEME_KEY);
+  if (salvo === "light" || salvo === "dark") return salvo;
+  if (typeof window !== "undefined" && window.matchMedia) {
+    return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  }
+  return "dark";
+}
+
+export function aplicarTema(tema) {
+  const finalTema = (tema === "light") ? "light" : "dark";
+  if (typeof document !== "undefined") {
+    document.documentElement.setAttribute("data-theme", finalTema);
+  }
+  if (typeof localStorage !== "undefined") {
+    localStorage.setItem(THEME_KEY, finalTema);
+  }
+
+  // Atualiza botões de alternância na tela
+  const btns = document.querySelectorAll(".btn-theme-toggle");
+  btns.forEach((btn) => {
+    btn.innerHTML = finalTema === "light"
+      ? `${ICONS.moon}<span>Escuro</span>`
+      : `${ICONS.sun}<span>Claro</span>`;
+    btn.setAttribute("title", finalTema === "light" ? "Alternar para Modo Escuro" : "Alternar para Modo Claro");
+    btn.setAttribute("aria-label", finalTema === "light" ? "Alternar para Modo Escuro" : "Alternar para Modo Claro");
+  });
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("tema:alterado", { detail: { tema: finalTema } }));
+  }
+}
+
+export function alternarTema() {
+  const atual = obterTemaAtual();
+  const novo = atual === "light" ? "dark" : "light";
+  aplicarTema(novo);
+  mostrarToast(`Modo ${novo === 'light' ? 'Claro' : 'Escuro'} ativado`, "info", 1800);
+}
+
+export function configurarAlternadorTema() {
+  const tema = obterTemaAtual();
+  aplicarTema(tema);
+
+  const btns = document.querySelectorAll(".btn-theme-toggle");
+  btns.forEach((btn) => {
+    btn.onclick = () => alternarTema();
+  });
+}
+

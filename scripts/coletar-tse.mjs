@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { reconciliarComTSE } from "./reconciliar-tse.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -181,8 +182,25 @@ async function coletarTSE() {
     const nomeNorm = normalizarTexto(nomePessoa);
     const palavras = nomeNorm.split(/\s+/);
 
-    // Matching inteligente no TSE: busca por nomeUrna ou nomeCompleto
-    let match = candidatosTSE.find((c) => {
+    // Identificador oficial primeiro, nome so em quem nunca casou.
+    //
+    // A busca por semelhanca de nome resolve o primeiro encontro e cria um risco
+    // permanente: homonimo casa errado e sobrescreve partido e numero de urna do
+    // candidato certo pelos do errado, calado. O `sq_candidato` e o identificador
+    // do TSE e nao muda; uma vez guardado, e por ele que se pergunta. Efeito
+    // colateral desejado: renomear um candidato na tela deixa de desligar a
+    // sincronizacao dele.
+    const sqConhecido = contasPessoa.map((c) => c.sq_candidato).find(Boolean);
+    let match = sqConhecido
+      ? candidatosTSE.find((c) => String(c.id) === String(sqConhecido))
+      : null;
+
+    if (match) {
+      console.log(`   ↳ ${nomePessoa}: casado por sq_candidato ${sqConhecido}.`);
+    }
+
+    // Matching por nome: so para quem ainda nao tem identificador oficial.
+    match = match || candidatosTSE.find((c) => {
       const urnaNorm = normalizarTexto(c.nomeUrna);
       const complNorm = normalizarTexto(c.nomeCompleto);
       return (
@@ -260,15 +278,32 @@ async function coletarTSE() {
       console.warn(`     Falha ao baixar foto de urna: ${errFoto.message}`);
     }
 
-    // Atualizar no Supabase
+    // Escrita em duas velocidades.
+    //
+    // Fato juridico (situacao, sq_candidato) e retrato oficial: o TSE sempre
+    // vence, sem perguntar. Situacao muda o denominador da disputa e a mudanca
+    // vira alerta pelo gatilho da migracao 0014 — o operador fica sabendo, mas
+    // nao precisa aprovar o que ja e verdade no cartorio eleitoral.
+    //
+    // Partido, numero e nome de urna sao campos que o operador pode ter
+    // corrigido na mao. Sobrescrever calado apagaria a correcao dele; nunca
+    // sobrescrever congelaria o dado. Entao: campo vazio ou intocado desde a
+    // ultima visita do TSE e atualizado direto; campo que diverge do retrato
+    // anterior foi editado por gente, e a proposta do TSE fica em `pendente`
+    // para a tela perguntar. Nenhuma tabela de fila: a pendencia mora no
+    // proprio candidato, e sobrevive a fechar o navegador no meio.
+    const NEGOCIAVEIS = { partido, numero_urna: numeroUrna, nome_urna: nomeUrna };
+
     for (const c of contasPessoa) {
-      const payload = {};
-      if (numeroUrna) payload.numero_urna = numeroUrna;
-      if (partido) payload.partido = partido;
+      const { payload, pendente } = reconciliarComTSE(c, NEGOCIAVEIS);
+
       if (situacao) payload.situacao_candidatura = situacao;
       if (sqCandidato) payload.sq_candidato = sqCandidato;
-      if (nomeUrna) payload.nome_urna = nomeUrna;
       if (avatarUrlLocal) payload.avatar_url = avatarUrlLocal;
+
+      if (Object.keys(pendente).length) {
+        console.log(`     ⚠ Divergencia em ${Object.keys(pendente).join(", ")} — aguardando decisao na tela.`);
+      }
 
       try {
         await supabaseRequest(`monitored_accounts?id=eq.${c.id}`, {

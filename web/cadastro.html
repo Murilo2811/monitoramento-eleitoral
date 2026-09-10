@@ -4,7 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cadastro da Campanha e dos Concorrentes</title>
-  <link rel="stylesheet" href="./style.css?v=3.2">
+  <link rel="stylesheet" href="./style.css?v=3.5">
+  <script>
+    (function() {
+      var t = localStorage.getItem("eleitoral_theme") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+      document.documentElement.setAttribute("data-theme", t);
+    })();
+  </script>
 </head>
 <body>
 <div id="app"></div>
@@ -37,6 +43,8 @@ const CARGOS = {
 
 let campanha = null;
 let contas = [];
+let volume = new Map();   // account_id -> { medicoes, desde }
+let editando = null;      // id da conta em edicao inline, ou null
 
 exigirLogin(async (alvo) => {
   alvo.innerHTML = `
@@ -51,18 +59,21 @@ exigirLogin(async (alvo) => {
       </a>
     </div>
     <div id="avisos"></div>
+    <div id="bloco-divergencias"></div>
     <div id="bloco-campanha"></div>
     <div id="bloco-concorrentes"></div>
+    <div id="bloco-arquivados"></div>
   `;
 
   await recarregar();
 });
 
 async function recarregar() {
-  const [c, a] = await Promise.all([
+  const [c, a, v] = await Promise.all([
     db.from("campanha").select("*").limit(1).maybeSingle(),
     db.from("monitored_accounts").select("*")
       .order("active", { ascending: false }).order("network").order("handle"),
+    db.from("v_conta_volume").select("*"),
   ]);
 
   if (a.error) {
@@ -72,9 +83,17 @@ async function recarregar() {
   campanha = c.data ?? null;
   contas = a.data ?? [];
 
+  // Sem o volume a tela ainda funciona, mas perde a distinção entre apagar e
+  // arquivar. Na dúvida ela trata toda conta como se tivesse histórico: errar
+  // para o lado de preservar medição é a única direção segura (inv. 1).
+  volume = new Map((v.data ?? []).map((r) => [r.account_id, r]));
+  if (v.error) console.warn("Volume por conta indisponível:", v.error.message);
+
   desenharAvisos();
+  desenharDivergencias();
   desenharBlocoCampanha();
   desenharBlocoConcorrentes();
+  desenharArquivados();
   ligarEventos();
 }
 
@@ -83,8 +102,16 @@ function erroBox(txt) {
     <p style="color:var(--status-danger); font-weight:600; margin:0;">${esc(txt)}</p></div>`;
 }
 
-const proprias = () => contas.filter((c) => c.role === "proprio");
-const concorrentes = () => contas.filter((c) => c.role !== "proprio");
+const vivas = () => contas.filter((c) => !c.arquivado_em);
+const proprias = () => vivas().filter((c) => c.role === "proprio");
+const concorrentes = () => vivas().filter((c) => c.role !== "proprio");
+const arquivadas = () => contas.filter((c) => c.arquivado_em);
+
+// Quantas medições existem atrás desta conta. Ausência de resposta não vira
+// zero: sem dado de volume a conta é tratada como se tivesse histórico, porque
+// o erro barato é arquivar o que podia ser apagado, e o caro é o contrário.
+const medicoesDe = (c) => volume.get(c.id)?.medicoes ?? null;
+const temHistorico = (c) => medicoesDe(c) === null || medicoesDe(c) > 0;
 
 // ---------------------------------------------------------------- avisos
 //
@@ -241,8 +268,9 @@ function desenharBlocoConcorrentes() {
     </section>
 
     <p class="nota-integridade">
-      ${ICONS.shield} Não existe exclusão de conta, por desenho. Pausar interrompe a coleta futura e
-      preserva toda a série já medida — apagar uma conta apagaria medição, e medição não se apaga.
+      ${ICONS.shield} Conta que já mediu alguma coisa não se apaga: ela arquiva, some da vitrine e
+      dos rankings, e a série continua contando até a data do arquivamento. Só cadastro que nunca
+      coletou nada pode ser removido de verdade — e essa regra é do banco, não desta tela.
     </p>
   `;
 }
@@ -259,32 +287,157 @@ function listaDeContas(linhas, vazio) {
     <div class="table-wrapper">
       <table class="war-table">
         <thead>
-          <tr><th>Rede</th><th>@</th><th>Nome</th><th>Papel</th><th>Status</th><th>Cadastrada</th><th></th></tr>
+          <tr><th>Rede</th><th>@</th><th>Nome</th><th>Papel</th><th>Status</th><th>Medições</th><th></th></tr>
         </thead>
         <tbody>
-          ${linhas.map((c) => `
-            <tr class="${c.active ? (c.role === "proprio" ? "row-proprio" : "") : "stale-row"}">
-              <td>
-                <div style="display:flex; align-items:center; gap:0.4rem;">
-                  ${networkIcon(c.network)}
-                  <span style="font-size:0.72rem; text-transform:uppercase;">${esc(c.network)}</span>
-                </div>
-              </td>
-              <td><strong>${esc(c.handle)}</strong></td>
-              <td>${esc(c.display_name ?? "—")}</td>
-              <td><span class="role-tag">${esc(c.role === "proprio" ? "titular" : c.role)}</span></td>
-              <td><span class="kpi-badge ${c.active ? "high" : "neutral"}">${c.active ? "Monitorando" : "Pausada"}</span></td>
-              <td style="font-family:var(--font-mono); font-size:0.72rem;">${esc(horaSP(c.created_at))}</td>
-              <td>
-                <button class="btn-ghost" data-id="${esc(c.id)}" data-ativo="${c.active}"
-                        style="font-size:0.7rem; padding:0.25rem 0.6rem;">
-                  ${c.active ? "Pausar" : "Reativar"}
-                </button>
-              </td>
-            </tr>`).join("")}
+          ${linhas.map((c) => c.id === editando ? linhaEmEdicao(c) : linhaDeLeitura(c)).join("")}
         </tbody>
       </table>
     </div>`;
+}
+
+function linhaDeLeitura(c) {
+  const n = medicoesDe(c);
+  return `
+    <tr class="${c.active ? (c.role === "proprio" ? "row-proprio" : "") : "stale-row"}">
+      <td>
+        <div style="display:flex; align-items:center; gap:0.4rem;">
+          ${networkIcon(c.network)}
+          <span style="font-size:0.72rem; text-transform:uppercase;">${esc(c.network)}</span>
+        </div>
+      </td>
+      <td><strong>${esc(c.handle)}</strong></td>
+      <td>${esc(c.display_name ?? "—")}</td>
+      <td><span class="role-tag">${esc(c.role === "proprio" ? "titular" : c.role)}</span></td>
+      <td><span class="kpi-badge ${c.active ? "high" : "neutral"}">${c.active ? "Monitorando" : "Pausada"}</span></td>
+      <td style="font-family:var(--font-mono); font-size:0.72rem;">
+        ${n === null ? `<span class="sem-dado" title="Volume indisponível">—</span>`
+                     : n === 0 ? `<span class="sem-dado">nenhuma</span>` : n}
+      </td>
+      <td>
+        <div class="linha-acoes">
+          <button class="btn-ghost" data-editar="${esc(c.id)}">Editar</button>
+          <button class="btn-ghost" data-id="${esc(c.id)}" data-ativo="${c.active}">
+            ${c.active ? "Pausar" : "Reativar"}
+          </button>
+          <button class="btn-ghost btn-remover" data-remover="${esc(c.id)}">
+            ${temHistorico(c) ? "Arquivar" : "Remover"}
+          </button>
+        </div>
+      </td>
+    </tr>`;
+}
+
+// Edição inline e não um formulário à parte: a linha que você está lendo é a
+// linha que você corrige. Rede não é editável — trocar a rede de uma conta não
+// é corrigir um dado, é afirmar que a série medida no YouTube era do TikTok.
+function linhaEmEdicao(c) {
+  const papeis = c.role === "proprio"
+    ? { proprio: "Titular da campanha" }
+    : PAPEIS_CONCORRENTE;
+  return `
+    <tr class="row-editando" data-linha="${esc(c.id)}">
+      <td>
+        <div style="display:flex; align-items:center; gap:0.4rem;">
+          ${networkIcon(c.network)}
+          <span style="font-size:0.72rem; text-transform:uppercase;">${esc(c.network)}</span>
+        </div>
+      </td>
+      <td><input class="inp-inline" name="handle" value="${esc(c.handle)}" required></td>
+      <td><input class="inp-inline" name="display_name" value="${esc(c.display_name ?? "")}" placeholder="nome"></td>
+      <td>
+        <select class="inp-inline" name="role" ${c.role === "proprio" ? "disabled" : ""}>
+          ${Object.entries(papeis).map(([v, r]) =>
+            `<option value="${v}" ${v === c.role ? "selected" : ""}>${esc(r)}</option>`).join("")}
+        </select>
+      </td>
+      <td colspan="3">
+        <div class="linha-acoes">
+          <input class="inp-inline" name="uf" value="${esc(c.uf ?? "")}" placeholder="UF" maxlength="2" style="width:3.5rem;">
+          <button class="btn-primary" data-salvar="${esc(c.id)}" style="font-size:0.7rem; padding:0.25rem 0.7rem;">Salvar</button>
+          <button class="btn-ghost" data-cancelar="1">Cancelar</button>
+          <span class="msg-inline" id="msg-edicao-${esc(c.id)}"></span>
+        </div>
+      </td>
+    </tr>`;
+}
+
+// ---------------------------------------------------------------- divergências do TSE
+//
+// O TSE não sobrescreve calado o que uma pessoa digitou. Quando ele discorda de
+// um campo editado à mão, a proposta dele fica guardada no próprio candidato e
+// aparece aqui — e continua aqui se o navegador fechar no meio. Situação de
+// candidatura nunca chega neste bloco: é fato jurídico, entra direto e vira
+// alerta.
+function desenharDivergencias() {
+  const ROTULO = { partido: "Partido", numero_urna: "Número de urna", nome_urna: "Nome de urna" };
+  const pendentes = contas
+    .map((c) => [c, c.tse_snapshot?.pendente])
+    .filter(([, p]) => p && Object.keys(p).length);
+
+  document.getElementById("bloco-divergencias").innerHTML = !pendentes.length ? "" : `
+    <section class="bloco-cadastro divergencia">
+      <div class="bloco-head">
+        <span class="bloco-etiqueta divergencia">${ICONS.alert} O TSE discorda de ${pendentes.length === 1 ? "um cadastro" : `${pendentes.length} cadastros`}</span>
+      </div>
+      <p class="bloco-sub">
+        Estes campos foram editados à mão e a última sincronização trouxe outro valor.
+        Nada foi sobrescrito: escolha campo a campo. Ficando com o seu, o TSE para de
+        perguntar por este valor — e volta a perguntar se ele mudar de novo.
+      </p>
+      ${pendentes.map(([c, p]) => `
+        <div class="divergencia-conta">
+          <div class="divergencia-quem">
+            ${networkIcon(c.network)} <strong>${esc(c.display_name || c.handle)}</strong>
+            <span class="role-tag">${esc(c.handle)}</span>
+          </div>
+          ${Object.entries(p).map(([campo, valorTSE]) => `
+            <div class="divergencia-linha">
+              <span class="divergencia-campo">${esc(ROTULO[campo] ?? campo)}</span>
+              <span class="divergencia-valor meu">${esc(c[campo] ?? "vazio")}</span>
+              <span class="divergencia-seta">→</span>
+              <span class="divergencia-valor tse">${esc(valorTSE)}</span>
+              <button class="btn-primary" style="font-size:0.68rem; padding:0.2rem 0.6rem;"
+                      data-aceitar="${esc(c.id)}" data-campo="${esc(campo)}">Usar o do TSE</button>
+              <button class="btn-ghost" style="font-size:0.68rem; padding:0.2rem 0.6rem;"
+                      data-recusar="${esc(c.id)}" data-campo="${esc(campo)}">Manter o meu</button>
+            </div>`).join("")}
+        </div>`).join("")}
+    </section>`;
+}
+
+// ---------------------------------------------------------------- arquivados
+//
+// Arquivado não é apagado e não é escondido: continua listado, com a data em que
+// saiu, porque a série dele ainda conta até aquele dia. Sumir com a conta da tela
+// faria o painel parecer ter menos passado do que tem.
+function desenharArquivados() {
+  const linhas = arquivadas();
+  document.getElementById("bloco-arquivados").innerHTML = !linhas.length ? "" : `
+    <section class="bloco-cadastro">
+      <div class="bloco-head">
+        <span class="bloco-etiqueta">Arquivados — ${linhas.length}</span>
+      </div>
+      <p class="bloco-sub">
+        Fora da vitrine e fora dos rankings. A medição já coletada continua no banco e
+        continua contando até a data do arquivamento.
+      </p>
+      <div class="table-wrapper">
+        <table class="war-table">
+          <thead><tr><th>Rede</th><th>@</th><th>Nome</th><th>Arquivado em</th><th></th></tr></thead>
+          <tbody>
+            ${linhas.map((c) => `
+              <tr class="stale-row">
+                <td>${networkIcon(c.network)}</td>
+                <td><strong>${esc(c.handle)}</strong></td>
+                <td>${esc(c.display_name ?? "—")}</td>
+                <td style="font-family:var(--font-mono); font-size:0.72rem;">${esc(horaSP(c.arquivado_em))}</td>
+                <td><button class="btn-ghost" data-desarquivar="${esc(c.id)}">Trazer de volta</button></td>
+              </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+    </section>`;
 }
 
 // ---------------------------------------------------------------- eventos
@@ -335,6 +488,161 @@ function ligarEventos() {
       await recarregar();
     });
   }
+
+  for (const b of document.querySelectorAll("button[data-editar]")) {
+    b.addEventListener("click", () => { editando = b.dataset.editar; redesenharListas(); });
+  }
+  for (const b of document.querySelectorAll("button[data-cancelar]")) {
+    b.addEventListener("click", () => { editando = null; redesenharListas(); });
+  }
+  for (const b of document.querySelectorAll("button[data-salvar]")) {
+    b.addEventListener("click", () => salvarEdicao(b.dataset.salvar));
+  }
+  for (const b of document.querySelectorAll("button[data-remover]")) {
+    b.addEventListener("click", () => removerConta(b.dataset.remover));
+  }
+  for (const b of document.querySelectorAll("button[data-desarquivar]")) {
+    b.addEventListener("click", async () => {
+      await db.from("monitored_accounts").update({ arquivado_em: null }).eq("id", b.dataset.desarquivar);
+      await recarregar();
+    });
+  }
+  for (const b of document.querySelectorAll("button[data-aceitar]")) {
+    b.addEventListener("click", () => resolverDivergencia(b.dataset.aceitar, b.dataset.campo, true));
+  }
+  for (const b of document.querySelectorAll("button[data-recusar]")) {
+    b.addEventListener("click", () => resolverDivergencia(b.dataset.recusar, b.dataset.campo, false));
+  }
+}
+
+// Redesenha só as listas. Sair de uma edição não pode recarregar o banco: o
+// operador que clicou em Cancelar quer a linha de volta, não uma tela piscando.
+function redesenharListas() {
+  desenharBlocoCampanha();
+  desenharBlocoConcorrentes();
+  desenharArquivados();
+  ligarEventos();
+}
+
+// ---------------------------------------------------------------- editar conta
+//
+// O @ é o único campo cuja edição pode mentir. Trocar o @ de uma conta com série
+// é legítimo — candidato que muda de @ na véspera não pode zerar o histórico, e a
+// coluna `external_id` existe exatamente para isso. Mas colar o @ de OUTRA pessoa
+// funde duas séries numa só e produz um gráfico que nunca existiu, sem erro e sem
+// alerta. Por isso a confirmação diz o número na cara em vez de perguntar "tem
+// certeza?": o que protege não é o clique a mais, é saber o que está indo junto.
+async function salvarEdicao(id) {
+  const conta = contas.find((c) => c.id === id);
+  const linha = document.querySelector(`tr[data-linha="${id}"]`);
+  const msg = document.getElementById(`msg-edicao-${id}`);
+  if (!conta || !linha) return;
+
+  const val = (n) => linha.querySelector(`[name="${n}"]`)?.value ?? "";
+  const patch = {
+    handle: val("handle").trim(),
+    display_name: val("display_name").trim() || null,
+    uf: val("uf").trim().toUpperCase() || null,
+  };
+  if (conta.role !== "proprio") patch.role = val("role");
+
+  if (!patch.handle) {
+    msg.className = "msg-inline erro";
+    msg.textContent = "O @ não pode ficar vazio.";
+    return;
+  }
+
+  if (patch.handle !== conta.handle && temHistorico(conta)) {
+    const v = volume.get(conta.id);
+    const quanto = v?.medicoes != null
+      ? `${v.medicoes} ${v.medicoes === 1 ? "medição" : "medições"}${v.desde ? ` desde ${horaSP(v.desde)}` : ""}`
+      : "medições já coletadas";
+    const ok = confirm(
+      `Esta conta tem ${quanto}.\n\n` +
+      `Ao trocar ${conta.handle} por ${patch.handle}, essas medições continuam valendo para o novo @ — ` +
+      `a série não recomeça, ela segue.\n\n` +
+      `Se ${patch.handle} for outra pessoa, os dois históricos viram um só e o painel passa a mostrar ` +
+      `um gráfico que nunca existiu.\n\nConfirma a troca?`
+    );
+    if (!ok) return;
+  }
+
+  const { error } = await db.from("monitored_accounts").update(patch).eq("id", id);
+  if (error) {
+    msg.className = "msg-inline erro";
+    msg.textContent = error.code === "23505"
+      ? "Já existe outra conta com esse @ nessa rede."
+      : "Não foi possível salvar: " + error.message;
+    return;
+  }
+  editando = null;
+  await recarregar();
+}
+
+// ---------------------------------------------------------------- remover
+//
+// Duas ações no mesmo botão porque são a mesma intenção — "tira isto da minha
+// tela" — com consequências opostas. Sem coleta é lixo de digitação e apaga. Com
+// coleta é história e arquiva (inv. 1 e 9). A tela decide pelo volume; o banco
+// garante pela policy de delete, que recusa qualquer conta com medição.
+async function removerConta(id) {
+  const conta = contas.find((c) => c.id === id);
+  if (!conta) return;
+  const quem = conta.display_name || conta.handle;
+
+  if (!temHistorico(conta)) {
+    if (!confirm(`Remover ${quem} (${conta.handle})?\n\nEsta conta nunca coletou nada, então não há histórico a perder.`)) return;
+    const { error } = await db.from("monitored_accounts").delete().eq("id", id);
+    if (error) {
+      // A policy recusou: apareceu medição entre o desenho da tela e o clique.
+      // Arquivar é a resposta certa, não insistir no delete.
+      alert("Esta conta já tem medição e por isso não pode ser apagada. Ela será arquivada.");
+      await db.from("monitored_accounts").update({ arquivado_em: new Date().toISOString(), active: false }).eq("id", id);
+    }
+    await recarregar();
+    return;
+  }
+
+  const v = volume.get(conta.id);
+  const quanto = v?.medicoes != null ? `${v.medicoes} medições` : "medições já coletadas";
+  if (!confirm(
+    `Arquivar ${quem} (${conta.handle})?\n\n` +
+    `Sai da vitrine e dos rankings agora. As ${quanto} ficam no banco e continuam contando ` +
+    `no histórico até hoje — nada é apagado, e dá para trazer de volta depois.`
+  )) return;
+
+  await db.from("monitored_accounts")
+    .update({ arquivado_em: new Date().toISOString(), active: false }).eq("id", id);
+  await recarregar();
+}
+
+// ---------------------------------------------------------------- divergência
+//
+// Aceitar grava o valor do TSE. Recusar não grava nada no campo, mas registra a
+// recusa: sem isso a mesma pergunta voltaria a cada sincronização, e pergunta
+// repetida ensina o operador a clicar sem ler.
+async function resolverDivergencia(id, campo, aceitar) {
+  const conta = contas.find((c) => c.id === id);
+  if (!conta) return;
+  const snap = conta.tse_snapshot ?? {};
+  const valorTSE = snap.pendente?.[campo];
+  if (valorTSE === undefined) return;
+
+  const pendente = { ...(snap.pendente ?? {}) };
+  delete pendente[campo];
+
+  const patch = {
+    tse_snapshot: {
+      ...snap,
+      recusado: aceitar ? (snap.recusado ?? {}) : { ...(snap.recusado ?? {}), [campo]: valorTSE },
+      pendente: Object.keys(pendente).length ? pendente : null,
+    },
+  };
+  if (aceitar) patch[campo] = valorTSE;
+
+  const { error } = await db.from("monitored_accounts").update(patch).eq("id", id);
+  if (error) { alert("Não foi possível registrar a decisão: " + error.message); return; }
+  await recarregar();
 }
 
 async function cadastrarConta(ev, idMsg, fixos) {

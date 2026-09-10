@@ -242,3 +242,63 @@ export function resumirDesempenhoDePosts(posts, { topo = 6 } = {}) {
 
   return { melhores: ordenados.slice(0, topo), mediana, total: validos.length };
 }
+
+// ---------------------------------------------------------------- conteúdos por rede
+//
+// A galeria mostrava todos os posts numa grade só, ordenados por número cru. Isso
+// colocava lado a lado uma curtida de TikTok e uma de YouTube como se fossem a
+// mesma moeda — a mesma aritmética correta e factualmente falsa que a invariante
+// 12 proíbe entre contas de portes diferentes. Agrupar por rede não é organização
+// visual: é a condição para o número comparado significar alguma coisa.
+export const CRITERIOS_DESTAQUE = ["comentarios", "curtidas", "ataque"];
+
+// Por que o "sob ataque" é calculado DENTRO de cada rede e não no conjunto todo:
+// a heurística compara cada post com a mediana dos outros. Misturar redes na
+// mesma mediana faz a rede de maior volume definir o normal de todas, e some com
+// o post que está apanhando na rede pequena — exatamente o post que a campanha
+// precisa ver primeiro.
+export function organizarPorRede(posts, { criterio = "comentarios" } = {}) {
+  const porRede = new Map();
+  for (const p of posts ?? []) {
+    const rede = p.network || "desconhecida";
+    if (!porRede.has(rede)) porRede.set(rede, []);
+    porRede.get(rede).push(p);
+  }
+
+  const bandas = [];
+  for (const [rede, itens] of porRede.entries()) {
+    const sobAtaque = calcularSobAtaque(itens);
+    const idsSobAtaque = new Set(sobAtaque.map((p) => p.post_id));
+
+    let destaque = null;
+    let motivo = null;
+
+    if (criterio === "ataque") {
+      // Sem post sob ataque a faixa não inventa um destaque. "Nada apanhando
+      // nesta rede" é uma resposta; promover o menos ruim seria uma invenção.
+      destaque = sobAtaque[0] ?? null;
+      motivo = destaque ? "ataque" : null;
+    } else {
+      const campo = criterio === "curtidas" ? "likes" : "comments";
+      // Métrica ausente nunca ganha: null não é o maior nem o menor, é desconhecido.
+      const comValor = itens.filter((p) => typeof p[campo] === "number");
+      destaque = comValor.length
+        ? comValor.reduce((a, b) => (b[campo] > a[campo] ? b : a))
+        : null;
+      motivo = destaque ? criterio : null;
+    }
+
+    bandas.push({
+      rede,
+      total: itens.length,
+      destaque,
+      motivo,
+      idsSobAtaque,
+      outros: itens.filter((p) => p !== destaque),
+    });
+  }
+
+  // Rede com mais posts medidos primeiro. Ordem alfabética esconderia a rede que
+  // concentra a atividade atrás de uma que mal publica.
+  return bandas.sort((a, b) => b.total - a.total);
+}
