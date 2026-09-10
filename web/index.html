@@ -26,18 +26,18 @@ import {
   executarColetaRemota,
   AI_PROVIDERS,
   analisarTop5Comentarios, carregarConfigIA, mostrarToast,
-  carregarShareOfVoice, carregarRendimentoPorFormato, fraseDoDenominador
-} from "./shared.js?v=3.6";
+  carregarShareOfVoice, carregarRendimentoPorFormato, fraseDoDenominador,
+  rotuloFormatadoFormato, calcularEficienciaFormato
+} from "./shared.js?v=3.7";
 import { graficoBarras, graficoColunas, corDeCalor, fmtTaxa, fmtInteiro } from "./graficos.js?v=1.1";
 
 exigirLogin(async (alvo) => {
   // Consultas em paralelo para performance máxima e resiliência (M10: falha de uma não derruba o resto)
-  const [contas, saude, ranking, posts, dadosRegionais, diasDeSerie, campanhaRes] = await Promise.all([
+  // Consultas em paralelo para performance máxima e resiliência (M10: falha de uma não derruba o resto)
+  const [contasRes, saude, ranking, posts, dadosRegionais, diasDeSerie, campanhaRes] = await Promise.all([
     // Arquivada nao aparece na vitrine nem nos rankings: quem saiu da disputa
-    // parou de ser pareo. A medicao dela continua no banco e continua contando
-    // no historico ate a data do arquivamento (inv. 1 e 9) — o que sai e a
-    // presenca na tela, nunca o passado.
-    db.from("monitored_accounts").select("*").is("arquivado_em", null),
+    // parou de ser pareo. Filtramos no JS para resiliência caso a coluna ainda não exista no schema do banco.
+    db.from("monitored_accounts").select("*"),
     db.from("v_network_health").select("*"),
     db.from("v_normalized_ranking").select("*"),
     db.from("v_post_latest").select("*").order("published_at", { ascending: false }).limit(40),
@@ -46,6 +46,7 @@ exigirLogin(async (alvo) => {
     db.from("campanha").select("*").maybeSingle()
   ]);
 
+  const contas = (contasRes.data ?? []).filter((c) => !c.arquivado_em);
   const campanhaData = campanhaRes?.data || null;
 
   // A view devolve `taxa_de_mobilizacao` / `taxa_de_vaidade` / `posts`; a tela
@@ -101,32 +102,35 @@ exigirLogin(async (alvo) => {
   // Fatia da conversa e rendimento por formato (views da 0015). Consultas
   // independentes das de cima: se uma falhar, a outra secao continua na tela, e
   // quem falhou escreve ausencia — nunca zero (inv. 13).
-  const idsProprios = new Set((contas.data ?? []).filter((c) => c.role === "proprio").map((c) => c.id));
+  const idsProprios = new Set(contas.filter((c) => c.role === "proprio").map((c) => c.id));
   const [blocosSov, blocosFormatoTodos] = await Promise.all([
     carregarShareOfVoice(),
     carregarRendimentoPorFormato(),
   ]);
-  // Sem conta propria cadastrada mostramos todas: melhor o operador ver o dado de
-  // quem esta cadastrado do que uma secao vazia sem explicacao.
-  const blocosFormato = idsProprios.size
-    ? blocosFormatoTodos.filter((b) => idsProprios.has(b.account_id))
-    : blocosFormatoTodos;
+
+  // Ordenamos os blocos de formato priorizando a própria campanha primeiro, seguida dos adversários
+  const blocosFormato = [...blocosFormatoTodos].sort((a, b) => {
+    const ehProprioA = idsProprios.has(a.account_id) ? 1 : 0;
+    const ehProprioB = idsProprios.has(b.account_id) ? 1 : 0;
+    if (ehProprioA !== ehProprioB) return ehProprioB - ehProprioA;
+    return (b.posts_na_rede || 0) - (a.posts_na_rede || 0);
+  });
 
   alvo.innerHTML = `
-    ${renderizarAlertaSaude(saude.data, contas.data)}
-    ${renderizarVitrineCandidatos(contas.data, rankingNorm, campanhaData)}
-    ${renderizarTermometroExecutivo(rankingNorm, contas.data, saude.data, diasDeSerie, posts.data)}
+    ${renderizarAlertaSaude(saude.data, contas)}
+    ${renderizarVitrineCandidatos(contas, rankingNorm, campanhaData)}
+    ${renderizarTermometroExecutivo(rankingNorm, contas, saude.data, diasDeSerie, posts.data)}
     ${renderizarSecaoTop5Comentarios()}
-    ${renderizarSeletorConfronto(rankingNorm, contas.data)}
+    ${renderizarSeletorConfronto(rankingNorm, contas)}
     ${renderizarShareOfVoice(blocosSov)}
-    ${renderizarRendimentoPorFormato(blocosFormato)}
+    ${renderizarRendimentoPorFormato(blocosFormato, contas, rankingNorm)}
     ${renderizarSecaoRegional(dadosRegionais)}
     ${renderizarSecaoDemonstracaoIA()}
-    ${renderizarDesempenhoConteudo(posts.data, contas.data)}
-    ${renderizarGaleriaConteudos(posts.data, legendas, contas.data, sentimentos, comentariosPorPost, arranques, medianasArranque)}
+    ${renderizarDesempenhoConteudo(posts.data, contas)}
+    ${renderizarGaleriaConteudos(posts.data, legendas, contas, sentimentos, comentariosPorPost, arranques, medianasArranque)}
   `;
 
-  configurarInteracoes(alvo, rankingNorm, contas.data, posts.data, legendas, sentimentos, comentariosPorPost, arranques, medianasArranque);
+  configurarInteracoes(alvo, rankingNorm, contas, posts.data, legendas, sentimentos, comentariosPorPost, arranques, medianasArranque);
   configurarSecaoTop5Comentarios(alvo);
   configurarSecaoRegional(alvo, dadosRegionais);
   configurarDemonstracaoIA();
@@ -195,27 +199,92 @@ function renderizarShareOfVoice(blocos) {
 // nao chega aqui (a view ja a exclui), porque comparar um formato consigo mesmo e
 // uma comparacao inventada. O `n` anda colado no numero: mediana de 3 posts e uma
 // opiniao, nao uma medida.
-function renderizarRendimentoPorFormato(blocos) {
-  if (!blocos || blocos.length === 0) return "";
+function renderizarRendimentoPorFormato(blocos, contas = [], ranking = []) {
+  const mapaContas = new Map();
+  for (const c of (ranking || [])) {
+    if (c.account_id) mapaContas.set(String(c.account_id).toLowerCase(), c);
+  }
+  for (const c of (contas || [])) {
+    if (c.id) {
+      const chave = String(c.id).toLowerCase();
+      mapaContas.set(chave, { ...(mapaContas.get(chave) || {}), ...c });
+    }
+  }
+
+  if (!blocos || blocos.length === 0) {
+    return `
+      <section>
+        <div class="section-head">
+          <h3 class="section-title">${ICONS.barChart} Rendimento por Formato</h3>
+        </div>
+        <div class="account-card" style="padding:1.5rem; text-align:center; color:var(--text-muted); font-size:0.85rem;">
+          <p style="margin:0 0 0.5rem; color:var(--text-secondary); font-weight:600;">
+            Ainda não há múltiplos formatos medidos na mesma conta e rede.
+          </p>
+          <p style="margin:0; font-size:0.78rem;">
+            O cálculo de rendimento compara formatos (ex: ⚡ Shorts vs 🎬 Vídeos longos) dentro dos últimos 90 dias. Para garantir rigor estatístico, exige ao menos 2 formatos com posts medidos na mesma rede.
+          </p>
+        </div>
+      </section>
+    `;
+  }
 
   const corpo = blocos.map((b) => {
-    const itens = b.formatos.map((f) => ({
-      rotulo: f.format,
+    const conta = mapaContas.get(String(b.account_id || "").toLowerCase()) || {};
+    const handleCandidato = conta.handle ? (conta.handle.startsWith("@") ? conta.handle : "@" + conta.handle) : "";
+    const nomeCandidato = conta.display_name || handleCandidato || "Candidato";
+    const ehProprio = conta.role === "proprio" || b.role === "proprio";
+    const nomeRede = NOME_DA_REDE[b.rede] || b.rede.toUpperCase();
+
+    const ef = calcularEficienciaFormato(b.formatos, b.rede);
+
+    const itens = b.formatos.map((f, idx) => ({
+      rotulo: rotuloFormatadoFormato(f.format, b.rede),
       subtitulo: `${f.n} post${Number(f.n) === 1 ? "" : "s"} medido${Number(f.n) === 1 ? "" : "s"}`,
       valor: Number(f.mediana_interacoes),
+      destaque: idx === 0 && (ef.deltaPct === null || ef.deltaPct >= 1)
     }));
 
     const sf = b.sem_formato;
+
     return `
-      <div class="account-card" style="margin-bottom:1rem;">
-        <div class="section-head" style="margin-bottom:0.5rem;">
-          <h4 class="section-title" style="font-size:0.95rem;">
-            ${networkIcon(b.rede)} ${esc(NOME_DA_REDE[b.rede] || b.rede)}
-          </h4>
+      <div class="account-card" style="margin-bottom:1.25rem;">
+        <div class="section-head" style="margin-bottom:0.75rem; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+          <div style="display:flex; align-items:center; gap:0.6rem;">
+            <div style="display:flex; align-items:center; justify-content:center; width:34px; height:34px; border-radius:var(--radius-sm); background:var(--surface-sunken);">
+              ${networkIcon(b.rede)}
+            </div>
+            <div>
+              <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+                <strong style="font-size:0.96rem; color:var(--text-primary);">${esc(nomeCandidato)}</strong>
+                ${handleCandidato ? `<span style="font-size:0.8rem; color:var(--text-muted);">${esc(handleCandidato)}</span>` : ""}
+                <span class="badge-partido" style="font-size:0.68rem; padding:0.12rem 0.45rem;">${esc(nomeRede)}</span>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:0.4rem;">
+            <span class="badge-partido" style="font-size:0.72rem; ${ehProprio ? 'background:rgba(16,185,129,0.12); color:#10b981; border-color:rgba(16,185,129,0.3);' : 'background:rgba(239,68,68,0.1); color:#ef4444; border-color:rgba(239,68,68,0.25);'}">
+              ${ehProprio ? "★ Sua Campanha" : "⚔️ Adversário"}
+            </span>
+            ${ef.badge ? `<span class="badge-partido" style="font-size:0.72rem; background:rgba(99,102,241,0.12); color:#818cf8; border-color:rgba(99,102,241,0.3); font-weight:700;">${esc(ef.badge)}</span>` : ""}
+          </div>
         </div>
-        ${graficoBarras({ itens, formatar: (v) => fmtInteiro(Math.round(v)) })}
+
+        ${ef.frase ? `
+          <div style="font-size:0.82rem; color:var(--text-secondary); background:rgba(99,102,241,0.06); border-left:3px solid #6366f1; padding:0.5rem 0.75rem; border-radius:0 var(--radius-sm) var(--radius-sm) 0; margin-bottom:0.85rem; line-height:1.4;">
+            ${ef.frase}
+          </div>
+        ` : ""}
+
+        ${graficoBarras({
+          itens,
+          formatar: (v) => fmtInteiro(Math.round(v)) + " interações",
+          corDestaque: "#10b981",
+          cor: "#6366f1"
+        })}
+
         ${sf ? `<p style="color:var(--text-muted); font-size:0.78rem; margin-top:0.6rem;">
-            ${sf.n} post sem formato identificado pelo coletor — fora da comparacao acima, nao somado a nenhum formato.
+            ${sf.n} post sem formato identificado pelo coletor — fora da comparação acima, não somado a nenhum formato.
           </p>` : ""}
       </div>`;
   }).join("");
@@ -225,10 +294,10 @@ function renderizarRendimentoPorFormato(blocos) {
       <div class="section-head">
         <h3 class="section-title">${ICONS.barChart} Rendimento por Formato</h3>
       </div>
-      <p style="color:var(--text-muted); font-size:0.8rem; margin:-0.25rem 0 0.75rem;">
-        Mediana de curtidas + comentarios por post, nos ultimos 90 dias. Comparavel
-        so dentro da mesma rede: <em>reel</em> e do Instagram e <em>short</em> e do
-        YouTube, e o TikTok grava <em>video</em> em tudo que publica.
+      <p style="color:var(--text-muted); font-size:0.8rem; margin:-0.25rem 0 0.85rem;">
+        Mediana de interações (curtidas + comentários) por post nos últimos 90 dias. Comparável
+        apenas dentro da mesma conta e da mesma rede: <em>Reels</em> e <em>Fotos/Carrosséis</em> no Instagram,
+        e <em>Shorts</em> vs <em>Vídeos longos</em> no YouTube.
       </p>
       ${corpo}
     </section>`;

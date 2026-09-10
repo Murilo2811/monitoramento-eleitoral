@@ -410,3 +410,157 @@ export function montarRendimentoPorFormato(linhas, accountId = null) {
 
   return blocos.sort((a, b) => b.posts_na_rede - a.posts_na_rede);
 }
+
+// ---------------------------------------------------------------- ranking normalizado
+
+/**
+ * Traduz uma linha de ranking (view ou função) para os nomes que a tela usa.
+ *
+ * `taxa_de_mobilizacao_aprox` entra como alternativa porque Instagram e YouTube não
+ * expõem compartilhamento público — lá a mobilização é aproximada por comentário, e
+ * `mobilizacao_e_completa` diz qual das duas é.
+ *
+ * Estava solto dentro do index.html. Passou para cá quando o relatório em PDF
+ * precisou da mesma tradução: duas cópias divergem, e divergir aqui faria a tela e o
+ * relatório discordarem sobre o mesmo número — sem nenhum erro visível nos dois.
+ *
+ * `mobilizacao_pct` e `vaidade_pct` preservam null: ausência de taxa não é taxa zero
+ * (inv. 2, 7 e 13).
+ */
+export function normalizarRanking(linhas) {
+  return (linhas ?? []).map((r) => ({
+    ...r,
+    mobilizacao_pct: r.taxa_de_mobilizacao ?? r.taxa_de_mobilizacao_aprox ?? null,
+    vaidade_pct: r.taxa_de_vaidade ?? null,
+  }));
+}
+
+// ---------------------------------------------------------------- formatadores
+//
+// Estavam no shared.js, que importa o cliente do Supabase de uma URL. Isso tornava
+// impossível testá-los no Node e impossível reaproveitá-los em qualquer módulo que
+// não fosse o painel. Aqui não há import nenhum — é o que permite ao teste do
+// relatório renderizar HTML de verdade sem servidor, sem rede e sem banco.
+
+const FUSO = "America/Sao_Paulo";
+const HORAS_ATE_ENVELHECER = 26; // § 7: dado com mais de 26h aparece esmaecido
+
+// Todo texto que vem do banco passa por aqui antes de virar HTML. Legenda de
+// vídeo é escrita por terceiro; sem escapar, um título com <script> executaria
+// dentro do painel da campanha.
+export function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+  ));
+}
+
+// Invariante 4: UTC no banco, America/Sao_Paulo só na tela.
+export function horaSP(iso) {
+  if (!iso) return null;
+  return new Date(iso).toLocaleString("pt-BR", {
+    timeZone: FUSO, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+  });
+}
+
+export function horasAtras(iso) {
+  if (!iso) return Infinity;
+  return (Date.now() - new Date(iso).getTime()) / 3_600_000;
+}
+
+export function estaVelho(iso) {
+  return horasAtras(iso) > HORAS_ATE_ENVELHECER;
+}
+
+// Invariante 7 / M11: ausência de dado NUNCA é renderizada como zero.
+export function num(v, { sufixo = "" } = {}) {
+  if (v === null || v === undefined) {
+    return '<span class="sem-dados" title="Sem dado coletado — diferente de zero">sem dados</span>';
+  }
+  return esc(Number(v).toLocaleString("pt-BR")) + esc(sufixo);
+}
+
+export function taxa(v) {
+  if (v === null || v === undefined) {
+    return '<span class="sem-dados" title="Sem dado coletado — diferente de zero">sem dados</span>';
+  }
+  return (Number(v) * 100).toFixed(2).replace(".", ",") + "%";
+}
+
+/**
+ * Traduz o formato técnico do banco para um rótulo amigável com ícone contextual.
+ */
+export function rotuloFormatadoFormato(format, network = "") {
+  const f = String(format || "").toLowerCase().trim();
+  const net = String(network || "").toLowerCase().trim();
+
+  if (f === "short") return "⚡ Short";
+  if (f === "reel") return "⚡ Reel";
+  if (f === "video") {
+    if (net === "youtube") return "🎬 Vídeo Longo";
+    return "🎬 Vídeo";
+  }
+  if (f === "photo" || f === "foto") return "🖼️ Foto";
+  if (f === "carousel" || f === "carrossel") return "📑 Carrossel";
+  if (!f) return "📄 Sem Formato";
+  return `📄 ${f.charAt(0).toUpperCase() + f.slice(1)}`;
+}
+
+/**
+ * Calcula a eficiência do formato líder em relação ao 2º colocado.
+ * Retorna { temComparacao, deltaPct, lider, vice, frase, badge }
+ */
+export function calcularEficienciaFormato(formatos = [], network = "") {
+  if (!formatos || formatos.length < 2) {
+    return {
+      temComparacao: false,
+      deltaPct: null,
+      lider: formatos?.[0] || null,
+      vice: null,
+      frase: null,
+      badge: null
+    };
+  }
+
+  const lider = formatos[0];
+  const vice = formatos[1];
+  const m1 = Number(lider.mediana_interacoes) || 0;
+  const m2 = Number(vice.mediana_interacoes) || 0;
+
+  const nomeLider = rotuloFormatadoFormato(lider.format, network);
+  const nomeVice = rotuloFormatadoFormato(vice.format, network);
+
+  if (m2 <= 0) {
+    return {
+      temComparacao: true,
+      deltaPct: null,
+      lider,
+      vice,
+      frase: `${nomeLider} é o único formato com interações registradas nesta conta.`,
+      badge: "🏆 Líder em Interações"
+    };
+  }
+
+  const delta = ((m1 - m2) / m2) * 100;
+  const deltaPct = Math.round(delta * 10) / 10;
+
+  if (deltaPct >= 1) {
+    const formatadoDelta = deltaPct % 1 === 0 ? deltaPct.toFixed(0) : deltaPct.toFixed(1).replace(".", ",");
+    return {
+      temComparacao: true,
+      deltaPct,
+      lider,
+      vice,
+      frase: `💡 <strong>${nomeLider}</strong> gera <strong>+${formatadoDelta}%</strong> mais interações por post que <strong>${nomeVice}</strong> nesta conta.`,
+      badge: `🏆 Mais Eficiente (+${formatadoDelta}%)`
+    };
+  }
+
+  return {
+    temComparacao: true,
+    deltaPct: 0,
+    lider,
+    vice,
+    frase: `⚖️ <strong>${nomeLider}</strong> e <strong>${nomeVice}</strong> apresentam rendimento equivalente nesta conta.`,
+    badge: "⚖️ Rendimento Equivalente"
+  };
+}

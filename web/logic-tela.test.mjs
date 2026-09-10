@@ -243,6 +243,8 @@ import {
   montarShareOfVoice,
   fraseDoDenominador,
   montarRendimentoPorFormato,
+  rotuloFormatadoFormato,
+  calcularEficienciaFormato,
 } from "./logic-tela.js";
 {
   // Linhas como a v_share_of_voice devolve: numeric vem do Postgres como string.
@@ -320,6 +322,31 @@ import {
     fmt({ account_id: "B", network: "youtube", format: "video", mediana_interacoes: "2", n: 1, formatos_na_rede: 2 }),
   ], "A");
   assert.equal(outraConta.length, 0);
+
+  // --- rótulo contextual e identidade visual de formatos
+  assert.equal(rotuloFormatadoFormato("short", "youtube"), "⚡ Short");
+  assert.equal(rotuloFormatadoFormato("reel", "instagram"), "⚡ Reel");
+  assert.equal(rotuloFormatadoFormato("video", "youtube"), "🎬 Vídeo Longo");
+  assert.equal(rotuloFormatadoFormato("foto", "instagram"), "🖼️ Foto");
+  assert.equal(rotuloFormatadoFormato("carousel", "instagram"), "📑 Carrossel");
+  assert.equal(rotuloFormatadoFormato(null), "📄 Sem Formato");
+
+  // --- cálculo de eficiência comparativa de formatos
+  const efLider = calcularEficienciaFormato(yt.formatos, "youtube");
+  assert.equal(efLider.temComparacao, true);
+  assert.equal(efLider.deltaPct, 285);
+  assert.ok(efLider.badge.includes("+285%"));
+  assert.ok(efLider.frase.includes("⚡ Short"));
+  assert.ok(efLider.frase.includes("🎬 Vídeo Longo"));
+
+  const efEmpate = calcularEficienciaFormato([
+    { format: "short", mediana_interacoes: 100 },
+    { format: "video", mediana_interacoes: 100 }
+  ], "youtube");
+  assert.equal(efEmpate.deltaPct, 0);
+  assert.equal(efEmpate.badge, "⚖️ Rendimento Equivalente");
+
+  assert.equal(calcularEficienciaFormato([{ format: "video", mediana_interacoes: 50 }]).temComparacao, false);
 }
 
 console.log("share of voice + formato: todos os casos passaram.");

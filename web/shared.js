@@ -16,49 +16,11 @@ export { AI_PROVIDERS, carregarConfigIA, salvarConfigIA, testarConexaoIA, buscar
 
 export const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-const FUSO = "America/Sao_Paulo";
-const HORAS_ATE_ENVELHECER = 26; // § 7: dado com mais de 26h aparece esmaecido
-
-// Todo texto que vem do banco passa por aqui antes de virar HTML. Legenda de
-// vídeo é escrita por terceiro; sem escapar, um título com <script> executaria
-// dentro do painel da campanha.
-export function esc(s) {
-  return String(s ?? "").replace(/[&<>"']/g, (c) => (
-    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
-  ));
-}
-
-// Invariante 4: UTC no banco, America/Sao_Paulo só na tela.
-export function horaSP(iso) {
-  if (!iso) return null;
-  return new Date(iso).toLocaleString("pt-BR", {
-    timeZone: FUSO, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
-  });
-}
-
-export function horasAtras(iso) {
-  if (!iso) return Infinity;
-  return (Date.now() - new Date(iso).getTime()) / 3_600_000;
-}
-
-export function estaVelho(iso) {
-  return horasAtras(iso) > HORAS_ATE_ENVELHECER;
-}
-
-// Invariante 7 / M11: ausência de dado NUNCA é renderizada como zero.
-export function num(v, { sufixo = "" } = {}) {
-  if (v === null || v === undefined) {
-    return '<span class="sem-dados" title="Sem dado coletado — diferente de zero">sem dados</span>';
-  }
-  return esc(Number(v).toLocaleString("pt-BR")) + esc(sufixo);
-}
-
-export function taxa(v) {
-  if (v === null || v === undefined) {
-    return '<span class="sem-dados" title="Sem dado coletado — diferente de zero">sem dados</span>';
-  }
-  return (Number(v) * 100).toFixed(2).replace(".", ",") + "%";
-}
+// Os formatadores (esc, horaSP, horasAtras, estaVelho, num, taxa) moraram aqui até o
+// relatório em PDF precisar deles fora do navegador. Este arquivo importa o cliente
+// do Supabase de uma URL, o que impede o Node de carregá-lo — então eles passaram
+// para o logic-tela.js, que não importa nada, e voltam reexportados logo abaixo.
+// Quem consome (index.html, cadastro.html, relatorio.html) não muda uma linha.
 
 // SVGs Oficiais das Plataformas e Ícones Lucide (Sem Emojis)
 export const ICONS = {
@@ -115,8 +77,24 @@ import {
   montarShareOfVoice,
   fraseDoDenominador,
   montarRendimentoPorFormato,
-} from "./logic-tela.js?v=1.1";
+  rotuloFormatadoFormato,
+  calcularEficienciaFormato,
+  normalizarRanking,
+  esc,
+  horaSP,
+  horasAtras,
+  estaVelho,
+  num,
+  taxa,
+} from "./logic-tela.js?v=1.3";
 export {
+  normalizarRanking,
+  esc,
+  horaSP,
+  horasAtras,
+  estaVelho,
+  num,
+  taxa,
   DIAS_PARA_VEREDITO_SEMANAL,
   MIN_POSTS_PARA_MEDIANA,
   PISO_SENTIMENTO,
@@ -134,6 +112,8 @@ export {
   montarShareOfVoice,
   fraseDoDenominador,
   montarRendimentoPorFormato,
+  rotuloFormatadoFormato,
+  calcularEficienciaFormato,
 };
 
 export async function carregarDiasDeSerie() {
@@ -375,6 +355,15 @@ function montarShell(session, aoEntrar) {
           <a id="btn-abrir-drawer" href="./cadastro.html" class="btn-ghost"
              style="text-decoration:none;" title="Cadastrar, editar e arquivar candidatos">
             ${ICONS.settings} Contas & Alvos
+          </a>
+
+          <!-- Nova aba de propósito: o relatório é um documento fechado no tempo, e
+               perder o painel ao vivo para gerá-lo seria trocar a ferramenta de
+               trabalho pela peça de entrega. -->
+          <a id="btn-relatorio" href="./relatorio.html" target="_blank" rel="noopener"
+             class="btn-ghost" style="text-decoration:none;"
+             title="Gerar relatório do período em PDF para enviar ao partido">
+            ${ICONS.barChart} Relatório
           </a>
 
           <div class="user-profile">
