@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Monitor de Engajamento Eleitoral — War Room</title>
-  <link rel="stylesheet" href="./style.css?v=3.3">
+  <link rel="stylesheet" href="./style.css?v=3.4">
 </head>
 <body>
 <div id="app"></div>
@@ -16,14 +16,19 @@ import {
   QUADRANTE_CONFIG, pctTerritorio, carregarDadosRegionais, carregarMunicipiosRegiao,
   resumirSentimento, compararArranque,
   agruparPorComparabilidade, resumirDesempenhoDePosts, taxaEhExibivel,
-  executarColetaRemota
-} from "./shared.js?v=3.3";
+  executarColetaRemota,
+  analisarTop5Comentarios, carregarConfigIA, mostrarToast
+} from "./shared.js?v=3.4";
 import { graficoBarras, graficoColunas, corDeCalor, fmtTaxa, fmtInteiro } from "./graficos.js?v=1.0";
 
 exigirLogin(async (alvo) => {
   // Consultas em paralelo para performance máxima e resiliência (M10: falha de uma não derruba o resto)
   const [contas, saude, ranking, posts, dadosRegionais, diasDeSerie, campanhaRes] = await Promise.all([
-    db.from("monitored_accounts").select("*"),
+    // Arquivada nao aparece na vitrine nem nos rankings: quem saiu da disputa
+    // parou de ser pareo. A medicao dela continua no banco e continua contando
+    // no historico ate a data do arquivamento (inv. 1 e 9) — o que sai e a
+    // presenca na tela, nunca o passado.
+    db.from("monitored_accounts").select("*").is("arquivado_em", null),
     db.from("v_network_health").select("*"),
     db.from("v_normalized_ranking").select("*"),
     db.from("v_post_latest").select("*").order("published_at", { ascending: false }).limit(40),
@@ -88,6 +93,7 @@ exigirLogin(async (alvo) => {
     ${renderizarAlertaSaude(saude.data, contas.data)}
     ${renderizarVitrineCandidatos(contas.data, rankingNorm, campanhaData)}
     ${renderizarTermometroExecutivo(rankingNorm, contas.data, saude.data, diasDeSerie, posts.data)}
+    ${renderizarSecaoTop5Comentarios()}
     ${renderizarSeletorConfronto(rankingNorm, contas.data)}
     ${renderizarSecaoRegional(dadosRegionais)}
     ${renderizarSecaoDemonstracaoIA()}
@@ -96,6 +102,7 @@ exigirLogin(async (alvo) => {
   `;
 
   configurarInteracoes(alvo, rankingNorm, contas.data, posts.data, legendas, sentimentos, comentariosPorPost, arranques, medianasArranque);
+  configurarSecaoTop5Comentarios(alvo);
   configurarSecaoRegional(alvo, dadosRegionais);
   configurarDemonstracaoIA();
   configurarAbasEMapa(alvo);
@@ -116,9 +123,9 @@ function renderizarAlertaSaude(saude, contas) {
         <span style="color:var(--status-danger); display:flex;">${ICONS.alert}</span>
         <span>Atenção: Coleta com falha consecutiva em <strong>${esc(quebradas.map((q) => q.network).join(", "))}</strong>. Dados podem estar desatualizados há mais de um ciclo.</span>
       </div>
-      <button class="btn-ghost" onclick="document.getElementById('btn-abrir-drawer').click()" style="color:#fca5a5; border-color:rgba(239,68,68,0.4);">
+      <a href="./cadastro.html" class="btn-ghost" style="text-decoration:none; color:#fca5a5; border-color:rgba(239,68,68,0.4);">
         Verificar
-      </button>
+      </a>
     </div>
   `;
 }
@@ -241,6 +248,105 @@ function renderizarTermometroExecutivo(ranking, contas, saude, diasDeSerie, post
   `;
 }
 
+// ---------------------------------------------------------------- Top 5 Comentários Estratégicos
+function renderizarSecaoTop5Comentarios() {
+  const cacheStr = localStorage.getItem("warroom_top5_analise");
+  let dados = null;
+  if (cacheStr) {
+    try { dados = JSON.parse(cacheStr); } catch (e) {}
+  }
+
+  const itens = dados?.itens || [];
+  const engine = dados?.engine || "";
+  const dataProc = dados?.processadoEm ? horaSP(dados.processadoEm) : null;
+
+  return `
+    <section class="top-comments-section">
+      <div class="top-comments-head">
+        <div class="top-comments-title-block">
+          <span class="badge-urna" style="font-size:0.65rem; background:rgba(56,189,248,0.12); color:#38bdf8; border-color:rgba(56,189,248,0.3);">
+            INTELIGÊNCIA QUALITATIVA
+          </span>
+          <h3>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            Top 5 Comentários Mais Relevantes do Candidato
+          </h3>
+          <p>
+            Síntese executiva dos comentários mais críticos, dúvidas e oportunidades da base e da oposição, sem retenção de dados pessoais (LGPD/Invariante 10).
+          </p>
+        </div>
+
+        <div class="top-comments-actions">
+          ${dataProc ? `<span style="font-size:0.72rem; color:var(--text-muted); font-family:var(--font-mono);">Última análise: ${esc(dataProc)} (${esc(engine)})</span>` : ""}
+          <button id="btn-coletar-comentarios-top5" class="btn-sync-section" title="Buscar novos comentários no YouTube">
+            ${ICONS.refresh} Coletar Comentários
+          </button>
+          <button id="btn-analisar-top5" class="btn-primary" style="padding:0.4rem 0.95rem; font-size:0.78rem;" title="Disparar motor de IA para classificar os 5 mais relevantes">
+            ${ICONS.cpu} Analisar com I.A.
+          </button>
+        </div>
+      </div>
+
+      <div id="top5-comments-container">
+        ${renderizarGridTop5(itens)}
+      </div>
+    </section>
+  `;
+}
+
+function renderizarGridTop5(itens) {
+  if (!itens || !itens.length) {
+    return `
+      <div class="top-comments-empty">
+        <p style="font-size:0.9rem; font-weight:600; color:#fff; margin-bottom:0.35rem;">Nenhuma análise estratégica gerada ainda</p>
+        <p style="font-size:0.78rem; max-width:500px; margin:0 auto 1rem; color:var(--text-muted);">
+          Clique em "Analisar com I.A." para processar os comentários dos vídeos da candidatura e identificar os 5 pontos de maior impacto político.
+        </p>
+      </div>
+    `;
+  }
+
+  const rotulosCat = {
+    crise_ataque: { nome: "🚨 Crise / Fake News", classe: "cat-crise" },
+    cobranca_duvida: { nome: "❓ Cobrança / Dúvida", classe: "cat-cobranca" },
+    regional: { nome: "📍 Pauta Regional", classe: "cat-regional" },
+    apoio_forte: { nome: "🔥 Apoio Qualificado", classe: "cat-apoio" },
+    sugestao: { nome: "💡 Sugestão / Ideia", classe: "cat-sugestao" },
+  };
+
+  return `
+    <div class="top-comments-grid">
+      ${itens.map((item) => {
+        const catInfo = rotulosCat[item.categoria] || { nome: item.categoria, classe: "cat-cobranca" };
+        return `
+          <div class="top-comment-card">
+            <div class="top-comment-top">
+              <span class="top-comment-rank rank-${item.ranking}">#${item.ranking}</span>
+              <span class="top-comment-category ${catInfo.classe}">${esc(catInfo.nome)}</span>
+            </div>
+
+            <p class="top-comment-resumo">${esc(item.resumo)}</p>
+
+            <div class="top-comment-action-block">
+              <span class="top-comment-action-label">Ação Tática Recomendada</span>
+              <span class="top-comment-action-text">${esc(item.acao_recomendada)}</span>
+            </div>
+
+            <div class="top-comment-footer">
+              <span>Sentimento: <strong style="text-transform:capitalize;">${esc(item.sentimento)}</strong></span>
+              ${item.url && item.url !== "#" ? `
+                <a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer" class="top-comment-link">
+                  Ver original ↗
+                </a>
+              ` : `<span>Fonte oficial</span>`}
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
 // ---------------------------------------------------------------- Seção de Confronto
 function renderizarSeletorConfronto(ranking, contas) {
   if (!ranking || ranking.length === 0) {
@@ -254,9 +360,9 @@ function renderizarSeletorConfronto(ranking, contas) {
           <p style="color:var(--text-muted); font-size:0.85rem; max-width:480px; margin:0 auto 1.25rem;">
             Cadastre as contas de YouTube no botão superior direito ou execute a primeira coleta para ver a comparação em tempo real.
           </p>
-          <button class="btn-primary" onclick="document.getElementById('btn-abrir-drawer').click()" style="margin:0 auto;">
+          <a href="./cadastro.html" class="btn-primary" style="text-decoration:none; margin:0 auto;">
             ${ICONS.settings} Cadastrar Contas Agora
-          </button>
+          </a>
         </div>
       </section>
     `;
@@ -714,7 +820,67 @@ function configurarInteracoes(alvo, ranking, contas, posts, legendas, sentimento
   btnSyncTseVitrine?.addEventListener("click", async () => {
     await executarColetaRemota("tse", btnSyncTseVitrine);
   });
+}
 
+// ---------------------------------------------------------------- Interações Top 5 Comentários
+function configurarSecaoTop5Comentarios(alvo) {
+  const btnAnalisar = document.getElementById("btn-analisar-top5");
+  const btnColetar = document.getElementById("btn-coletar-comentarios-top5");
+  const container = document.getElementById("top5-comments-container");
+
+  btnColetar?.addEventListener("click", async () => {
+    try {
+      await executarColetaRemota("comentarios", btnColetar);
+      mostrarToast("Comentários atualizados com sucesso. Iniciando análise...", "info", 2500);
+      if (btnAnalisar) btnAnalisar.click();
+    } catch (e) {
+      mostrarToast("Erro ao coletar comentários: " + e.message, "error", 4000);
+    }
+  });
+
+  btnAnalisar?.addEventListener("click", async () => {
+    if (btnAnalisar) {
+      btnAnalisar.disabled = true;
+      const svg = btnAnalisar.querySelector("svg");
+      if (svg) svg.classList.add("anim-spin");
+    }
+    mostrarToast("Buscando comentários na fila e acionando Motor de I.A...", "info", 3000);
+
+    try {
+      // 1. Busca comentários da fila local
+      const resFila = await fetch("/api/comentarios-fila");
+      const dataFila = await resFila.json();
+
+      if (!dataFila.ok || !dataFila.comentarios?.length) {
+        throw new Error("Nenhum comentário na fila. Clique em 'Coletar Comentários' primeiro.");
+      }
+
+      // 2. Lê a configuração de IA atual do usuário
+      const configIA = carregarConfigIA();
+
+      // 3. Executa a análise com o modelo
+      const analise = await analisarTop5Comentarios(dataFila.comentarios, configIA);
+
+      // 4. Salva no cache local para persistir no War Room
+      localStorage.setItem("warroom_top5_analise", JSON.stringify(analise));
+
+      // 5. Atualiza a tela
+      if (container) {
+        container.innerHTML = renderizarGridTop5(analise.itens);
+      }
+
+      mostrarToast(`✓ Top 5 comentários classificados com sucesso via ${analise.engine}!`, "success", 4000);
+    } catch (err) {
+      console.error("Erro na análise dos Top 5 comentários:", err);
+      mostrarToast(`Falha na análise: ${err.message}`, "error", 5000);
+    } finally {
+      if (btnAnalisar) {
+        btnAnalisar.disabled = false;
+        const svg = btnAnalisar.querySelector("svg");
+        if (svg) svg.classList.remove("anim-spin");
+      }
+    }
+  });
 }
 
 // ---------------------------------------------------------------- Laboratório de Demonstração de IA

@@ -8,10 +8,11 @@ import {
   salvarConfigIA,
   testarConexaoIA,
   buscarModelosDoProvedor,
-  analisarAmostraPolitica
-} from "./ai-service.js?v=2.6";
+  analisarAmostraPolitica,
+  analisarTop5Comentarios
+} from "./ai-service.js?v=2.7";
 
-export { AI_PROVIDERS, carregarConfigIA, salvarConfigIA, testarConexaoIA, buscarModelosDoProvedor, analisarAmostraPolitica };
+export { AI_PROVIDERS, carregarConfigIA, salvarConfigIA, testarConexaoIA, buscarModelosDoProvedor, analisarAmostraPolitica, analisarTop5Comentarios };
 
 export const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -347,9 +348,10 @@ function montarShell(session, aoEntrar) {
             <span id="ai-active-label">Gemini 2.5 Flash</span>
           </div>
 
-          <button id="btn-abrir-drawer" class="btn-ghost" title="Gerenciar contas monitoradas">
+          <a id="btn-abrir-drawer" href="./cadastro.html" class="btn-ghost"
+             style="text-decoration:none;" title="Cadastrar, editar e arquivar candidatos">
             ${ICONS.settings} Contas & Alvos
-          </button>
+          </a>
 
           <div class="user-profile">
             <button id="sair" class="btn-ghost" style="padding:0.35rem 0.55rem; color:var(--text-muted);" title="Encerrar sessão">
@@ -541,111 +543,7 @@ function montarShell(session, aoEntrar) {
       </div>
     </div>
 
-    <!-- Drawer Lateral para Gestão de Contas sem sair do dashboard -->
-    <div id="drawer-backdrop" class="drawer-backdrop"></div>
-    <aside id="drawer-panel" class="drawer-panel">
-      <div class="drawer-header">
-        <h2 class="drawer-title">Configuração de Alvos</h2>
-        <button id="btn-fechar-drawer" class="btn-ghost" style="border:none; padding:0.4rem;">${ICONS.close}</button>
-      </div>
-      <div class="drawer-body">
-        <div class="form-card">
-          <h3 style="font-size:0.9rem; font-weight:700; color:#fff;">Adicionar Novo Canal / Perfil</h3>
-          <p style="font-size:0.78rem; color:var(--text-muted);">
-            A coleta do YouTube ocorre a cada 3h sem terminal.
-          </p>
-          <form id="form-drawer-nova-conta" style="display:flex; flex-direction:column; gap:0.85rem;">
-            <div class="form-row">
-              <label>Rede Social</label>
-              <select class="form-select" name="network" required>
-                <option value="youtube">YouTube (API Oficial Ativa)</option>
-                <option value="instagram">Instagram (Apify — Fase 1)</option>
-                <option value="tiktok">TikTok (Apify — Fase 1)</option>
-                <option value="x">X / Twitter (Fase 2)</option>
-                <option value="facebook">Facebook (Fase 2)</option>
-              </select>
-            </div>
-            <div class="form-row">
-              <label>@ do Canal ou ID</label>
-              <input class="form-input" name="handle" required placeholder="@candidatoficial">
-            </div>
-            <div class="form-row">
-              <label>Nome de Exibição</label>
-              <input class="form-input" name="display_name" placeholder="Dep. Fulano de Tal">
-            </div>
-            <div class="form-row">
-              <label>Papel Estratégico</label>
-              <select class="form-select" name="role" required>
-                <option value="proprio">Nossa conta (Candidato Principal)</option>
-                <option value="par">Par (Mesmo porte, mesma disputa)</option>
-                <option value="lider">Líder (Referência de teto)</option>
-                <option value="mesmo_eleitor">Mesmo Eleitor (Disputa a mesma base)</option>
-              </select>
-            </div>
-            <div class="form-row">
-              <label>UF</label>
-              <input class="form-input" name="uf" maxlength="2" placeholder="SP" style="width:5rem; text-transform:uppercase;">
-            </div>
-            <button type="submit" class="btn-primary" style="justify-content:center; margin-top:0.35rem;">
-              Salvar Conta Monitorada
-            </button>
-            <p id="drawer-msg-erro" style="color:var(--status-danger); font-size:0.75rem; min-height:1em;"></p>
-          </form>
-        </div>
-
-        <div>
-          <h3 style="font-size:0.85rem; font-weight:700; color:var(--text-secondary); text-transform:uppercase; margin-bottom:0.75rem;">
-            Contas Cadastradas no Sistema
-          </h3>
-          <div id="drawer-lista-contas" style="display:flex; flex-direction:column; gap:0.6rem;">
-            <p style="font-size:0.8rem; color:var(--text-muted);">Carregando contas…</p>
-          </div>
-        </div>
-      </div>
-    </aside>`;
-
-  // Ações do Drawer
-  const backdrop = document.getElementById("drawer-backdrop");
-  const panel = document.getElementById("drawer-panel");
-  const btnAbrir = document.getElementById("btn-abrir-drawer");
-  const btnFechar = document.getElementById("btn-fechar-drawer");
-
-  const abrirDrawer = () => {
-    backdrop.classList.add("open");
-    panel.classList.add("open");
-    carregarContasDrawer();
-  };
-  const fecharDrawer = () => {
-    backdrop.classList.remove("open");
-    panel.classList.remove("open");
-  };
-
-  btnAbrir.addEventListener("click", abrirDrawer);
-  btnFechar.addEventListener("click", fecharDrawer);
-  backdrop.addEventListener("click", fecharDrawer);
-
-  document.getElementById("form-drawer-nova-conta").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const f = Object.fromEntries(new FormData(ev.target));
-    const msg = document.getElementById("drawer-msg-erro");
-
-    f.handle = f.handle.trim();
-    f.uf = (f.uf || "").trim().toUpperCase() || null;
-    f.display_name = f.display_name.trim() || null;
-
-    const { error } = await db.from("monitored_accounts").insert(f);
-    if (error) {
-      msg.textContent = error.code === "23505"
-        ? "Essa conta já está cadastrada nessa rede."
-        : "Erro ao cadastrar: " + error.message;
-      return;
-    }
-    ev.target.reset();
-    msg.textContent = "";
-    await carregarContasDrawer();
-    // Recarrega o dashboard
-    aoEntrar(document.getElementById("conteudo"));
-  });
+`;
 
   // -------------------------------------------------------------
   // CONTROLES DE ATUALIZAÇÃO E SINCRONIZAÇÃO
@@ -1125,53 +1023,6 @@ function inicializarModalIA() {
   atualizarCamposProvedor();
 }
 
-export async function carregarContasDrawer() {
-  const container = document.getElementById("drawer-lista-contas");
-  if (!container) return;
-
-  const { data, error } = await db.from("monitored_accounts")
-    .select("*").order("active", { ascending: false }).order("role").order("handle");
-
-  if (error || !data) {
-    container.innerHTML = `<p style="color:var(--status-danger); font-size:0.8rem;">Erro ao carregar contas.</p>`;
-    return;
-  }
-
-  if (data.length === 0) {
-    container.innerHTML = `<p style="color:var(--text-muted); font-size:0.8rem;">Nenhuma conta cadastrada ainda.</p>`;
-    return;
-  }
-
-  container.innerHTML = data.map((c) => `
-    <div style="background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:0.75rem; display:flex; align-items:center; justify-content:space-between; gap:0.5rem; ${c.active ? '' : 'opacity:0.5;'}">
-      <div style="display:flex; align-items:center; gap:0.6rem; min-width:0;">
-        <div style="width:26px; height:26px; border-radius:4px; background:var(--bg-surface-elevated); display:flex; align-items:center; justify-content:center;">
-          ${networkIcon(c.network)}
-        </div>
-        <div style="display:flex; flex-direction:column; min-width:0;">
-          <span style="font-weight:600; color:#fff; font-size:0.82rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-            ${esc(c.display_name || c.handle)}
-          </span>
-          <span style="font-size:0.72rem; color:var(--text-muted);">
-            ${esc(c.handle)} · <span class="role-tag">${esc(c.role)}</span>
-          </span>
-        </div>
-      </div>
-      <button class="btn-toggle-conta btn-ghost" data-id="${c.id}" data-active="${c.active}" style="font-size:0.7rem; padding:0.2rem 0.5rem;">
-        ${c.active ? 'Ativa' : 'Pausada'}
-      </button>
-    </div>
-  `).join("");
-
-  container.querySelectorAll(".btn-toggle-conta").forEach((b) => {
-    b.addEventListener("click", async (ev) => {
-      const id = ev.target.dataset.id;
-      const cur = ev.target.dataset.active === "true";
-      await db.from("monitored_accounts").update({ active: !cur }).eq("id", id);
-      await carregarContasDrawer();
-    });
-  });
-}
 
 // ---------------------------------------------------------------- Módulo Regional & Vazios Eleitorais
 // Percentual do território. NULL significa "não há votação histórica carregada
