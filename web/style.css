@@ -1183,6 +1183,234 @@ table.war-table td.n {
   pointer-events: auto;
 }
 
+/* ==========================================================================
+   Admin Gate — Bloqueio do Painel de Chaves API por Login e Senha
+   ========================================================================== */
+
+.admin-auth-card {
+  background: var(--bg-card, #ffffff);
+  color: var(--text-primary, #1e293b);
+  border-radius: 18px;
+  width: 100%;
+  max-width: 440px;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border-subtle, rgba(255, 255, 255, 0.1));
+  transform: scale(0.96) translateY(12px);
+  transition: all var(--transition-normal);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  margin: auto;
+}
+
+.modal-backdrop.open .admin-auth-card {
+  transform: scale(1) translateY(0);
+}
+
+.admin-auth-header {
+  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+  color: #ffffff;
+  padding: 1.15rem 1.35rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.admin-auth-header-left {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.admin-auth-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+
+.admin-auth-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: -0.01em;
+}
+
+.admin-auth-subtitle {
+  margin: 0.1rem 0 0 0;
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.admin-auth-body {
+  padding: 1.35rem 1.35rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  background: var(--bg-card, #ffffff);
+}
+
+.admin-auth-notice {
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 10px;
+  padding: 0.75rem 0.9rem;
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  font-size: 0.76rem;
+  color: var(--text-secondary, #475569);
+  line-height: 1.45;
+}
+
+.admin-auth-notice-icon {
+  color: #0284c7;
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+}
+
+[data-theme="dark"] .admin-auth-notice-icon {
+  color: #38bdf8;
+}
+
+.admin-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.admin-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.admin-field-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-secondary, #64748b);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.admin-text-input {
+  width: 100%;
+  padding: 0.65rem 0.85rem;
+  background: var(--bg-input, #f8fafc);
+  border: 1px solid var(--border-subtle, #cbd5e1);
+  border-radius: 9px;
+  color: var(--text-primary, #0f172a);
+  font-size: 0.88rem;
+  outline: none;
+  transition: all var(--transition-fast);
+  box-sizing: border-box;
+}
+
+.admin-text-input:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+  background: var(--bg-card, #ffffff);
+}
+
+.admin-input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.admin-input-wrapper .admin-text-input {
+  padding-right: 2.75rem;
+}
+
+.admin-eye-btn {
+  position: absolute;
+  right: 0.5rem;
+  background: transparent;
+  border: none;
+  color: var(--text-muted, #94a3b8);
+  cursor: pointer;
+  padding: 0.4rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  transition: color var(--transition-fast);
+}
+
+.admin-eye-btn:hover {
+  color: var(--text-primary, #0f172a);
+}
+
+.admin-auth-msg {
+  padding: 0.65rem 0.85rem;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+.admin-auth-msg.err {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: #ef4444;
+}
+
+.admin-auth-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  margin-top: 0.35rem;
+}
+
+/* Animação Shake para erro de credenciais */
+@keyframes authShake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-8px); }
+  40%, 80% { transform: translateX(8px); }
+}
+
+.auth-shake {
+  animation: authShake 0.45s ease-in-out;
+}
+
+/* Tarja de Sessão Temporária no Topo do Modal de Chaves */
+.ai-admin-session-strip {
+  background: rgba(245, 158, 11, 0.1);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.25);
+  padding: 0.55rem 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  color: #b45309;
+}
+
+[data-theme="dark"] .ai-admin-session-strip {
+  background: rgba(245, 158, 11, 0.15);
+  border-bottom-color: rgba(245, 158, 11, 0.3);
+  color: #fcd34d;
+}
+
+.ai-admin-session-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ai-admin-session-desc {
+  font-size: 0.7rem;
+  opacity: 0.9;
+}
+
 .ai-keys-modal {
   background: #ffffff;
   color: #1e293b;

@@ -82,6 +82,9 @@ export const ICONS = {
   sun: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>`,
   moon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>`,
   sparkles: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path></svg>`,
+  lock: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>`,
+  eye: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>`,
+  eyeOff: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"></path><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"></path><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"></path><line x1="2" y1="2" x2="22" y2="22"></line></svg>`,
 };
 
 export function networkIcon(net) {
@@ -478,6 +481,61 @@ function montarShell(session, aoEntrar) {
       </div>
     </div>
 
+    <!-- Modal de Bloqueio e Autenticação Administrativa (Admin Gate de Chaves API) -->
+    <div id="admin-auth-modal-backdrop" class="modal-backdrop">
+      <div class="admin-auth-card">
+        <div class="admin-auth-header">
+          <div class="admin-auth-header-left">
+            <div class="admin-auth-icon">
+              ${ICONS.lock}
+            </div>
+            <div>
+              <h3 class="admin-auth-title">Acesso Restrito</h3>
+              <p class="admin-auth-subtitle">Configuração de Chaves API e Motores de IA</p>
+            </div>
+          </div>
+          <button id="btn-fechar-admin-auth" class="ai-modal-close-btn" title="Fechar" type="button">
+            ${ICONS.close}
+          </button>
+        </div>
+
+        <div class="admin-auth-body">
+          <div class="admin-auth-notice">
+            <div class="admin-auth-notice-icon">${ICONS.shield}</div>
+            <div class="admin-auth-notice-text">Esta área gerencia credenciais pagas e motores de inferência. Insira as credenciais de administrador da campanha para desbloquear o painel.</div>
+          </div>
+
+          <form id="form-admin-auth" class="admin-auth-form" onsubmit="return false;">
+            <div class="admin-field-group">
+              <label for="admin-user-input" class="admin-field-label">Usuário Administrador</label>
+              <input id="admin-user-input" type="text" class="admin-text-input" placeholder="Usuário (ex: admin)" autocomplete="username" required>
+            </div>
+
+            <div class="admin-field-group">
+              <label for="admin-pass-input" class="admin-field-label">Senha de Segurança</label>
+              <div class="admin-input-wrapper">
+                <input id="admin-pass-input" type="password" class="admin-text-input" placeholder="Senha do administrador" autocomplete="current-password" required>
+                <button type="button" id="btn-toggle-admin-pass" class="admin-eye-btn" title="Exibir/ocultar senha">
+                  ${ICONS.eye}
+                </button>
+              </div>
+            </div>
+
+            <div id="admin-auth-msg" class="admin-auth-msg" style="display:none;"></div>
+
+            <div class="admin-auth-actions">
+              <button type="button" id="btn-cancelar-admin-auth" class="btn-secundario">
+                Cancelar
+              </button>
+              <button type="submit" id="btn-confirmar-admin-auth" class="btn-primary">
+                ${ICONS.lock} Desbloquear Painel
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
     <!-- Modal Flutuante de Chaves API e Motores de IA (Idêntico à Referência) -->
     <div id="ai-modal-backdrop" class="modal-backdrop">
       <div class="ai-keys-modal">
@@ -494,6 +552,14 @@ function montarShell(session, aoEntrar) {
           <button id="btn-fechar-ai-modal" class="ai-modal-close-btn" title="Fechar">
             ${ICONS.close}
           </button>
+        </div>
+
+        <!-- Tarja de Sessão Temporária -->
+        <div class="ai-admin-session-strip">
+          <div class="ai-admin-session-badge">
+            ${ICONS.lock} <span>Sessão de Administrador Ativa</span>
+          </div>
+          <span class="ai-admin-session-desc">O acesso é bloqueado imediatamente ao fechar este painel.</span>
         </div>
 
         <div class="ai-modal-body">
@@ -966,7 +1032,47 @@ function inicializarModalIA() {
     }
   };
 
-  const abrirModal = () => {
+  // Elementos do Modal de Autenticação Administrativa (Admin Gate)
+  const adminAuthBackdrop = document.getElementById("admin-auth-modal-backdrop");
+  const btnFecharAdminAuth = document.getElementById("btn-fechar-admin-auth");
+  const btnCancelarAdminAuth = document.getElementById("btn-cancelar-admin-auth");
+  const formAdminAuth = document.getElementById("form-admin-auth");
+  const adminUserInput = document.getElementById("admin-user-input");
+  const adminPassInput = document.getElementById("admin-pass-input");
+  const btnToggleAdminPass = document.getElementById("btn-toggle-admin-pass");
+  const adminAuthMsg = document.getElementById("admin-auth-msg");
+  const btnConfirmarAdminAuth = document.getElementById("btn-confirmar-admin-auth");
+
+  let isAdminAutenticado = false;
+
+  const abrirAuthAdmin = () => {
+    // Invariante de Segurança: Zero persistência — sempre exige login e senha ao abrir
+    isAdminAutenticado = false;
+    if (adminUserInput) adminUserInput.value = "";
+    if (adminPassInput) {
+      adminPassInput.value = "";
+      adminPassInput.type = "password";
+    }
+    if (btnToggleAdminPass) {
+      btnToggleAdminPass.innerHTML = ICONS.eye;
+    }
+    if (adminAuthMsg) {
+      adminAuthMsg.style.display = "none";
+      adminAuthMsg.textContent = "";
+      adminAuthMsg.className = "admin-auth-msg";
+    }
+    adminAuthBackdrop?.classList.add("open");
+    setTimeout(() => adminUserInput?.focus(), 120);
+  };
+
+  const fecharAuthAdmin = () => {
+    adminAuthBackdrop?.classList.remove("open");
+    if (adminUserInput) adminUserInput.value = "";
+    if (adminPassInput) adminPassInput.value = "";
+    if (adminAuthMsg) adminAuthMsg.style.display = "none";
+  };
+
+  const abrirPainelChavesReal = () => {
     config = carregarConfigIA();
     provedorSelecionado = config.provider || "gemini";
     renderizarProvedores();
@@ -976,11 +1082,100 @@ function inicializarModalIA() {
 
   const fecharModal = () => {
     modalBackdrop.classList.remove("open");
+    // Destruição imediata da autorização: qualquer nova tentativa exigirá login e senha
+    isAdminAutenticado = false;
+    fecharAuthAdmin();
   };
 
-  indicator?.addEventListener("click", abrirModal);
+  // Alternar visibilidade da senha
+  btnToggleAdminPass?.addEventListener("click", () => {
+    if (!adminPassInput) return;
+    const isPassword = adminPassInput.type === "password";
+    adminPassInput.type = isPassword ? "text" : "password";
+    btnToggleAdminPass.innerHTML = isPassword ? ICONS.eyeOff : ICONS.eye;
+  });
+
+  const exibirErroAdmin = (mensagem) => {
+    if (!adminAuthMsg) return;
+    adminAuthMsg.textContent = mensagem;
+    adminAuthMsg.className = "admin-auth-msg err";
+    adminAuthMsg.style.display = "block";
+    
+    // Animação de tremor (shake) no card do modal
+    const card = adminAuthBackdrop?.querySelector(".admin-auth-card");
+    if (card) {
+      card.classList.remove("auth-shake");
+      void card.offsetWidth; // Trigger reflow
+      card.classList.add("auth-shake");
+    }
+  };
+
+  const processarLoginAdmin = async () => {
+    const usuario = (adminUserInput?.value || "").trim();
+    const senha = adminPassInput?.value || "";
+
+    if (!usuario || !senha) {
+      exibirErroAdmin("Preencha o usuário e a senha de administrador.");
+      if (!usuario) adminUserInput?.focus();
+      else adminPassInput?.focus();
+      return;
+    }
+
+    if (btnConfirmarAdminAuth) {
+      btnConfirmarAdminAuth.disabled = true;
+      btnConfirmarAdminAuth.innerHTML = "Verificando...";
+    }
+
+    try {
+      const resp = await fetch("/api/verificar-admin-chaves", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ usuario, senha })
+      });
+
+      const data = await resp.json().catch(() => ({}));
+
+      if (!resp.ok || !data.ok) {
+        exibirErroAdmin(data.error || "Credenciais administrativas incorretas.");
+        if (adminPassInput) {
+          adminPassInput.value = "";
+          adminPassInput.focus();
+        }
+        return;
+      }
+
+      // Sucesso na validação!
+      isAdminAutenticado = true;
+      fecharAuthAdmin();
+      abrirPainelChavesReal();
+    } catch (err) {
+      exibirErroAdmin("Erro de comunicação ao verificar credenciais.");
+    } finally {
+      if (btnConfirmarAdminAuth) {
+        btnConfirmarAdminAuth.disabled = false;
+        btnConfirmarAdminAuth.innerHTML = `${ICONS.lock} Desbloquear Painel`;
+      }
+    }
+  };
+
+  // Submissão do formulário de autenticação
+  formAdminAuth?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    processarLoginAdmin();
+  });
+
+  btnFecharAdminAuth?.addEventListener("click", fecharAuthAdmin);
+  btnCancelarAdminAuth?.addEventListener("click", fecharAuthAdmin);
+  adminAuthBackdrop?.addEventListener("click", (e) => {
+    if (e.target === adminAuthBackdrop) fecharAuthAdmin();
+  });
+
+  // O clique no indicador do header agora sempre passa pelo Admin Gate
+  indicator?.addEventListener("click", () => {
+    abrirAuthAdmin();
+  });
   indicator?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrirModal(); }
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrirAuthAdmin(); }
   });
   btnFecharModal?.addEventListener("click", fecharModal);
   modalBackdrop?.addEventListener("click", (e) => {

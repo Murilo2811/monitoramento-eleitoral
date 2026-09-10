@@ -48,7 +48,57 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
         if self.path == '/api/analisar-comentarios-ia':
             self._handle_analisar_ia_post()
             return
+        if self.path == '/api/verificar-admin-chaves':
+            self._handle_verificar_admin()
+            return
         self.send_error(404, "Endpoint nao encontrado")
+
+    def _handle_verificar_admin(self):
+        import hmac
+        try:
+            content_length = int(self.headers.get('Content-Length', 0))
+            raw_body = self.rfile.read(content_length) if content_length > 0 else b'{}'
+            payload = json.loads(raw_body.decode('utf-8')) if raw_body else {}
+
+            usuario = str(payload.get('usuario', '')).strip()
+            senha = str(payload.get('senha', ''))
+
+            if not usuario or not senha:
+                self._send_json(400, {"ok": False, "error": "Usuario e senha sao obrigatorios."})
+                return
+
+            root_dir = os.path.dirname(DIRECTORY)
+            env_path = os.path.join(root_dir, ".env")
+            env = {}
+            if os.path.exists(env_path):
+                with open(env_path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        l = line.strip()
+                        if l and not l.startswith("#") and "=" in l:
+                            k, v = l.split("=", 1)
+                            env[k.strip()] = v.strip()
+
+            admin_user = env.get("ADMIN_API_USER", "admin")
+            admin_pass = env.get("ADMIN_API_PASS", "CampanhaEleitoral@2026")
+
+            user_ok = hmac.compare_digest(usuario, admin_user)
+            pass_ok = hmac.compare_digest(senha, admin_pass)
+
+            if not user_ok or not pass_ok:
+                self._send_json(401, {"ok": False, "error": "Credenciais administrativas incorretas."})
+                return
+
+            import secrets
+            token = secrets.token_hex(24)
+            self._send_json(200, {
+                "ok": True,
+                "mensagem": "Acesso administrativo concedido.",
+                "token": token,
+                "usuario": admin_user,
+                "expiraEm": "ao_fechar_painel"
+            })
+        except Exception as e:
+            self._send_json(500, {"ok": False, "error": str(e)})
 
     def _handle_comentarios_fila(self):
         try:
