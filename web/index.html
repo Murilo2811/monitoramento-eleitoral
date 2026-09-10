@@ -1637,9 +1637,46 @@ function renderizarSecaoDemonstracaoIA() {
         </div>
 
         <div style="display:flex; align-items:center; gap:0.6rem;">
+          <button id="btn-toggle-saiba-mais-ia" class="btn-ghost" type="button" style="display:inline-flex; align-items:center; gap:0.4rem; font-size:0.82rem; padding:0.45rem 0.8rem; border-color:rgba(99,102,241,0.3); color:#818cf8; cursor:pointer;">
+            <span style="display:flex;">${ICONS.info}</span> Saiba Mais
+          </button>
           <button class="btn-ghost" onclick="document.getElementById('ai-active-indicator').click()">
             ${ICONS.key} Trocar Motor de I.A.
           </button>
+        </div>
+      </div>
+
+      <!-- Painel explicativo Saiba Mais -->
+      <div id="painel-saiba-mais-ia" style="display:none; margin-bottom:1.25rem; background:rgba(99,102,241,0.04); border:1px solid rgba(99,102,241,0.22); border-radius:var(--radius-md); padding:1.15rem 1.25rem;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem;">
+          <strong style="font-size:0.92rem; color:var(--text-primary); display:flex; align-items:center; gap:0.45rem;">
+            <span style="color:#818cf8; display:flex;">${ICONS.info}</span> Guia Rápido: Como funciona esta seção
+          </strong>
+          <button id="btn-fechar-saiba-mais-ia" type="button" class="btn-ghost" style="padding:0.15rem 0.5rem; font-size:0.8rem; color:var(--text-muted);" title="Fechar guia">✕ Fechar</button>
+        </div>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:1rem; font-size:0.82rem; color:var(--text-secondary); line-height:1.45;">
+          <div style="background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:0.85rem;">
+            <div style="font-weight:700; color:var(--text-primary); margin-bottom:0.35rem; display:flex; align-items:center; gap:0.35rem;">
+              <span>🎯</span> Para que serve?
+            </div>
+            É o simulador em tempo real do <strong>motor de inteligência artificial</strong> da campanha. Permite testar a interpretação da IA para comentários de eleitores e verificar se o motor conectado (OpenAI, Gemini, Claude, Groq, NVIDIA) está respondendo rápido e com precisão.
+          </div>
+          <div style="background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:0.85rem;">
+            <div style="font-weight:700; color:var(--text-primary); margin-bottom:0.35rem; display:flex; align-items:center; gap:0.35rem;">
+              <span>⚡</span> O que a IA analisa?
+            </div>
+            <ul style="margin:0; padding-left:1.1rem; display:flex; flex-direction:column; gap:0.25rem;">
+              <li><strong>Sentimento &amp; Ironia:</strong> Separa apoio genuíno de cobrança, dúvida ou ataque irônico disfarçado.</li>
+              <li><strong>Ação Tática:</strong> Sugere como agir (responder, monitorar, rebater ou acionar jurídico).</li>
+              <li><strong>Sinal Geográfico:</strong> Detecta municípios e bairros de SP citados no texto.</li>
+            </ul>
+          </div>
+          <div style="background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:0.85rem;">
+            <div style="font-weight:700; color:var(--text-primary); margin-bottom:0.35rem; display:flex; align-items:center; gap:0.35rem;">
+              <span>🛡️</span> Rigor Eleitoral &amp; LGPD
+            </div>
+            O processamento ocorre 100% na memória volátil durante a inferência. Nenhum dado pessoal de eleitor ou texto bruto de comentário é gravado no banco de dados, protegendo a candidatura juridicamente contra sanções de privacidade.
+          </div>
         </div>
       </div>
 
@@ -1680,6 +1717,28 @@ function configurarDemonstracaoIA() {
   const input = document.getElementById("ai-demo-input");
   const resultBox = document.getElementById("ai-demo-result");
   const sampleBtns = document.querySelectorAll(".btn-sample-ai");
+  const btnToggleSaibaMais = document.getElementById("btn-toggle-saiba-mais-ia");
+  const btnFecharSaibaMais = document.getElementById("btn-fechar-saiba-mais-ia");
+  const painelSaibaMais = document.getElementById("painel-saiba-mais-ia");
+
+  const toggleSaibaMais = () => {
+    if (!painelSaibaMais) return;
+    const fechado = painelSaibaMais.style.display === "none" || !painelSaibaMais.style.display;
+    painelSaibaMais.style.display = fechado ? "block" : "none";
+    if (btnToggleSaibaMais) {
+      btnToggleSaibaMais.style.background = fechado ? "rgba(99,102,241,0.12)" : "";
+      btnToggleSaibaMais.style.borderColor = fechado ? "rgba(99,102,241,0.5)" : "rgba(99,102,241,0.3)";
+    }
+  };
+
+  btnToggleSaibaMais?.addEventListener("click", toggleSaibaMais);
+  btnFecharSaibaMais?.addEventListener("click", () => {
+    if (painelSaibaMais) painelSaibaMais.style.display = "none";
+    if (btnToggleSaibaMais) {
+      btnToggleSaibaMais.style.background = "";
+      btnToggleSaibaMais.style.borderColor = "rgba(99,102,241,0.3)";
+    }
+  });
 
   sampleBtns.forEach((b) => {
     b.addEventListener("click", () => {
