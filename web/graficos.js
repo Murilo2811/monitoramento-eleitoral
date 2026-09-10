@@ -40,14 +40,12 @@ export function graficoBarras({
   itens = [],
   referencias = [],
   formatar = fmtTaxa,
-  largura = 620,
-  alturaBarra = 30,
-  espaco = 16,
-  margemEsq = 176,
-  margemDir = 92,
   cor = "#3b82f6",
   corDestaque = "#10b981",
   corReferencia = "#f59e0b",
+  // Aceitos e ignorados: eram geometria do SVG antigo. Ficam na assinatura para
+  // não quebrar chamada existente que ainda os passe.
+  largura, alturaBarra, espaco, margemEsq, margemDir,
 } = {}) {
   if (!itens.length) return "";
 
@@ -59,62 +57,51 @@ export function graficoBarras({
   const max = valores.length ? Math.max(...valores) : 0;
   if (!(max > 0)) return "";
 
-  const escala = max * 1.14; // folga para o rótulo do valor não encostar na borda
-  const util = largura - margemEsq - margemDir;
-  const fundo = itens.length * (alturaBarra + espaco) - espaco;
-  const altura = fundo + (referencias.length ? 40 : 20) + 16;
-  const x = (v) => margemEsq + (Number(v) / escala) * util;
+  // Barra mínima visível: 0,8% do trilho. Uma fatia de 0,1% que renderiza com
+  // largura zero vira ausência aos olhos de quem lê — e ausência e valor baixo
+  // real são coisas diferentes (inv. 7).
+  const pct = (v) => Math.max((Number(v) / max) * 100, 0.8);
 
-  const barras = itens.map((item, i) => {
-    const y = i * (alturaBarra + espaco);
-    const meio = y + alturaBarra / 2;
+  const linhas = itens.map((item) => {
     const semDado = item.valor === null || item.valor === undefined;
-    const w = semDado ? 0 : Math.max(x(item.valor) - margemEsq, 2);
     const preenchimento = item.destaque ? corDestaque : cor;
 
     return `
-      <g>
-        <text x="${margemEsq - 14}" y="${item.subtitulo ? meio - 2 : meio + 4}" text-anchor="end"
-              font-size="12.5" font-weight="${item.destaque ? 700 : 500}"
-              fill="${item.destaque ? "var(--text-primary)" : "var(--text-secondary)"}">${escapar(item.rotulo)}</text>
-        ${item.subtitulo
-          ? `<text x="${margemEsq - 14}" y="${meio + 12}" text-anchor="end" font-size="10.5"
-                   fill="var(--text-muted)">${escapar(item.subtitulo)}</text>`
-          : ""}
+      <div class="gb-linha${item.destaque ? " destaque" : ""}">
+        <div class="gb-rotulo">
+          <span class="gb-nome">${escapar(item.rotulo)}</span>
+          ${item.subtitulo ? `<span class="gb-sub">${escapar(item.subtitulo)}</span>` : ""}
+        </div>
         ${semDado
-          ? `<text x="${margemEsq + 8}" y="${meio + 4}" font-size="11.5" font-style="italic"
-                   fill="var(--text-muted)">sem base de seguidores — taxa indisponível</text>`
-          : `<rect x="${margemEsq}" y="${y}" width="${w}" height="${alturaBarra}" rx="4"
-                   fill="${preenchimento}" fill-opacity="${item.destaque ? 0.95 : 0.65}"></rect>
-             <text x="${margemEsq + w + 10}" y="${meio + 4}" font-size="12"
-                   font-family="ui-monospace, SFMono-Regular, monospace"
-                   font-weight="${item.destaque ? 700 : 500}"
-                   fill="${item.destaque ? "var(--text-primary)" : "var(--text-secondary)"}">${escapar(formatar(item.valor))}</text>`}
-      </g>`;
+          ? `<div class="gb-trilho"><span class="gb-sem-dado">sem base de seguidores — taxa indisponível</span></div>
+             <div class="gb-valor gb-sem-dado">—</div>`
+          : `<div class="gb-trilho">
+               <div class="gb-barra" style="width:${pct(item.valor).toFixed(2)}%; background:${preenchimento}; opacity:${item.destaque ? 0.95 : 0.62};"></div>
+             </div>
+             <div class="gb-valor">${escapar(formatar(item.valor))}</div>`}
+      </div>`;
   }).join("");
 
-  const linhas = referencias.map((r) => {
-    if (r.valor === null || r.valor === undefined) return "";
-    const px = x(r.valor);
-    return `
-      <g>
-        <line x1="${px}" y1="-8" x2="${px}" y2="${fundo + 6}" stroke="${corReferencia}"
-              stroke-width="1.5" stroke-dasharray="4 4" stroke-opacity="0.9"></line>
-        <text x="${px}" y="${fundo + 24}" text-anchor="middle" font-size="10.5"
-              fill="${corReferencia}">${escapar(r.rotulo)}</text>
-      </g>`;
-  }).join("");
+  // A legenda da referência é centrada na marca por padrão. Perto das bordas isso
+  // a joga para fora do gráfico — e o rótulo carrega justamente a informação que
+  // impede a leitura errada ("40× maior", a inv. 12 escrita). Então a âncora
+  // acompanha a posição: colada à esquerda no começo, à direita no fim.
+  const marcas = referencias
+    .filter((r) => r.valor !== null && r.valor !== undefined)
+    .map((r) => {
+      const p = pct(r.valor);
+      const ancora = p > 62 ? " fim" : (p < 14 ? " inicio" : "");
+      return `
+      <div class="gb-ref${ancora}" style="left:${p.toFixed(2)}%; border-color:${corReferencia};">
+        <span class="gb-ref-rotulo" style="color:${corReferencia};">${escapar(r.rotulo)}</span>
+      </div>`;
+    }).join("");
 
   return `
-    <svg viewBox="0 0 ${largura} ${altura}" width="100%" role="img"
-         font-family="system-ui, -apple-system, sans-serif" style="height:auto; overflow:visible;">
-      <g transform="translate(0,14)">
-        <line x1="${margemEsq}" y1="-8" x2="${margemEsq}" y2="${fundo + 6}"
-              stroke="var(--border-strong)" stroke-width="1"></line>
-        ${barras}
-        ${linhas}
-      </g>
-    </svg>`;
+    <div class="grafico-barras">
+      ${linhas}
+      ${marcas ? `<div class="gb-refs">${marcas}</div>` : ""}
+    </div>`;
 }
 
 /**

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Relatório de Desempenho Digital</title>
+  <link rel="stylesheet" href="./relatorio.css?v=1.0">
+</head>
+<body>
+
+<div class="controles so-tela" id="controles"></div>
+<div class="folha" id="folha"></div>
+
+<script type="module">
+// Esta página é fina de propósito: sessão, consulta e ciclo. Todo o desenho está em
+// render-relatorio.js, que roda no Node — é o que permite ao teste gerar o PDF de
+// verdade sem servidor, sem banco e sem credencial.
+import { db, esc } from "./shared.js?v=3.6";
+import { carregarConfigIA, narrativaDoRelatorio } from "./ai-service.js?v=2.7";
+import { montarRelatorio } from "./logic-relatorio.js?v=1.0";
+import { renderizarRelatorio } from "./render-relatorio.js?v=1.0";
+
+// O Brasil acabou com o horário de verão em 2019, então São Paulo é UTC-3 fixo. Uma
+// constante resolve o que uma biblioteca de fuso resolveria — e a data escolhida na
+// tela precisa virar UTC antes de ir ao banco, ou "01/09 a 10/09" vira uma janela
+// deslocada em três horas nas duas pontas (inv. 4).
+const SP = "-03:00";
+const inicioDoDiaSP = (d) => new Date(`${d}T00:00:00.000${SP}`);
+const fimDoDiaSP = (d) => new Date(`${d}T23:59:59.999${SP}`);
+
+const hojeSP = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
+const somarDias = (iso, n) =>
+  new Date(new Date(`${iso}T12:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
+
+const folha = document.getElementById("folha");
+const controles = document.getElementById("controles");
+
+// ---------------------------------------------------------------- sessão
+//
+// A tela não é a tranca — a tranca é o RLS (inv. 8). Isto só evita a página piscar
+// vazia para quem não está logado, e manda a pessoa para o lugar certo.
+const { data: { session } } = await db.auth.getSession();
+if (!session) {
+  location.replace("./index.html");
+  throw new Error("sem sessão");
+}
+
+// ---------------------------------------------------------------- controles
+let inicio = somarDias(hojeSP(), -7);
+let fim = hojeSP();
+
+function desenharControles(erro = null) {
+  controles.innerHTML = `
+    <label>Início<input type="date" id="dt-inicio" value="${esc(inicio)}" max="${esc(hojeSP())}"></label>
+    <label>Fim<input type="date" id="dt-fim" value="${esc(fim)}" max="${esc(hojeSP())}"></label>
+    <div class="atalhos">
+      <button type="button" data-dias="7">7 dias</button>
+      <button type="button" data-dias="15">15 dias</button>
+      <button type="button" data-dias="30">30 dias</button>
+    </div>
+    <button type="button" class="primario" id="btn-gerar">Gerar</button>
+    <button type="button" id="btn-imprimir">Salvar em PDF</button>
+    <a href="./index.html">Voltar ao painel</a>
+    ${erro ? `<span class="erro">${esc(erro)}</span>` : ""}
+  `;
+
+  controles.querySelectorAll("[data-dias]").forEach((b) => {
+    b.onclick = () => {
+      fim = hojeSP();
+      inicio = somarDias(fim, -Number(b.dataset.dias));
+      desenharControles();
+      gerar();
+    };
+  });
+
+  document.getElementById("btn-gerar").onclick = () => {
+    const i = document.getElementById("dt-inicio").value;
+    const f = document.getElementById("dt-fim").value;
+    // Período inválido sai como erro escrito, nunca como relatório vazio: um
+    // documento que não diz por que está vazio é pior do que documento nenhum.
+    if (!i || !f) return desenharControles("Preencha as duas datas.");
+    if (i > f) return desenharControles("A data de início é posterior à de fim.");
+    if (f > hojeSP()) return desenharControles("Não existe medição de data futura.");
+    inicio = i; fim = f;
+    desenharControles();
+    gerar();
+  };
+
+  // A impressão do navegador É o gerador de PDF. Zero biblioteca, texto vetorial, e o
+  // número impresso é o mesmo da tela porque vem da mesma consulta.
+  document.getElementById("btn-imprimir").onclick = () => window.print();
+}
+
+// ---------------------------------------------------------------- consulta
+async function carregar() {
+  const dtInicio = inicioDoDiaSP(inicio).toISOString();
+  const dtFim = fimDoDiaSP(fim).toISOString();
+
+  // Em paralelo e com resultado individual: falha de uma consulta não pode derrubar o
+  // relatório das outras (M10). Cada erro devolve lista vazia E o nome da fonte que
+  // caiu, para o bloco sair declarado ausente em vez de sair vazio por engano.
+  const falhas = [];
+  const tentar = async (nome, promessa) => {
+    try {
+      const { data, error } = await promessa;
+      if (error) throw error;
+      return data ?? [];
+    } catch (e) {
+      falhas.push(`${nome}: ${e.message ?? e}`);
+      return [];
+    }
+  };
+
+  const [ranking, posts, saude, fatia, formato, campanhaRes, primeiraMedicao] =
+    await Promise.all([
+      tentar("ranking", db.rpc("f_normalized_ranking", { inicio: dtInicio, fim: dtFim })),
+      tentar("posts", db.rpc("f_post_latest", { ate: dtFim })
+        .gte("published_at", dtInicio).lte("published_at", dtFim)),
+      tentar("saúde da coleta", db.from("v_network_health").select("*")),
+      tentar("fatia da conversa", db.rpc("f_share_of_voice", { inicio: dtInicio, fim: dtFim })),
+      tentar("rendimento por formato",
+        db.rpc("f_rendimento_por_formato", { inicio: dtInicio, fim: dtFim })),
+      db.from("campanha").select("*").maybeSingle(),
+      tentar("série", db.from("post_metrics").select("collected_at")
+        .order("collected_at", { ascending: true }).limit(1)),
+    ]);
+
+  // Sentimento é consultado só pelos posts do período: pedir a view inteira traria
+  // análise de post que não está neste relatório.
+  const ids = posts.map((p) => p.post_id).filter(Boolean);
+  const sentimento = ids.length
+    ? await tentar("sentimento", db.from("v_post_sentiment").select("*").in("post_id", ids))
+    : [];
+
+  const comecaEm = primeiraMedicao[0]?.collected_at ?? null;
+  const config = carregarConfigIA();
+  const iaConfigurada = Boolean(config?.userKeys?.[config?.provider || "gemini"]);
+
+  return {
+    entrada: {
+      inicio: inicioDoDiaSP(inicio), fim: fimDoDiaSP(fim),
+      ranking, posts, saude, fatia, formato, sentimento,
+      regional: [],
+      campanha: campanhaRes?.data ?? null,
+      serieComecaEm: comecaEm,
+      diasDeSerie: comecaEm
+        ? Math.floor((Date.now() - new Date(comecaEm).getTime()) / 86400000)
+        : null,
+      iaConfigurada,
+    },
+    config,
+    falhas,
+  };
+}
+
+// ---------------------------------------------------------------- ciclo
+async function gerar() {
+  folha.innerHTML = '<p class="referencia">Consultando o período…</p>';
+  const { entrada, config, falhas } = await carregar();
+  const rel = montarRelatorio(entrada);
+
+  // A narrativa é opcional por construção: sem chave, sem rede ou com resposta vazia,
+  // o relatório inteiro sai assim mesmo e o bloco fica declarado ausente. Nunca há um
+  // parágrafo de reserva — é o único item que o leitor não confere contra uma tabela.
+  let narrativa = null;
+  if (entrada.iaConfigurada && rel.blocos.veredito.presente) {
+    try {
+      narrativa = await narrativaDoRelatorio(
+        { ...(rel.blocos.ranking.dados ?? {}), dias: rel.periodo.dias }, config,
+      );
+    } catch (e) {
+      rel.blocos.veredito.dados.narrativa_ia = `IA indisponível: ${e.message ?? e}`;
+    }
+  }
+
+  folha.innerHTML = renderizarRelatorio(rel, { narrativa, falhas });
+}
+
+desenharControles();
+await gerar();
+</script>
+</body>
+</html>

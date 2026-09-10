@@ -792,7 +792,14 @@ main.war-room-container {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  overflow: hidden;
+  /* `overflow: hidden` CORTAVA a tabela de confronto no celular: as colunas da
+     direita — taxa de mobilização e de vaidade, que são o ponto da tabela —
+     ficavam fora da tela sem nenhuma forma de chegar até elas. Cortar dado sem
+     avisar é a invariante 7 pelo avesso: a tela não mostra um zero falso, mostra
+     nada, e o leitor conclui que não existe. `auto` devolve a rolagem; o eixo
+     vertical continua recortado para o canto arredondado sobreviver. */
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 table.war-table {
@@ -2263,6 +2270,155 @@ table.war-table td.n {
 }
 
 .grafico-wrap { margin: 0.9rem 0 0.5rem; padding: 0.5rem 0.25rem 0.25rem; overflow-x: auto; }
+
+/* ==========================================================================
+   Gráfico de barras horizontais
+   --------------------------------------------------------------------------
+   Era um SVG com viewBox fixo de 620 unidades e width:100%. Dois defeitos
+   saíam disso, e os dois apareciam juntos:
+
+   1. O rótulo era <text> ancorado à direita em x=162. "1.800.000 seguidores ·
+      10 de 10 posts medidos" mede ~240px, então começava em x=-78 — fora da
+      área desenhada, e o primeiro dígito do número de seguidores era cortado.
+      Texto em SVG não quebra linha e não sabe a largura que tem.
+
+   2. Num container de 1400px o SVG esticava 2,26x, e com ele TODA fonte de
+      dentro: font-size="12.5" virava ~28px na tela. A tipografia do gráfico
+      não tinha relação nenhuma com a do resto do painel — crescia com a
+      largura da janela.
+
+   Em HTML os dois somem de graça: o rótulo quebra linha como qualquer texto,
+   e a fonte em rem segue a escala do painel, não a largura do desenho.
+   ========================================================================== */
+.grafico-barras {
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.55rem 0.9rem;
+  margin: 0.9rem 0 0.25rem;
+  /* Numa tela de 1440px a barra chegava a 1390px de comprimento. Comparar a
+     ponta de duas barras separadas por um metro de tela não é comparar — o
+     olho perde a referência no meio do caminho. */
+  max-width: 58rem;
+}
+
+/* `display: contents` faz as três células de cada linha entrarem direto na
+   grade do pai — é o que mantém as barras alinhadas entre si mesmo com
+   rótulos de comprimentos diferentes. */
+.gb-linha { display: contents; }
+
+.gb-rotulo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;          /* sem isto o texto longo estoura a coluna da grade */
+  text-align: right;
+}
+
+.gb-nome {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  line-height: 1.25;
+  overflow-wrap: anywhere;   /* @handle sem espaço não empurra a coluna */
+  text-wrap: pretty;
+}
+
+.gb-linha.destaque .gb-nome {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.gb-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.gb-trilho {
+  position: relative;
+  height: 1.75rem;
+  background: var(--bg-surface-elevated);
+  border-radius: var(--radius-sm);
+  border-left: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.gb-barra {
+  height: 100%;
+  border-radius: var(--radius-sm);
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.gb-valor {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.gb-linha.destaque .gb-valor {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.gb-sem-dado {
+  font-size: 0.75rem;
+  font-style: italic;
+  color: var(--text-muted);
+  padding-left: 0.6rem;
+}
+
+/* Linhas de referência: contas fora da faixa de porte (inv. 12). Ficam numa
+   faixa própria abaixo das barras, alinhada ao mesmo trilho, em vez de riscar
+   por cima — sobreposta, a legenda encavalava na barra. */
+.gb-refs {
+  grid-column: 2;
+  position: relative;
+  height: 2.1rem;
+  margin-top: 0.15rem;
+}
+
+.gb-ref {
+  position: absolute;
+  top: 0;
+  bottom: 1.1rem;
+  border-left: 1.5px dashed;
+  transform: translateX(-0.75px);
+}
+
+.gb-ref-rotulo {
+  position: absolute;
+  top: 0.75rem;
+  left: 0;
+  transform: translateX(-50%);
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+/* Marca perto da borda: a legenda deixa de ser centrada e se ancora pelo lado
+   de dentro, senão o texto sai do gráfico e leva a página junto. */
+.gb-ref.fim .gb-ref-rotulo { left: auto; right: 0; transform: none; }
+.gb-ref.inicio .gb-ref-rotulo { left: 0; transform: none; }
+
+/* Abaixo disto a coluna de rótulo não cabe ao lado da barra: o nome vai para
+   cima, a barra e o valor dividem a linha de baixo. */
+@media (max-width: 720px) {
+  .grafico-barras { grid-template-columns: minmax(0, 1fr) auto; gap: 0.15rem 0.6rem; }
+  .gb-linha { display: contents; }
+  .gb-rotulo {
+    grid-column: 1 / -1;
+    text-align: left;
+    margin-top: 0.5rem;
+  }
+  .gb-refs { grid-column: 1 / -1; }
+}
 
 .nota-comparabilidade {
   font-size: 0.79rem; line-height: 1.55; color: var(--text-secondary);

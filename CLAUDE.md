@@ -91,6 +91,19 @@ justificativa — não com um menu.
 13. **Nenhum número exibido pode ser inventado por fallback.** Se a consulta falhar ou vier
     vazia, a tela mostra ausência — nunca dados de exemplo. Isto é a invariante 2 elevada:
     falha não pode virar zero, e muito menos virar um número convincente.
+14. **Recorte de período lê a medição da época, nunca a de hoje.** Um relatório de agosto
+    gerado em setembro tem de mostrar os números que os posts tinham em agosto. Filtrar só
+    por data de publicação faria o post continuar acumulando curtida por trinta dias e
+    agosto aparecer melhor do que foi — e ninguém notaria, porque o número está certo, só
+    não é daquela data. É a invariante 9 pelo avesso: em vez de a série melhorar porque um
+    post sumiu, ela melhora porque a consulta leu o presente no lugar do passado. Quem
+    entrega isso é `f_post_latest(ate)` (migração 0016); janela de tempo é parâmetro de
+    SQL, nunca filtro no JavaScript.
+15. **Documento que sai do sistema não carrega palavra de eleitor.** A invariante 10 protege
+    texto de comentário com um prazo de 7 dias na `comment_queue`. Um PDF encaminhado não
+    tem prazo, não tem login e não tem como ser corrigido depois. Então o painel pode
+    mostrar o comentário e o relatório não pode: só o agregado — proporção, tema, contagem.
+    Nem citação, nem @, nem print.
 
 ---
 
@@ -127,6 +140,9 @@ Não reabra sem motivo novo. Justificativa completa em [docs/SPEC.md § 8](docs/
 | Normalização por **duas taxas separadas** | `curtidas/seguidores` e `(compart.+salvos)/seguidores`. Nunca um índice ponderado |
 | Alerta em **e-mail** e faixa no painel | Após 2 falhas seguidas da mesma rede. Era WhatsApp: a API de negócios da Meta exige CNPJ verificado e dias de aprovação. Canal isolado numa função — trocar depois é meia hora |
 | Medição de WhatsApp por UTM: **fora do MVP** | Depende de um site que não existe |
+| **Relatório em PDF por impressão nativa** | Uma página A4 e o Ctrl+P do navegador. Texto vetorial, zero dependência, zero custo, e o número impresso é o da tela porque é a mesma consulta. `jsPDF` viraria imagem e ~1 MB de biblioteca; Chromium no servidor custaria execução e exigiria levar a sessão do usuário para lá |
+| **Janela de tempo é parâmetro no SQL** | Migração 0016. Nunca filtro no JavaScript: as views gastam mais linhas recusando comparar do que comparando, e uma segunda cópia dessa regra divergiria na primeira borda. Ver invariante 14 |
+| **O relatório é para o partido** | Quem decide orçamento. Por isso queda tem o mesmo destaque visual que alta, e toda posição relativa carrega `campanha.total_candidatos_disputa` |
 
 ---
 

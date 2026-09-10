@@ -16,6 +16,7 @@ node_modules/
 Thumbs.db
 *.tmp
 supabase/.temp/
+.vercel/
 
 # LoopX local-private registry & runtime
 .loopx/

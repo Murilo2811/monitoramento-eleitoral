@@ -428,9 +428,38 @@ O bloco 4 fica na tela principal, não escondido. O risco real deste projeto nã
 |---|---|
 | C1 | Tela de configuração para a equipe editar concorrentes e termos sem me acionar |
 | C2 | Medição de WhatsApp por links com UTM (depende de existir um site) |
-| C3 | Exportação em PDF do resumo semanal |
+| ~~C3~~ | ~~Exportação em PDF do resumo semanal~~ — **implementado**, ver § 6.4 |
 | C4 | Comparação de desempenho por horário de publicação |
 | C5 | Alerta positivo: "post X está performando 3x acima da mediana" |
+
+### 6.4 Relatório em PDF — **implementado, promovido do C3**
+
+Destinatário: **os responsáveis pela campanha no partido**. É público que decide
+alocação de recurso, não militância — e isso governa três decisões:
+
+1. **O documento é franco.** Queda tem o mesmo destaque visual que alta. Relatório que
+   só mostra o que deu certo faz a direção descobrir o problema pela urna.
+2. **Toda posição relativa carrega o denominador da disputa.** Esta é exatamente a
+   audiência que leria "à frente de 3 dos 5 monitorados" como "à frente".
+3. **A régua de comparação aparece escrita**: quem está na faixa de porte, quem ficou
+   fora e por quê.
+
+**Período é editável** — atalhos de 7/15/30 dias e datas livres, interpretadas em
+America/Sao_Paulo e convertidas para UTC na consulta. Isso exigiu a migração 0016;
+ver § 8, decisão 15.
+
+**O PDF não carrega palavra de eleitor.** Nem citação, nem @, nem print de
+comentário: só o agregado. O painel mostra comentário e está certo, porque é tela
+com login e a fila expira em 7 dias (invariante 10). Um PDF encaminhado não expira,
+não tem login e não tem como ser corrigido depois — o mesmo dado que é aceitável na
+tela é uma violação no papel. `web/ai-service.js` filtra por **lista de permissão**
+antes de qualquer envio ao modelo, e `web/relatorio.e2e.test.mjs` falha se qualquer
+texto de comentário aparecer no PDF gerado.
+
+**Geração:** impressão nativa do navegador (§ 8, decisão 14). Arquivos:
+`web/relatorio.html` (sessão, período e consulta), `web/logic-relatorio.js`
+(estrutura, com todo bloco presente ou ausente-com-motivo), `web/render-relatorio.js`
+(HTML, testável fora do navegador), `web/relatorio.css` (folha A4).
 
 ---
 
@@ -470,6 +499,8 @@ As dez decisões do briefing, o que eu faço com cada uma, e as que eu acrescent
 | **11** | **Cortar X e Facebook do MVP** | **Acrescento** | Ver § 2.1 — três redes confiáveis valem mais que cinco duvidosas. |
 | **12** | **Nenhum @ de comentarista é gravado** | **Acrescento** | Só o hash com sal. Ver § 10 — é o que torna a coleta de comentários defensável perante a LGPD sem perder nenhuma funcionalidade do produto. |
 | **13** | **Coleta idempotente por `(post_id, collected_at)`** | **Acrescento** | Repetir um ciclo de coleta que falhou pela metade não pode duplicar medição. Sem isso, uma reexecução envenena a curva de crescimento. |
+| **14** | **PDF por impressão nativa do navegador, sem biblioteca** | **Acrescento** | Uma página A4 e o Ctrl+P do próprio navegador. Ganhamos texto vetorial (dá para buscar dentro do PDF), zero dependência, zero custo de servidor, e o número impresso é o mesmo da tela porque vem da mesma consulta e do mesmo CSS. Perdemos um clique manual — que não é operação de terminal e cabe na restrição de "zero terminal no dia a dia". `jsPDF`/`html2canvas` transformariam tudo em imagem, com ~1 MB de biblioteca carregada por quem só quer ver o painel; Chromium no servidor custaria execução, cold start de segundos e exigiria levar a sessão do usuário para o servidor — mais superfície de segurança em troca de nada que o Ctrl+P já não resolva. |
+| **15** | **Janela de tempo é parâmetro no SQL, nunca filtro no JavaScript** | **Acrescento** | Migração 0016. Duas razões. A primeira: as views gastam mais linhas se **recusando** a comparar do que comparando — faixa de porte, `motivo_sem_share`, `contas_fora_do_calculo`. Reimplementar o corte na tela criaria uma segunda definição de "quando não dá para comparar", e as duas divergiriam no primeiro caso de borda (invariante 12 em dois lugares é invariante em lugar nenhum). A segunda, e mais grave: `v_post_latest` devolve a **última** medição de cada post. Filtrar só por data de publicação faria um relatório de agosto gerado em setembro mostrar os posts de agosto com os números de setembro — o post continuou acumulando curtida por trinta dias, e agosto apareceria melhor do que foi. Ninguém notaria: o número está certo, só não é daquela data. É a invariante 9 pelo avesso. Num banco append-only, período significa "a medição como ela estava no fim do período", e é isso que `f_post_latest(ate)` entrega. |
 
 ---
 

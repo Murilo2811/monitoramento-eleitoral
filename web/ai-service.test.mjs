@@ -7,6 +7,9 @@ import {
   montarPromptRubrica,
   interpretarRespostaRubrica,
   analisarAmostraPolitica,
+  filtrarParaNarrativa,
+  montarPromptRelatorio,
+  narrativaDoRelatorio,
 } from "./ai-service.js";
 
 // 1. Resposta válida, inclusive embrulhada em cerca de código.
@@ -56,4 +59,57 @@ const prompt = montarPromptRubrica("teste aqui");
 for (const s of SENTIMENTOS) assert.ok(prompt.includes(s), `rubrica sem ${s}`);
 assert.ok(prompt.includes("teste aqui"));
 
-console.log("ai-service: 8 verificações ok");
+// ------------------------------------------------- narrativa do relatório em PDF
+//
+// O painel mostra comentário de eleitor e está certo: é tela com login, e a fila
+// expira em 7 dias (inv. 10). O relatório é outra coisa — sai do sistema, vai para o
+// partido e não expira nunca. O que estas verificações provam é que o caminho do PDF
+// não consegue carregar texto de eleitor nem por acidente.
+
+// 9. O filtro é lista de PERMISSÃO: campo desconhecido não passa, mesmo aninhado.
+const sujo = {
+  handle: "campanha", followers: 5000,
+  comment_text: "voto em você, doutor!",
+  author_hash: "ab12cd34",
+  caption: "legenda do post",
+  melhores: [{
+    handle: "campanha", likes: 10,
+    comment_text: "outro comentário", caption: "legenda aninhada", author_hash: "ff99",
+  }],
+};
+const limpo = filtrarParaNarrativa(sujo);
+assert.equal(limpo.handle, "campanha");
+assert.equal(limpo.followers, 5000);
+assert.equal(limpo.comment_text, undefined, "texto de eleitor passou pelo filtro");
+assert.equal(limpo.author_hash, undefined, "hash de autor passou pelo filtro");
+assert.equal(limpo.caption, undefined, "legenda passou pelo filtro");
+
+// O contêiner passa; o que está dentro dele continua sendo filtrado campo a campo.
+// É o ponto que importa: deixar a caixa passar não pode deixar o conteúdo passar.
+assert.equal(limpo.melhores[0].likes, 10, "o número do post precisa chegar ao modelo");
+assert.equal(limpo.melhores[0].comment_text, undefined,
+  "texto de eleitor aninhado passou pelo filtro");
+assert.equal(limpo.melhores[0].caption, undefined, "legenda aninhada passou pelo filtro");
+assert.equal(limpo.melhores[0].author_hash, undefined,
+  "hash de autor aninhado passou pelo filtro");
+
+// 10. O prompt enviado ao provedor não carrega nada disso.
+const promptRel = montarPromptRelatorio(sujo);
+for (const proibido of ["voto em você", "ab12cd34", "legenda do post", "outro comentário"]) {
+  assert.ok(!promptRel.includes(proibido),
+    `o prompt do relatório carrega "${proibido}" — inv. 5 e 10`);
+}
+assert.ok(promptRel.includes("campanha"), "o prompt precisa dos rótulos de conta");
+assert.ok(promptRel.includes("piorou"),
+  "o prompt tem de exigir que a queda apareça: o leitor decide orçamento");
+
+// 11. Sem chave, LANÇA. Nunca devolve um parágrafo genérico — quem chama declara
+// ausência, e um texto plausível sem dado é a invariante 13 na forma mais cara,
+// porque é o único item do relatório que o leitor não confere contra uma tabela.
+await assert.rejects(
+  () => narrativaDoRelatorio({ handle: "x" }, { provider: "gemini", userKeys: {} }),
+  /não configurada/,
+  "sem chave a narrativa tem de lançar, não improvisar",
+);
+
+console.log("ai-service: 11 verificações ok");

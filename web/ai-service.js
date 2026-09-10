@@ -409,6 +409,100 @@ export async function analisarAmostraPolitica(comentario, config) {
   };
 }
 
+// ---------------------------------------------------------------- Narrativa do relatório
+
+// Campos que PODEM ir para o modelo na narrativa do relatório. Lista de permissão,
+// não de proibição: proibir por nome deixa passar o campo que ninguém lembrou de
+// proibir, e o custo do esquecimento aqui é texto de eleitor saindo num PDF que não
+// expira (inv. 5 e 10). Só número e rótulo de conta entram.
+export const CAMPOS_PERMITIDOS_NA_NARRATIVA = [
+  // Contêineres. Precisam passar ou o modelo recebe uma pilha de números soltos sem
+  // saber o que é ranking e o que é conteúdo. O filtro continua descendo dentro
+  // deles: deixar a caixa passar não deixa o conteúdo dela passar.
+  "melhores", "piores", "grupos", "pareo", "foraDeFaixa", "referencias",
+  "blocos", "formatos", "linhas", "redes", "falhas", "unidades", "dados",
+  // Identificação de conta e rede. Rótulo público, nunca de comentarista.
+  "handle", "network", "role", "followers", "posts", "faixa",
+  // Taxas e comparação.
+  "taxa_de_vaidade", "taxa_de_mobilizacao", "taxa_de_mobilizacao_aprox",
+  "mobilizacao_pct", "vaidade_pct", "mobilizacao_e_completa", "taxa_e_confiavel",
+  "share_of_voice", "motivo_sem_share", "contas_na_faixa", "contas_fora_do_calculo",
+  // Conteúdo: só a contagem e o formato. `caption` fica de fora de propósito —
+  // legenda é texto de terceiro e não acrescenta nada que o número já não diga.
+  "format", "mediana_interacoes", "n", "likes", "comments",
+  "engajamento", "mediana", "total", "published_at",
+  // Sentimento: só o agregado, nunca o comentário.
+  "analisados", "positivos", "negativos", "ironicos",
+  // Saúde da coleta e período.
+  "collected_at", "is_stale", "last_success_at", "consecutive_failures",
+  "periodo_inicio", "periodo_fim", "dias", "total_candidatos_disputa",
+];
+
+/**
+ * Reduz o agregado do relatório ao que pode ser enviado a um provedor externo.
+ *
+ * Roda ANTES de montar o prompt e é exportada de propósito: é a função que o teste
+ * consegue provar. Um filtro embutido no meio da chamada de rede não é auditável.
+ */
+export function filtrarParaNarrativa(agregado) {
+  const limpar = (v) => {
+    if (Array.isArray(v)) return v.map(limpar);
+    if (v && typeof v === "object") {
+      const saida = {};
+      for (const [k, valor] of Object.entries(v)) {
+        if (CAMPOS_PERMITIDOS_NA_NARRATIVA.includes(k)) saida[k] = limpar(valor);
+      }
+      return saida;
+    }
+    return v;
+  };
+  return limpar(agregado);
+}
+
+export function montarPromptRelatorio(agregado) {
+  const dados = JSON.stringify(filtrarParaNarrativa(agregado), null, 1);
+  return [
+    "Você escreve a leitura de abertura de um relatório de desempenho digital de campanha.",
+    "O leitor é a direção do partido responsável pela campanha — decide onde o recurso entra.",
+    "",
+    "Regras, todas obrigatórias:",
+    "- Escreva 2 a 4 frases, em português do Brasil, sem jargão de marketing.",
+    "- Diga o que piorou com o mesmo destaque do que melhorou. Relatório que só mostra",
+    "  o que deu certo faz a direção descobrir o problema pela urna.",
+    "- Não invente número nenhum. Use só os que estão nos dados abaixo.",
+    "- Se os dados não sustentam uma conclusão, diga que não sustentam.",
+    "- Não cite comentário de eleitor: você não recebeu nenhum, e não deve simular.",
+    "- Não recomende ação que dependa de dado que não está aqui.",
+    "",
+    "Dados agregados do período:",
+    dados,
+  ].join("\n");
+}
+
+/**
+ * Parágrafo de leitura do período.
+ *
+ * Sem chave configurada, LANÇA — e quem chama declara o bloco ausente. Nunca existe
+ * um texto genérico de reserva: um parágrafo plausível gerado sem dado é a
+ * invariante 13 na sua forma mais cara, porque é o único item do relatório que o
+ * leitor não tem como conferir contra uma tabela.
+ */
+export async function narrativaDoRelatorio(agregado, config) {
+  const provider = config?.provider || "gemini";
+  const prov = AI_PROVIDERS[provider];
+  if (!prov) throw new Error(`provedor não suportado: ${provider}`);
+
+  const model = config?.providerModels?.[provider] || config?.model || prov.defaultModel;
+  const key = config?.userKeys?.[provider];
+  if (!key) throw new Error("IA não configurada");
+
+  const texto = await chamarModelo(provider, model, key, montarPromptRelatorio(agregado));
+  const limpo = String(texto ?? "").trim();
+  if (!limpo) throw new Error("o modelo respondeu vazio");
+
+  return { engine: `${prov.name} (${model})`, texto: limpo, geradoEm: new Date().toISOString() };
+}
+
 // ---------------------------------------------------------------- Top 5 Comentários Estratégicos
 export function montarPromptTop5Comentarios(comentarios) {
   const lista = comentarios.map((c) => `[ID: ${c.comment_id || c.id}] Post: "${c.post_caption || 'Publicação'}"\nTexto: "${c.text}"`).join("\n\n");

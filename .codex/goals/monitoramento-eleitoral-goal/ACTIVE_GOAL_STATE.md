@@ -2,7 +2,7 @@
 status: active
 owner_mode: goal
 objective: "grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0"
-updated_at: 2026-09-10T10:31:57-03:00
+updated_at: 2026-09-10T17:04:41-03:00
 adapter_id: monitoramento-eleitoral-goal
 ---
 
@@ -126,6 +126,8 @@ grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0
   <!-- loopx:todo todo_id=todo_785b07899544 status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao completion_continuation=active_goal target_key=supabase%2Fmigrations%2F0015_sov_e_formato.sql evidence=supabase%2Fmigrations%2F0015_sov_e_formato.sql%20%282%20views%29%20%2B%200015_sov_e_formato.test.mjs%20%28PGlite%2C%2010%20migracoes%20reais%2C%209%20grupos%20de%20assercao%29%20%2B%20package.json%20test completed_at=2026-09-10T10:26:17-03:00 updated_at=2026-09-10T10:26:17-03:00 completion_turn_key=local_completion_5ad56778c6795b88209ab800fd4ab3ab -->
 - [x] [P1] Ligar as duas views novas na tela: bloco de Share of Voice com denominador da disputa (campanha.total_candidatos_disputa) e bloco de rendimento por formato que nao renderiza onde a rede tem um formato so (TikTok).
   <!-- loopx:todo todo_id=todo_012a1b023330 status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao completion_continuation=active_goal target_key=web%2Flogic-tela.js evidence=logic-tela.js%20%28montarShareOfVoice%2C%20fraseDoDenominador%2C%20montarRendimentoPorFormato%29%20%2B%20logic-tela.test.mjs%20%2B%20shared.js%20%28carregadores%20e%20reexport%29%20%2B%20index.html%20%282%20secoes%20e%202%20render%29 completed_at=2026-09-10T10:31:57-03:00 updated_at=2026-09-10T10:31:57-03:00 completion_turn_key=local_completion_e276ca6bff039a14ec6953cf711fb286 -->
+- [x] [P0] FEITO: relatorio em PDF para o partido (7 steps de docs/plan/relatorio-pdf.md). Migracao 0016 (janela parametrizada + f_post_latest(ate)), logic-relatorio.js, render-relatorio.js, relatorio.html/css, narrativa de IA com lista de permissao, teste e2e que gera PDF real. npm test verde.
+  <!-- loopx:todo todo_id=todo_af144fa4a228 status=done task_class=advancement_task action_kind=implement claimed_by=fase0-fundacao completion_continuation=active_goal target_key=web%2Frelatorio.html evidence=Sete%20steps%20entregues%20e%20npm%20test%20verde%20%2835%20assercoes%29.%20ATENCAO:%20outra%20sessao%20commitou%20por%20cima%20%2848ab964%2C%2056fe5a6%29%20e%20apagou%20minhas%20edicoes%20em%20arquivos%20rastreados%20uma%20vez%3B%20foram%20reaplicadas.%20Arquivos%20novos%20ainda%20nao%20commitados. completed_at=2026-09-10T17:04:41-03:00 updated_at=2026-09-10T17:04:41-03:00 completion_turn_key=local_completion_31f70e7d4ab2849913a7dbb797c47b2d -->
 
 ## Next Action
 

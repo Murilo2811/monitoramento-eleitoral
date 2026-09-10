@@ -1,0 +1,241 @@
+/* Folha do relatório em PDF.
+ *
+ * Independente do style.css do painel de propósito. O painel é War Room: escuro,
+ * denso, interativo. Isto é papel — A4, claro, uma coluna, sem nada clicável. Tentar
+ * servir os dois com um arquivo só vira uma pilha de `display:none` em @media print,
+ * que é o CSS mais chato de manter que existe.
+ *
+ * O documento imprime SEMPRE em claro, qualquer que seja o tema escolhido no painel:
+ * ninguém imprime fundo preto, e num PDF encaminhado o tema de quem gerou não tem
+ * por que viajar junto.
+ */
+
+@page {
+  size: A4;
+  margin: 18mm 16mm 20mm;
+}
+
+:root {
+  --tinta: #16181d;
+  --tinta-fraca: #5b6270;
+  --linha: #d7dbe2;
+  --papel: #ffffff;
+  --alta: #0f7a48;
+  --queda: #b3261e;
+  --ausente: #6b7280;
+  --destaque: #1c3f94;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #eef0f3;
+  color: var(--tinta);
+  font: 400 10.5pt/1.5 "Iowan Old Style", Georgia, "Times New Roman", serif;
+}
+
+/* ------------------------------------------------------------------ controles
+ * Só existem na tela. No papel somem — um PDF com um seletor de data desenhado
+ * dentro dele é constrangedor.
+ */
+.controles {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  align-items: flex-end;
+  padding: .9rem 1.2rem;
+  background: #fff;
+  border-bottom: 1px solid var(--linha);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 9.5pt;
+}
+.controles label { display: flex; flex-direction: column; gap: .25rem; color: var(--tinta-fraca); }
+.controles input, .controles button {
+  font: inherit;
+  padding: .4rem .6rem;
+  border: 1px solid var(--linha);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--tinta);
+}
+.controles button { cursor: pointer; }
+.controles button.primario { background: var(--destaque); border-color: var(--destaque); color: #fff; }
+.controles .atalhos { display: flex; gap: .35rem; }
+.controles .erro { color: var(--queda); flex-basis: 100%; }
+
+.folha {
+  max-width: 190mm;
+  margin: 1.5rem auto 3rem;
+  padding: 18mm 16mm;
+  background: var(--papel);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .12);
+}
+
+/* ------------------------------------------------------------------ capa */
+.capa { border-bottom: 2px solid var(--tinta); padding-bottom: 1rem; margin-bottom: 1.4rem; }
+.capa h1 { font-size: 20pt; margin: 0 0 .2rem; letter-spacing: -.01em; }
+.capa .sub { color: var(--tinta-fraca); font-size: 10pt; margin: 0; }
+.capa dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: .15rem 1rem;
+  margin: .9rem 0 0;
+  font-size: 9.5pt;
+}
+.capa dt { color: var(--tinta-fraca); }
+.capa dd { margin: 0; }
+
+/* ------------------------------------------------------------------ seções */
+section { margin: 0 0 1.5rem; break-inside: avoid; }
+h2 {
+  font-size: 12pt;
+  margin: 0 0 .5rem;
+  padding-bottom: .2rem;
+  border-bottom: 1px solid var(--linha);
+  break-after: avoid;
+}
+h2 + * { break-before: avoid; }
+p { margin: 0 0 .6rem; }
+
+.veredito { font-size: 14pt; line-height: 1.35; margin: 0 0 .5rem; }
+
+table { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
+th, td { text-align: left; padding: .32rem .4rem; border-bottom: 1px solid var(--linha); }
+th { color: var(--tinta-fraca); font-weight: 600; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr.proprio { font-weight: 700; }
+tr.proprio td { background: #f2f6ff; }
+
+/* Queda tem o mesmo peso visual que alta. O relatório vai para quem decide
+ * orçamento — maquiar é o modo mais caro de errar. */
+.alta  { color: var(--alta); font-weight: 700; }
+.queda { color: var(--queda); font-weight: 700; }
+
+/* ------------------------------------------------------- ausência declarada
+ * Nunca um zero, nunca uma seção que some. A caixa hachurada é o que separa
+ * "não há dado" de "o dado é baixo" (inv. 7 e 13).
+ */
+.ausente {
+  border: 1px dashed var(--ausente);
+  background: repeating-linear-gradient(
+    45deg, #fafafa, #fafafa 6px, #f1f1f1 6px, #f1f1f1 12px);
+  color: #3f444d;
+  padding: .6rem .8rem;
+  font-size: 9.5pt;
+}
+.ausente strong {
+  display: block;
+  color: var(--ausente);
+  font-size: 8.5pt;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  margin-bottom: .15rem;
+}
+
+.aviso {
+  border-left: 3px solid var(--queda);
+  background: #fdf3f2;
+  padding: .5rem .7rem;
+  font-size: 9.5pt;
+  margin-bottom: 1rem;
+}
+
+/* `num()` e `taxa()` devolvem este span quando o valor é null. No painel ele é
+ * esmaecido; no papel precisa ser inconfundível, porque quem lê o PDF não tem como
+ * clicar em nada para descobrir se aquele "0" era zero mesmo (inv. 7 e 13). */
+.sem-dados {
+  color: var(--ausente);
+  font-style: italic;
+  font-size: .9em;
+  border-bottom: 1px dotted var(--ausente);
+}
+
+.referencia { color: var(--tinta-fraca); font-size: 9pt; font-style: italic; }
+.denominador { color: var(--tinta-fraca); font-size: 9pt; margin-top: .3rem; }
+.defasado { color: var(--queda); }
+
+/* ------------------------------------------------------------------ rodapé */
+.ressalvas {
+  margin-top: 2rem;
+  padding-top: .8rem;
+  border-top: 2px solid var(--tinta);
+  font-size: 8.5pt;
+  line-height: 1.45;
+  color: var(--tinta-fraca);
+  break-inside: avoid;
+}
+.ressalvas h3 { font-size: 9pt; margin: 0 0 .4rem; color: var(--tinta); }
+.ressalvas li { margin-bottom: .3rem; }
+
+/* ------------------------------------------------------------------ celular
+ *
+ * A folha é dimensionada em MILÍMETROS porque o destino dela é papel A4. Num
+ * telefone de 390px isso vira ~130px de margem — um terço da tela — e as tabelas
+ * de seis colunas empurram a página inteira para fora. Medido antes desta regra:
+ * 141px de vazamento em 390px, 56 elementos fora da tela, 8 alvos de toque
+ * abaixo de 44px.
+ *
+ * A régua de milímetro não some, só deixa de valer na tela pequena: o papel
+ * continua A4 no @media print abaixo. Quem abre no celular é a coordenação
+ * conferindo antes de enviar — precisa ler, não imprimir.
+ */
+@media screen and (max-width: 700px) {
+  .folha {
+    padding: 1.25rem 1rem;
+    margin: .75rem;
+    max-width: none;
+  }
+
+  .capa h1 { font-size: 17pt; }
+
+  /* Rótulo em cima do valor: duas colunas de oito caracteres cada não é tabela,
+     é um acordeão vertical disfarçado. */
+  .capa dl { grid-template-columns: 1fr; gap: .1rem; }
+  .capa dt {
+    margin-top: .5rem;
+    font-size: 8.5pt;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+  }
+
+  /* A tabela rola dentro de si mesma e não arrasta a página junto. Sem isto o
+     usuário rola a página inteira para o lado e perde o texto de referência que
+     explica o número — que é justamente o que impede a leitura errada. */
+  table {
+    display: block;
+    overflow-x: auto;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Alvo de toque: os controles medem 34–36px de altura, abaixo dos 44px que um
+     dedo acerta sem tentar duas vezes. */
+  .controles { gap: .5rem; padding: .75rem; }
+  .controles input,
+  .controles button,
+  .controles a {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+  .controles .atalhos { flex: 1 1 100%; }
+  .controles .atalhos button { flex: 1; justify-content: center; }
+
+  /* 8.5pt = 11,3px na tela. Legível no papel a 30 cm, não no celular. */
+  .ressalvas { font-size: 10pt; }
+}
+
+/* ------------------------------------------------------------------ papel */
+@media print {
+  body { background: #fff; }
+  .controles, .so-tela { display: none !important; }
+  .folha { max-width: none; margin: 0; padding: 0; box-shadow: none; }
+  a { color: inherit; text-decoration: none; }
+  /* Sem isto o Chrome remove os fundos e a caixa hachurada de ausência fica
+   * indistinguível de um bloco normal — justamente a distinção que importa. */
+  .ausente, tr.proprio td, .aviso { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
