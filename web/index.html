@@ -269,9 +269,6 @@ function renderizarSeletorConfronto(ranking, contas) {
           ${ICONS.barChart} Confronto Direto de Candidaturas
         </h3>
         <div class="section-actions">
-          <button id="btn-refresh-confronto" class="btn-ghost" style="font-size:0.75rem; padding:0.25rem 0.6rem; display:inline-flex; align-items:center; gap:0.35rem;" title="Atualizar dados de confronto">
-            ${ICONS.refresh} Atualizar
-          </button>
           <div class="view-toggle">
             <button id="view-cards-btn" class="view-btn active">${ICONS.users} Cards</button>
             <button id="view-table-btn" class="view-btn">${ICONS.barChart} Tabela Detalhada</button>
@@ -718,11 +715,6 @@ function configurarInteracoes(alvo, ranking, contas, posts, legendas, sentimento
     await executarColetaRemota("tse", btnSyncTseVitrine);
   });
 
-  // Atualização rápida de dados na seção de confronto
-  const btnRefreshConfronto = document.getElementById("btn-refresh-confronto");
-  btnRefreshConfronto?.addEventListener("click", () => {
-    window.dispatchEvent(new CustomEvent("painel:atualizar"));
-  });
 }
 
 // ---------------------------------------------------------------- Laboratório de Demonstração de IA
@@ -744,7 +736,7 @@ function renderizarSecaoDemonstracaoIA() {
         </div>
 
         <div style="display:flex; align-items:center; gap:0.6rem;">
-          <button class="btn-ghost" onclick="document.getElementById('btn-abrir-ai-modal').click()">
+          <button class="btn-ghost" onclick="document.getElementById('ai-active-indicator').click()">
             ${ICONS.key} Trocar Motor de I.A.
           </button>
         </div>

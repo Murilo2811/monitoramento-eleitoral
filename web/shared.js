@@ -342,14 +342,10 @@ function montarShell(session, aoEntrar) {
             <span>Sincronizar</span>
           </button>
 
-          <div id="ai-active-indicator" class="ai-active-pill" title="Clique para trocar o motor de IA">
+          <div id="ai-active-indicator" class="ai-active-pill" role="button" tabindex="0" title="Motor de I.A. ativo — clique para configurar">
             <span style="color:#818cf8; display:flex;">${ICONS.cpu}</span>
             <span id="ai-active-label">Gemini 2.5 Flash</span>
           </div>
-
-          <button id="btn-abrir-ai-modal" class="btn-ghost" title="Configurar Motores de Inteligência Artificial">
-            ${ICONS.key} Motores de I.A.
-          </button>
 
           <button id="btn-abrir-drawer" class="btn-ghost" title="Gerenciar contas monitoradas">
             ${ICONS.settings} Contas & Alvos
@@ -827,7 +823,6 @@ async function preencherIdentidadeCampanha() {
 
 function inicializarModalIA() {
   const modalBackdrop = document.getElementById("ai-modal-backdrop");
-  const btnAbrirModal = document.getElementById("btn-abrir-ai-modal");
   const btnFecharModal = document.getElementById("btn-fechar-ai-modal");
   const indicator = document.getElementById("ai-active-indicator");
   const activeLabel = document.getElementById("ai-active-label");
@@ -1063,8 +1058,10 @@ function inicializarModalIA() {
     modalBackdrop.classList.remove("open");
   };
 
-  btnAbrirModal?.addEventListener("click", abrirModal);
   indicator?.addEventListener("click", abrirModal);
+  indicator?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrirModal(); }
+  });
   btnFecharModal?.addEventListener("click", fecharModal);
   modalBackdrop?.addEventListener("click", (e) => {
     if (e.target === modalBackdrop) fecharModal();
