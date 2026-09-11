@@ -1,4 +1,26 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import initialCache from "../web/cache_analise_ia.json" with { type: "json" };
+
+// Carrega .env localmente caso as variáveis não estejam no ambiente
+try {
+  const envPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".env");
+  if (fs.existsSync(envPath)) {
+    const lines = fs.readFileSync(envPath, "utf-8").split("\n");
+    for (const l of lines) {
+      const trimmed = l.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const idx = trimmed.indexOf("=");
+      if (idx !== -1) {
+        const k = trimmed.slice(0, idx).trim();
+        const v = trimmed.slice(idx + 1).trim();
+        if (!process.env[k]) process.env[k] = v;
+      }
+    }
+  }
+} catch (_e) {}
 
 // Cache em memória na instância serverless
 let memoryCache = { ...initialCache };
@@ -198,6 +220,123 @@ function gerarDiagnosticoContingencia(rede, postId, providerName, model, errMess
     gerado_em: horaFormatada,
     is_contingencia: true
   };
+}
+
+/**
+ * Coleta sob demanda comentários relevantes direto da API da rede (YouTube)
+ * cumprindo:
+ * - Filtro de relevância: mais curtidos (likeCount) e mais discutidos (totalReplyCount)
+ * - Invariante 5: sem @ do autor, gravando apenas author_hash SHA-256 com sal
+ * - Invariante 10: texto enfileirado na comment_queue
+ */
+export async function coletarComentariosSobDemanda(postId, post, sbUrl, headersSb) {
+  if (!post || !postId) return [];
+  const rede = (post.network || "").toLowerCase();
+
+  let externalId = post.external_id;
+  if (!externalId && post.url) {
+    const m = post.url.match(/(?:v=|youtu\.be\/|shorts\/|watch\?v=)([a-zA-Z0-9_-]{11})/);
+    if (m) externalId = m[1];
+  }
+
+  if (rede === "youtube" && externalId) {
+    const ytApiKey = process.env.YOUTUBE_API_KEY;
+    if (!ytApiKey) {
+      console.warn("[IA-WAR-ROOM] YOUTUBE_API_KEY não encontrada para coleta sob demanda.");
+      return [];
+    }
+
+    try {
+      const urlYt = `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&videoId=${encodeURIComponent(externalId)}&maxResults=100&order=relevance&key=${ytApiKey}`;
+      const respYt = await fetch(urlYt);
+      if (!respYt.ok) {
+        console.warn(`[IA-WAR-ROOM] YouTube commentThreads retornou status ${respYt.status} para o vídeo ${externalId}`);
+        return [];
+      }
+
+      const dataYt = await respYt.json();
+      const items = (dataYt.items || []).filter((i) => {
+        const sn = i.snippet?.topLevelComment?.snippet;
+        return sn && (sn.textOriginal || sn.textDisplay);
+      });
+
+      if (!items.length) return [];
+
+      // Filtro unificado de relevância: mais curtidos e com maior número de respostas/discussão
+      items.sort((a, b) => {
+        const snA = a.snippet?.topLevelComment?.snippet || {};
+        const snB = b.snippet?.topLevelComment?.snippet || {};
+        const scoreA = (snA.likeCount || 0) * 2 + (a.snippet?.totalReplyCount || 0) * 3;
+        const scoreB = (snB.likeCount || 0) * 2 + (b.snippet?.totalReplyCount || 0) * 3;
+        return scoreB - scoreA;
+      });
+
+      const topItems = items.slice(0, 35);
+      const sal = process.env.COMMENT_HASH_SALT || "eleitoral_salt_seguranca_2026";
+
+      const paraGravar = topItems.map((item) => {
+        const sn = item.snippet.topLevelComment.snippet;
+        const autor = sn.authorDisplayName || "anonimo";
+        const author_hash = crypto.createHash("sha256").update(`${sal}:${autor.trim().toLowerCase()}`).digest("hex");
+        const texto = (sn.textOriginal || sn.textDisplay || "").trim();
+        return {
+          post_id: postId,
+          external_id: String(item.id),
+          url: `https://www.youtube.com/watch?v=${externalId}&lc=${item.id}`,
+          published_at: sn.publishedAt || null,
+          author_hash,
+          source: "youtube_api",
+          texto,
+        };
+      }).filter((c) => c.texto.length > 0);
+
+      if (!paraGravar.length) return [];
+
+      // Grava na tabela comments (ignora duplicados para respeitar idempotência - Invariante 6)
+      await fetch(`${sbUrl}/rest/v1/comments`, {
+        method: "POST",
+        headers: {
+          ...headersSb,
+          Prefer: "resolution=ignore-duplicates",
+        },
+        body: JSON.stringify(paraGravar.map(({ texto: _, ...c }) => c)),
+      });
+
+      // Busca os IDs gerados/existentes dos comentários
+      const respCommentIds = await fetch(`${sbUrl}/rest/v1/comments?post_id=eq.${postId}&select=id,external_id`, {
+        headers: headersSb,
+      });
+
+      let mapaIds = new Map();
+      if (respCommentIds.ok) {
+        const arrIds = await respCommentIds.json();
+        mapaIds = new Map((arrIds || []).map((c) => [c.external_id, c.id]));
+      }
+
+      // Enfileira na comment_queue (Invariante 10: texto armazenado com expiração)
+      const fila = paraGravar
+        .map((c) => ({ comment_id: mapaIds.get(c.external_id), text: c.texto }))
+        .filter((f) => f.comment_id);
+
+      if (fila.length > 0) {
+        await fetch(`${sbUrl}/rest/v1/comment_queue`, {
+          method: "POST",
+          headers: {
+            ...headersSb,
+            Prefer: "resolution=ignore-duplicates",
+          },
+          body: JSON.stringify(fila),
+        });
+      }
+
+      return paraGravar.map((c) => c.texto);
+    } catch (errYt) {
+      console.warn("[IA-WAR-ROOM] Exceção na coleta sob demanda:", errYt);
+      return [];
+    }
+  }
+
+  return [];
 }
 
 export async function verificarSessaoSupabase(req) {
@@ -478,7 +617,7 @@ export default async function handler(req, res) {
             }
           }
         } else if (postId) {
-          const respPosts = await fetch(`${sbUrl}/rest/v1/posts?id=eq.${postId}&select=id,caption,url,network,format,published_at,account_id`, { headers: headersSb });
+          const respPosts = await fetch(`${sbUrl}/rest/v1/posts?id=eq.${postId}&select=id,external_id,caption,url,network,format,published_at,account_id`, { headers: headersSb });
           if (respPosts.ok) {
             postsInfo = await respPosts.json();
             if (postsInfo?.[0]?.account_id) {
@@ -503,10 +642,39 @@ export default async function handler(req, res) {
             }
           }
 
-          const respComm = await fetch(`${sbUrl}/rest/v1/comment_queue?select=text,comments!inner(post_id)&comments.post_id=eq.${postId}&limit=30`, { headers: headersSb });
+          // Se a medição do post aponta zero comentários, não há o que coletar nem inventar
+          let temMetricaZeroComentarios = false;
+          try {
+            const respMet = await fetch(`${sbUrl}/rest/v1/post_metrics?post_id=eq.${postId}&order=collected_at.desc&limit=1&select=comments`, { headers: headersSb });
+            if (respMet.ok) {
+              const arrMet = await respMet.json();
+              if (arrMet?.[0] && arrMet[0].comments === 0) {
+                temMetricaZeroComentarios = true;
+              }
+            }
+          } catch (_eMet) {}
+
+          if (temMetricaZeroComentarios) {
+            return res.status(200).json({
+              ok: false,
+              semComentarios: true,
+              chave: chaveCache,
+              error: "Esta publicação não possui nenhum comentário registrado na rede social até o momento."
+            });
+          }
+
+          const respComm = await fetch(`${sbUrl}/rest/v1/comment_queue?select=text,comments!inner(post_id)&comments.post_id=eq.${postId}&limit=35`, { headers: headersSb });
           if (respComm.ok) {
             const dataComm = await respComm.json();
             comentariosAmostra = (dataComm || []).map((c) => c.text).filter(Boolean);
+          }
+
+          // Se a fila ainda não tem comentários desse post, dispara coleta sob demanda
+          if (!comentariosAmostra.length && postsInfo?.[0]) {
+            const coletados = await coletarComentariosSobDemanda(postId, postsInfo[0], sbUrl, headersSb);
+            if (coletados.length > 0) {
+              comentariosAmostra = coletados;
+            }
           }
         } else {
           const redeFiltro = ["youtube", "tiktok", "instagram", "x"].includes(rede) ? rede : "youtube";

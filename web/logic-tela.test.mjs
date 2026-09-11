@@ -475,3 +475,36 @@ import {
 
 console.log("share of voice + formato + saiba mais: todos os casos passaram.");
 
+// ---------------------------------------------------------------- Visão de Campanha (Nossa Campanha vs Concorrentes)
+{
+  const { organizarPorRede } = await import("./logic-tela.js");
+
+  const contas = [
+    { id: "acc-propria", role: "proprio" },
+    { id: "acc-rival-1", role: "adversario" },
+    { id: "acc-rival-2", role: "lider" }
+  ];
+  const mapContas = new Map(contas.map(c => [c.id, c]));
+
+  const posts = [
+    { post_id: "p-proprio-1", account_id: "acc-propria", network: "youtube", comments: 300, likes: 1500 },
+    { post_id: "p-proprio-2", account_id: "acc-propria", network: "youtube", comments: 100, likes: 500 },
+    { post_id: "p-rival-1",   account_id: "acc-rival-1", network: "youtube", comments: 1200, likes: 8000 },
+    { post_id: "p-rival-2",   account_id: "acc-rival-2", network: "youtube", comments: 600, likes: 4000 }
+  ];
+
+  // Visão 'proprio': só considera a nossa campanha
+  const postsNossos = posts.filter(p => mapContas.get(p.account_id)?.role === "proprio");
+  const bandasNossas = organizarPorRede(postsNossos, { criterio: "comentarios" });
+  assert.equal(bandasNossas[0].destaque.post_id, "p-proprio-1", "destaque próprio deve ser p-proprio-1 com 300 comentários");
+  assert.equal(bandasNossas[0].total, 2);
+
+  // Visão 'adversario': só considera os concorrentes
+  const postsAdversarios = posts.filter(p => mapContas.get(p.account_id)?.role !== "proprio");
+  const bandasAdversarios = organizarPorRede(postsAdversarios, { criterio: "comentarios" });
+  assert.equal(bandasAdversarios[0].destaque.post_id, "p-rival-1", "destaque adversário deve ser p-rival-1 com 1200 comentários");
+  assert.equal(bandasAdversarios[0].total, 2);
+
+  console.log("visao de campanha: separação Nossa Campanha vs Concorrentes ok");
+}
+

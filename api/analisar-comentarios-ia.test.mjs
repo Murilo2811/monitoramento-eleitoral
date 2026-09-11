@@ -256,6 +256,67 @@ async function runTests() {
       assert.ok(res.body.resposta.includes("crise_ataque"), "resposta da NVIDIA deve ser devolvida intacta");
       assert.ok(res.body.engine.includes("NVIDIA"), "engine deve identificar NVIDIA");
     }
+
+    // Teste 7.2: Coleta sob demanda de comentários relevantes no YouTube
+    {
+      const res = createMockRes();
+      process.env.YOUTUBE_API_KEY = "yt-fake-key";
+      simularRede([
+        ["/rest/v1/posts?id=eq.post-yt-sem-fila", {
+          body: [{
+            id: "post-yt-sem-fila",
+            external_id: "VIDEO123456",
+            caption: "Vídeo de debate",
+            url: "https://www.youtube.com/watch?v=VIDEO123456",
+            network: "youtube",
+            format: "video",
+            published_at: "2026-09-09T18:00:00Z",
+            account_id: "acc-rival"
+          }]
+        }],
+        ["/rest/v1/monitored_accounts?id=eq.acc-rival", {
+          body: [{ id: "acc-rival", handle: "rival", display_name: "Rival Político", network: "youtube", role: "adversario" }]
+        }],
+        ["/rest/v1/comment_queue?select=text,comments!inner(post_id)&comments.post_id=eq.post-yt-sem-fila", {
+          body: []
+        }],
+        ["googleapis.com/youtube/v3/commentThreads", {
+          body: {
+            items: [
+              {
+                id: "c_pouco_engajamento",
+                snippet: {
+                  topLevelComment: { snippet: { textOriginal: "Comentário comum", likeCount: 1, authorDisplayName: "Fulano" } },
+                  totalReplyCount: 0
+                }
+              },
+              {
+                id: "c_mais_curtido",
+                snippet: {
+                  topLevelComment: { snippet: { textOriginal: "Comentário muito apoiado e curtido", likeCount: 500, authorDisplayName: "Ciclano" } },
+                  totalReplyCount: 10
+                }
+              },
+              {
+                id: "c_mais_respondido",
+                snippet: {
+                  topLevelComment: { snippet: { textOriginal: "Comentário com debate acalorado e muitas respostas", likeCount: 100, authorDisplayName: "Beltrano" } },
+                  totalReplyCount: 60
+                }
+              }
+            ]
+          }
+        }],
+        ["/rest/v1/comments", { body: [] }],
+        ["/rest/v1/comment_queue", { body: [] }],
+        iaResponde(ANALISE_VALIDA)
+      ]);
+
+      await handler(pedidoDePost("post-yt-sem-fila"), res);
+      assert.equal(res.statusCode, 200, "deve retornar 200 ao coletar sob demanda");
+      assert.equal(res.body.ok, true, "deve retornar ok=true com análise feita");
+      assert.ok(res.body.analise, "deve conter a análise gerada");
+    }
   } finally {
     globalThis.fetch = fetchReal;
   }

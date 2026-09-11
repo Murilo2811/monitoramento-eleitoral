@@ -3574,7 +3574,8 @@ body.dark .sob-ataque-tab-btn.active {
 
 /* Mesma anatomia do .filter-chip que estes substituíram: quem usava o painel
    ontem reconhece o controle hoje. */
-.criterio-chip {
+.criterio-chip,
+.visao-chip {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
@@ -3587,10 +3588,30 @@ body.dark .sob-ataque-tab-btn.active {
 }
 
 .criterio-chip.active,
-.criterio-chip:hover {
+.criterio-chip:hover,
+.visao-chip:hover {
   background: var(--bg-surface-elevated);
   color: var(--text-primary);
   border-color: var(--border-strong);
+}
+
+.visao-chip.active {
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  font-weight: 600;
+}
+
+.visao-chip.active[data-visao="proprio"] {
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.visao-chip.active[data-visao="adversario"] {
+  background: rgba(239, 68, 68, 0.15);
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.4);
 }
 
 .secao-nota {

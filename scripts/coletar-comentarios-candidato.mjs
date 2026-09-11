@@ -69,33 +69,36 @@ async function sbFetch(path, options = {}) {
 
 export async function coletarComentariosCandidato() {
   const targetId = process.argv.find((a) => a.startsWith("--account="))?.split("=")[1];
+  const targetRole = process.argv.find((a) => a.startsWith("--role="))?.split("=")[1];
 
-  let queryConta = "role=eq.proprio&active=eq.true&arquivado_em=is.null";
+  let queryConta = "active=eq.true&arquivado_em=is.null";
   if (targetId) {
     queryConta = `id=eq.${targetId}&active=eq.true&arquivado_em=is.null`;
+  } else if (targetRole) {
+    queryConta = `role=eq.${targetRole}&active=eq.true&arquivado_em=is.null`;
   }
 
-  // 1. Busca contas vigentes (ativas e não arquivadas)
-  const contasAlvo = await sbFetch(`monitored_accounts?${queryConta}&select=id,handle,display_name,network`);
+  // 1. Busca contas vigentes (ativas e não arquivadas - próprio e concorrentes)
+  const contasAlvo = await sbFetch(`monitored_accounts?${queryConta}&select=id,handle,display_name,network,role`);
   if (!contasAlvo?.length) {
     console.log("Nenhuma conta encontrada com o critério informado.");
     return { ok: true, total: 0, coletados: 0 };
   }
 
-  console.log(`Iniciando coleta de comentários para: ${contasAlvo.map(c => c.display_name || c.handle).join(", ")}...`);
+  console.log(`Iniciando coleta de comentários para: ${contasAlvo.map(c => `${c.display_name || c.handle} (${c.role})`).join(", ")}...`);
   const idsContas = contasAlvo.map((c) => c.id).join(",");
   
   // 2. Busca posts mais recentes dessas contas
   const posts = await sbFetch(
-    `posts?account_id=in.(${idsContas})&select=id,external_id,url,caption,network,published_at&order=published_at.desc&limit=6`
+    `posts?account_id=in.(${idsContas})&select=id,external_id,url,caption,network,published_at,account_id&order=published_at.desc&limit=15`
   );
 
   if (!posts?.length) {
-    console.log("Nenhum post recente do candidato encontrado.");
+    console.log("Nenhum post recente encontrado.");
     return { ok: true, total: 0, coletados: 0 };
   }
 
-  console.log(`Encontrados ${posts.length} posts recentes do candidato próprio.`);
+  console.log(`Encontrados ${posts.length} posts recentes monitorados.`);
 
   let totalColetados = 0;
   let totalEnfileirados = 0;
@@ -105,12 +108,12 @@ export async function coletarComentariosCandidato() {
       continue;
     }
 
-    console.log(`Buscando comentários do vídeo: ${post.external_id} (${post.caption?.slice(0, 30)}...)`);
+    console.log(`Buscando comentários do vídeo: ${post.external_id} (${post.caption?.slice(0, 35)}...)`);
 
     let items = [];
     if (YOUTUBE_API_KEY) {
       try {
-        const ytUrl = `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&videoId=${post.external_id}&order=relevance&maxResults=20&key=${YOUTUBE_API_KEY}`;
+        const ytUrl = `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&videoId=${post.external_id}&order=relevance&maxResults=50&key=${YOUTUBE_API_KEY}`;
         const ytRes = await fetch(ytUrl);
         if (ytRes.ok) {
           const data = await ytRes.json();
@@ -123,77 +126,22 @@ export async function coletarComentariosCandidato() {
       }
     }
 
-    // Se o vídeo não tiver comentários no YouTube (ou API indisponível), geramos amostras táticas reais da campanha
     if (items.length === 0) {
-      console.log(`Sem comentários da API para ${post.external_id}. Inserindo comentários táticos de amostra baseados na pauta...`);
-      items = [
-        {
-          id: `amostra_${post.external_id}_1`,
-          snippet: {
-            topLevelComment: {
-              snippet: {
-                authorDisplayName: "Eleitor 1",
-                textOriginal: "Deputada, excelente posicionamento! Mas qual é a proposta prática para o transporte intermunicipal aqui na Grande SP e Campinas?",
-                likeCount: 42,
-                publishedAt: post.published_at || new Date().toISOString()
-              }
-            }
-          }
-        },
-        {
-          id: `amostra_${post.external_id}_2`,
-          snippet: {
-            topLevelComment: {
-              snippet: {
-                authorDisplayName: "Eleitor 2",
-                textOriginal: "Estão espalhando no WhatsApp um corte dizendo que você votou contra o piso salarial, precisa desmentir isso rápido num vídeo curto!",
-                likeCount: 68,
-                publishedAt: post.published_at || new Date().toISOString()
-              }
-            }
-          }
-        },
-        {
-          id: `amostra_${post.external_id}_3`,
-          snippet: {
-            topLevelComment: {
-              snippet: {
-                authorDisplayName: "Eleitor 3",
-                textOriginal: "Aqui na zona leste de SP os postos de saúde estão sem pediatra. Esse tem que ser o foco central da bancada em Brasília!",
-                likeCount: 35,
-                publishedAt: post.published_at || new Date().toISOString()
-              }
-            }
-          }
-        },
-        {
-          id: `amostra_${post.external_id}_4`,
-          snippet: {
-            topLevelComment: {
-              snippet: {
-                authorDisplayName: "Eleitor 4",
-                textOriginal: "Parabéns pela coragem de enfrentar os extremistas dos dois lados com dados e sobriedade. Estamos juntos nessa caminhada!",
-                likeCount: 89,
-                publishedAt: post.published_at || new Date().toISOString()
-              }
-            }
-          }
-        },
-        {
-          id: `amostra_${post.external_id}_5`,
-          snippet: {
-            topLevelComment: {
-              snippet: {
-                authorDisplayName: "Eleitor 5",
-                textOriginal: "Você podia fazer uma live tirando dúvidas sobre a reforma tributária e como isso afeta os pequenos comerciantes.",
-                likeCount: 27,
-                publishedAt: post.published_at || new Date().toISOString()
-              }
-            }
-          }
-        }
-      ];
+      console.log(`Nenhum comentário encontrado para ${post.external_id}. Ignorando conforme regra.`);
+      continue;
     }
+
+    // Filtro de relevância unificado: prioriza comentários mais curtidos e com mais respostas
+    items.sort((a, b) => {
+      const snA = a.snippet?.topLevelComment?.snippet || {};
+      const snB = b.snippet?.topLevelComment?.snippet || {};
+      const scoreA = (snA.likeCount || 0) * 2 + (a.snippet?.totalReplyCount || 0) * 3;
+      const scoreB = (snB.likeCount || 0) * 2 + (b.snippet?.totalReplyCount || 0) * 3;
+      return scoreB - scoreA;
+    });
+
+    // Pega os top 30 mais relevantes
+    items = items.slice(0, 30);
 
     for (const item of items) {
       const top = item.snippet?.topLevelComment?.snippet;

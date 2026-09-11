@@ -1093,15 +1093,23 @@ function renderizarGaleriaConteudos(posts, legendas, contas, sentimentos, coment
 
   return `
     <section>
-      <div class="section-head">
-        <h3 class="section-title">
+      <div class="section-head" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.75rem;">
+        <h3 class="section-title" style="margin:0;">
           ${ICONS.arrowUpRight} Desempenho de Conteúdos Recentes ${renderizarBotaoSaibaMais("galeria_publicacoes")}
         </h3>
-        <div class="filter-bar">
-          <span class="filter-rotulo">Destacar por</span>
-          <button class="criterio-chip active" data-criterio="comentarios">Comentários</button>
-          <button class="criterio-chip" data-criterio="curtidas">Curtidas</button>
-          <button class="criterio-chip" data-criterio="ataque">Sob ataque</button>
+        <div class="filter-bar" style="display:flex; gap:1.25rem; align-items:center; flex-wrap:wrap;">
+          <div class="visao-bar" style="display:flex; align-items:center; gap:0.35rem;">
+            <span class="filter-rotulo">Visão:</span>
+            <button class="visao-chip active" data-visao="todos">Todos</button>
+            <button class="visao-chip" data-visao="proprio">Nossa Campanha</button>
+            <button class="visao-chip" data-visao="adversario">Concorrentes</button>
+          </div>
+          <div class="criterio-bar" style="display:flex; align-items:center; gap:0.35rem;">
+            <span class="filter-rotulo">Destacar por:</span>
+            <button class="criterio-chip active" data-criterio="comentarios">Comentários</button>
+            <button class="criterio-chip" data-criterio="curtidas">Curtidas</button>
+            <button class="criterio-chip" data-criterio="ataque">Sob ataque</button>
+          </div>
         </div>
       </div>
 
@@ -1116,14 +1124,21 @@ function renderizarGaleriaConteudos(posts, legendas, contas, sentimentos, coment
       </div>
 
       <div id="redes-container">
-        ${renderizarFaixasPorRede(posts, legendas, mapContas, redesMonitoradas, "comentarios", sentimentos, comentariosPorPost, arranques, medianasArranque)}
+        ${renderizarFaixasPorRede(posts, legendas, mapContas, redesMonitoradas, "comentarios", sentimentos, comentariosPorPost, arranques, medianasArranque, "todos")}
       </div>
     </section>
   `;
 }
 
-function renderizarFaixasPorRede(posts, legendas, mapContas, redesMonitoradas, criterio, sentimentos, comentariosPorPost, arranques, medianasArranque) {
-  const bandas = organizarPorRede(posts, { criterio });
+function renderizarFaixasPorRede(posts, legendas, mapContas, redesMonitoradas, criterio, sentimentos, comentariosPorPost, arranques, medianasArranque, visao = "todos") {
+  let postsFiltrados = posts ?? [];
+  if (visao === "proprio") {
+    postsFiltrados = postsFiltrados.filter((p) => mapContas.get(p.account_id)?.role === "proprio");
+  } else if (visao === "adversario") {
+    postsFiltrados = postsFiltrados.filter((p) => mapContas.get(p.account_id)?.role !== "proprio");
+  }
+
+  const bandas = organizarPorRede(postsFiltrados, { criterio });
   const comPost = new Set(bandas.map((b) => b.rede));
 
   // Rede cadastrada e sem post medido continua na tela, com o motivo escrito.
@@ -1191,6 +1206,11 @@ function renderizarDestaqueDaRede(banda, legendas, mapContas, criterio, arranque
   // mesmo peso visual não dizem qual deles é o motivo.
   const aceso = (qual) => (qual === criterio || (ataque && qual === "comentarios")) ? "aceso" : "";
 
+  const ehProprio = conta.role === "proprio";
+  const badgePapel = ehProprio
+    ? `<span class="badge-role" style="font-size:0.62rem; font-weight:700; background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.35); border-radius:4px; padding:0.12rem 0.45rem; text-transform:uppercase; letter-spacing:0.04em;">Nossa Campanha</span>`
+    : `<span class="badge-role" style="font-size:0.62rem; font-weight:700; background:rgba(239,68,68,0.14); color:#ef4444; border:1px solid rgba(239,68,68,0.35); border-radius:4px; padding:0.12rem 0.45rem; text-transform:uppercase; letter-spacing:0.04em;">Concorrente</span>`;
+
   return `
     <div class="destaque-wrapper" style="display:flex; flex-direction:column; margin-bottom: 1rem;">
       <a href="${esc(leg.url || "#")}" target="_blank" rel="noopener noreferrer" class="rede-destaque ${ataque ? "ataque" : ""}">
@@ -1198,6 +1218,7 @@ function renderizarDestaqueDaRede(banda, legendas, mapContas, criterio, arranque
           <div class="rede-destaque-topo">
             <span class="destaque-selo ${ataque ? "ataque" : ""}">${esc(ROTULOS[criterio] || ROTULOS.comentarios)}</span>
             <span class="destaque-autor">${esc(conta.display_name || conta.handle || "Perfil")}</span>
+            ${badgePapel}
             ${leg.format ? `<span class="format-pill ${leg.format === "short" ? "shorts" : ""}">${esc(leg.format)}</span>` : ""}
           </div>
           <p class="rede-destaque-titulo">${esc(leg.caption || "Sem título disponível")}</p>
@@ -1327,14 +1348,19 @@ function renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, c
     const isRemovido = Boolean(leg.removed_at);
     const dataPub = p.published_at ? horaSP(p.published_at) : "sem data";
     const isVelho = estaVelho(p.collected_at);
+    const ehProprio = conta.role === "proprio";
+    const badgePapelCard = ehProprio
+      ? `<span style="font-size:0.58rem; font-weight:700; background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.35); border-radius:4px; padding:0.06rem 0.35rem; text-transform:uppercase;">Nossa Campanha</span>`
+      : `<span style="font-size:0.58rem; font-weight:700; background:rgba(239,68,68,0.14); color:#ef4444; border:1px solid rgba(239,68,68,0.35); border-radius:4px; padding:0.06rem 0.35rem; text-transform:uppercase;">Concorrente</span>`;
 
     return `
       <article class="post-card ${isRemovido ? 'stale-row' : ''}">
        <a href="${esc(leg.url || '#')}" target="_blank" rel="noopener noreferrer" class="post-card-link">
         <div class="post-card-top">
-          <div class="post-author-badge">
+          <div class="post-author-badge" style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
             ${networkIcon(p.network || 'youtube')}
             <span style="font-weight:600; color:var(--text-primary);">${esc(conta.display_name || conta.handle || 'Perfil')}</span>
+            ${badgePapelCard}
           </div>
           <div style="display:flex; align-items:center; gap:0.35rem;">
             ${isRemovido ? '<span class="removed-tag">Removido (Congelado)</span>' : ''}
@@ -1573,7 +1599,7 @@ function renderizarConteudoDrawerPost(analisePost, carregando = false, engineLab
     return `
       <div style="display:flex; align-items:center; gap:0.5rem; font-size:0.75rem; color:var(--text-secondary); padding:0.4rem;">
         <div style="width:16px; height:16px; border:2px solid rgba(99,102,241,0.3); border-top-color:var(--brand-blue); border-radius:50%; animation:spin 0.8s linear infinite;"></div>
-        <span>Gerando análise semântica e recomendações táticas via ${esc(labelMotor)}…</span>
+        <span>Analisando comentários mais relevantes e gerando inteligência tática via ${esc(labelMotor)}…</span>
       </div>
     `;
   }
@@ -1840,22 +1866,39 @@ function configurarInteracoes(alvo, ranking, contas, posts, legendas, sentimento
     });
   }
 
-  // Critério de destaque. Redesenha as faixas inteiras e não só uma grade: trocar
-  // o critério muda qual post é o destaque de CADA rede, não a ordem de uma lista.
-  const chips = alvo.querySelectorAll(".criterio-chip");
+  // Critério de destaque e Visão de Campanha (Nossa Campanha vs Concorrentes)
+  const chipsCriterio = alvo.querySelectorAll(".criterio-chip");
+  const chipsVisao = alvo.querySelectorAll(".visao-chip");
   const redesContainer = document.getElementById("redes-container");
   const mapContas = new Map((contas ?? []).map((c) => [c.id, c]));
   const redesMonitoradas = [...new Set((contas ?? []).filter((c) => c.active).map((c) => c.network))];
 
-  chips.forEach((c) => {
+  let criterioAtivo = "comentarios";
+  let visaoAtiva = "todos";
+
+  function atualizarFaixasRede() {
+    if (redesContainer && posts) {
+      redesContainer.innerHTML = renderizarFaixasPorRede(
+        posts, legendas, mapContas, redesMonitoradas, criterioAtivo,
+        sentimentos, comentariosPorPost, arranques, medianasArranque, visaoAtiva);
+    }
+  }
+
+  chipsCriterio.forEach((c) => {
     c.addEventListener("click", () => {
-      chips.forEach((x) => x.classList.remove("active"));
+      chipsCriterio.forEach((x) => x.classList.remove("active"));
       c.classList.add("active");
-      if (redesContainer && posts) {
-        redesContainer.innerHTML = renderizarFaixasPorRede(
-          posts, legendas, mapContas, redesMonitoradas, c.dataset.criterio,
-          sentimentos, comentariosPorPost, arranques, medianasArranque);
-      }
+      criterioAtivo = c.dataset.criterio || "comentarios";
+      atualizarFaixasRede();
+    });
+  });
+
+  chipsVisao.forEach((v) => {
+    v.addEventListener("click", () => {
+      chipsVisao.forEach((x) => x.classList.remove("active"));
+      v.classList.add("active");
+      visaoAtiva = v.dataset.visao || "todos";
+      atualizarFaixasRede();
     });
   });
 
