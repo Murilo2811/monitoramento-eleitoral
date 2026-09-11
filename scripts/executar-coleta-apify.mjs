@@ -188,11 +188,40 @@ function extrairDadosPorRede(rede, items) {
     if (rede === "instagram") {
       const autor = item.owner ?? item.authorMeta ?? {};
       const fromUrl = item.inputUrl ? item.inputUrl.replace(/https?:\/\/(www\.)?instagram\.com\//, "").split("/")[0] : "";
-      handle = normalizarHandle(item.ownerUsername ?? autor.username ?? item.username ?? fromUrl);
-      followers = toCount(autor.followersCount ?? item.followersCount);
-      postsCount = toCount(autor.postsCount ?? item.postsCount);
-      avatarUrl = urlDeFoto(item.ownerProfilePicUrl ?? autor.profilePicUrl ?? autor.profile_pic_url);
+      handle = normalizarHandle(item.username ?? item.ownerUsername ?? autor.username ?? fromUrl);
+      followers = toCount(item.followersCount ?? autor.followersCount);
+      postsCount = toCount(item.postsCount ?? autor.postsCount);
+      avatarUrl = urlDeFoto(item.profilePicUrlHD ?? item.profilePicUrl ?? item.ownerProfilePicUrl ?? autor.profilePicUrl);
 
+      // Se o scraper retornou perfil com array latestPosts (resultsType: 'details')
+      if (item.latestPosts && Array.isArray(item.latestPosts)) {
+        const c = obterConta(handle);
+        if (followers !== null) c.followers = followers;
+        if (postsCount !== null) c.postsCount = postsCount;
+        if (avatarUrl) c.avatarUrl = avatarUrl;
+
+        for (const p of item.latestPosts) {
+          const extId = String(p.shortCode ?? p.code ?? p.id ?? "");
+          const pubAt = p.timestamp ? new Date(p.timestamp) : (p.takenAt ? new Date(p.takenAt * 1000) : null);
+          if (extId && pubAt && !isNaN(pubAt.getTime())) {
+            c.posts.push({
+              externalId: extId,
+              publishedAt: pubAt.toISOString(),
+              format: (p.type === "Video" || p.isVideo) ? "reel" : (p.type === "Sidecar" ? "carrossel" : "foto"),
+              caption: String(p.caption ?? p.text ?? ""),
+              url: p.url || `https://www.instagram.com/p/${extId}/`,
+              likes: toCount(p.likesCount ?? p.likes),
+              comments: toCount(p.commentsCount ?? p.comments),
+              views: toCount(p.videoViewCount ?? p.videoPlayCount),
+              shares: null,
+              saves: null,
+            });
+          }
+        }
+        continue;
+      }
+
+      // Fallback para itens avulsos de posts
       const extId = String(item.shortCode ?? item.code ?? item.id ?? "");
       const pubAt = item.timestamp ? new Date(item.timestamp) : (item.takenAt ? new Date(item.takenAt * 1000) : null);
       if (extId && pubAt && !isNaN(pubAt.getTime())) {
@@ -370,14 +399,15 @@ async function executar() {
   console.log("=== Iniciando Coleta Apify Multi-Redes (Instagram, TikTok, X) ===");
   const collectedAt = hourBucket(new Date());
 
-  // Consulta todas as contas ativas do Supabase
-  const contas = await sbRest("monitored_accounts?active=eq.true&select=id,network,handle,role");
+  // Consulta todas as contas ativas e vigentes (não arquivadas) do Supabase
+  const contas = await sbRest("monitored_accounts?active=eq.true&arquivado_em=is.null&select=id,network,handle,role");
   if (!contas || contas.length === 0) {
     console.log("Nenhuma conta ativa encontrada em monitored_accounts.");
     return;
   }
 
-  const redes = ["instagram", "tiktok", "x"];
+  const redeArg = process.argv[2]?.toLowerCase();
+  const redes = redeArg && ["instagram", "tiktok", "x"].includes(redeArg) ? [redeArg] : ["instagram", "tiktok", "x"];
 
   for (const rede of redes) {
     const contasRede = contas.filter((c) => c.network === rede);
@@ -407,7 +437,7 @@ async function executar() {
         resultadoApify = await rodarActorApify("apify/instagram-scraper", {
           directUrls: handles.map((h) => `https://www.instagram.com/${h}/`),
           resultsLimit: 12,
-          resultsType: "posts",
+          resultsType: "details",
         });
       } else if (rede === "tiktok") {
         resultadoApify = await rodarActorApify("clockworks/tiktok-scraper", {
@@ -437,14 +467,22 @@ async function executar() {
         await chamarRpc("registrar_gasto", { usd: cost });
       }
 
-      // Finaliza collection_runs com status 'sucesso'
+      // Verifica se alguma conta ativa ficou sem seguidores no ciclo (Invariante 2: nenhuma falha silenciosa)
+      const handlesComMetricas = new Set(dadosNormalizados.filter(d => d.followers !== null).map(d => d.handle));
+      const contasSemSeguidores = handles.filter(h => !handlesComMetricas.has(h));
+      if (contasSemSeguidores.length > 0) {
+        console.warn(`  -> ⚠️ Alerta: As seguintes contas de ${rede} não retornaram seguidores no ciclo: ${contasSemSeguidores.join(", ")}`);
+      }
+
+      // Finaliza collection_runs com status 'sucesso' ou 'parcial' se houve alerta
       if (runId) {
         await sbRest(`collection_runs?id=eq.${runId}`, {
           method: "PATCH",
           body: {
-            status: "sucesso",
+            status: contasSemSeguidores.length > 0 ? "parcial" : "sucesso",
             items_collected: totalGravados,
             cost_usd: cost,
+            error_message: contasSemSeguidores.length > 0 ? `Aviso: sem métricas para [${contasSemSeguidores.join(", ")}]` : null,
             finished_at: new Date().toISOString(),
           },
         });

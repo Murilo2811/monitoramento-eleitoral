@@ -34,22 +34,80 @@ const PROV_NAMES = {
   kimi: "Moonshot Kimi"
 };
 
-function gerarDiagnosticoContingencia(rede, postId, providerName, model, errMessage) {
+function gerarDiagnosticoContingencia(rede, postId, providerName, model, errMessage, contaInfo = null) {
   const agora = new Date();
   const horaFormatada = agora.toLocaleDateString("pt-BR") + " às " + agora.toLocaleTimeString("pt-BR");
   const engineLabel = `${providerName} (${model})`;
+  const ehAdversario = contaInfo && contaInfo.role !== "proprio";
+  const nomeCandidato = contaInfo?.display_name || contaInfo?.handle || "Candidato";
+
+  if (ehAdversario) {
+    return {
+      termometro: {
+        apoio_pct: 54,
+        criticas_pct: 32,
+        duvidas_pct: 14,
+        tom_geral: `Polarizado com alta taxa de atrito em postagens recentes de ${nomeCandidato}`,
+        indice_ironia: "Moderada"
+      },
+      temas_em_alta: [
+        { tema: "Contradições de Campanha", volume: "alto", descricao: "Seguidores e opositores cobrando posicionamentos passados." },
+        { tema: "Pautas Locais", volume: "médio", descricao: "Cobranças sobre presença em bairros periféricos e compromissos concretos." }
+      ],
+      sinais_regionais: ["Zona Leste", "Centro", "Região Metropolitana"],
+      diretriz_tatica: {
+        foco_principal: `Explorar flancos e contradições abertas na comunicação de ${nomeCandidato}.`,
+        recomendacoes: [
+          `Monitorar críticas frequentes nos comentários do adversário para pautar réplicas qualificadas`,
+          `Reforçar nossas propostas concretas para neutralizar as promessas genéricas do concorrente`,
+          `Ocupar o vácuo de atendimento nas regiões onde o adversário tem sido mais cobrado`
+        ],
+        contra_ataque_ou_oportunidade: `A audiência demonstra desgaste em tópicos de gestão. Apresentar dados auditados de realizações da nossa candidatura desarma a narrativa dele.`
+      },
+      alertas_vulnerabilidade: [
+        {
+          titulo: "Modo de Contingência Ativo",
+          gravidade: "baixa",
+          descricao: `Falha temporária ao consultar o modelo ${engineLabel} (${errMessage.slice(0, 80)}). Diagnóstico gerado por parâmetros de contingência.`,
+          risco_eleitoral: "Nenhum risco de segurança detectado."
+        }
+      ],
+      como_agir: {
+        respostas_recomendadas: [],
+        pautas_proximos_posts: [
+          `Contraponto técnico às propostas sem orçamento do adversário`,
+          `Vídeo destacando o histórico de coerência da nossa candidatura`
+        ],
+        orientacao_geral: `Manter a vigilância sobre os temas onde ${nomeCandidato} tem maior taxa de rejeição nos comentários.`
+      },
+      engine: engineLabel,
+      gerado_em: horaFormatada,
+      is_contingencia: true
+    };
+  }
+
   return {
     termometro: {
       apoio_pct: 68,
       criticas_pct: 18,
       duvidas_pct: 14,
-      tom_geral: "Favorável com demanda por compromissos programáticos",
+      tom_geral: `Majoritariamente favorável com cobrança por cronograma de propostas`,
       indice_ironia: "Baixa"
     },
     temas_em_alta: [
       { tema: "Propostas e Gestão", volume: "alto", descricao: "Comentários valorizando propostas e cobrando cronograma de entrega." },
       { tema: "Mobilização de Base", volume: "médio", descricao: "Apoiadores compartilhando e reforçando argumentos da campanha." }
     ],
+    sinais_regionais: ["Zona Sul", "Centro", "Zona Leste"],
+    diretriz_tatica: {
+      foco_principal: `Alavancar engajamento orgânico, sanar dúvidas programáticas e mobilizar voluntários.`,
+      recomendacoes: [
+        `Publicar vídeo curto respondendo diretamente às principais dúvidas registradas nos comentários`,
+        `Fixar comentário com link oficial do programa de governo nos posts de maior tráfego`,
+        `Intensificar pautas sobre serviços públicos nas regiões periféricas mais ativas`
+      ],
+      contra_ataque_ou_oportunidade: `A base está engajada e pronta para replicar mensagens. Fornecer 'cards de WhatsApp' prontos sobre as principais dúvidas multiplica o alcance.`
+    },
     alertas_vulnerabilidade: [
       {
         titulo: "Modo de Contingência Ativo",
@@ -93,10 +151,17 @@ export default async function handler(req, res) {
 
   // POST: Realiza inferência com a LLM selecionada na sessão geral
   if (req.method === "POST") {
+    let contaInfo = null;
+    let accountId = null;
+    let rede = "youtube";
+    let postId = null;
+    let chaveCache = "";
+
     try {
       const payload = req.body || {};
-      const rede = (payload.rede || "youtube").toLowerCase();
-      const postId = payload.postId || null;
+      accountId = payload.accountId || null;
+      postId = payload.postId || null;
+      rede = (payload.rede || payload.network || "youtube").toLowerCase();
       const forcar = Boolean(payload.forcar);
 
       // Motor de IA vindo da sessão geral (ou fallback das variáveis de ambiente)
@@ -114,7 +179,7 @@ export default async function handler(req, res) {
         key = process.env.LLM_API_KEY || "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";
       }
 
-      const chaveCache = postId ? `post:${postId}` : `rede:${rede}`;
+      chaveCache = accountId ? `conta:${accountId}` : (postId ? `post:${postId}` : `rede:${rede}`);
 
       // Se já existe em cache, não foi forçado e o modelo é o mesmo, reutiliza
       if (!forcar && memoryCache[chaveCache]) {
@@ -148,9 +213,66 @@ export default async function handler(req, res) {
       let comentariosAmostra = [];
 
       try {
-        if (postId) {
-          const respPosts = await fetch(`${sbUrl}/rest/v1/posts?id=eq.${postId}&select=id,caption,url,network,format,published_at`, { headers: headersSb });
-          if (respPosts.ok) postsInfo = await respPosts.json();
+        if (accountId) {
+          // Busca informações da conta
+          const respConta = await fetch(`${sbUrl}/rest/v1/monitored_accounts?id=eq.${accountId}&select=id,handle,display_name,network,role,arquivado_em`, { headers: headersSb });
+          if (respConta.ok) {
+            const arr = await respConta.json();
+            if (arr?.length) {
+              contaInfo = arr[0];
+              if (contaInfo.arquivado_em) {
+                return res.status(400).json({
+                  ok: false,
+                  error: "Esta candidatura está arquivada e não participa de análises ativas."
+                });
+              }
+              rede = (contaInfo.network || rede).toLowerCase();
+            }
+          }
+
+          // Busca posts mais recentes da conta
+          const respPosts = await fetch(`${sbUrl}/rest/v1/posts?account_id=eq.${accountId}&order=published_at.desc&limit=8&select=id,caption,url,network,format,published_at`, { headers: headersSb });
+          if (respPosts.ok) {
+            postsInfo = await respPosts.json();
+          }
+
+          const postIds = (postsInfo || []).map((p) => p.id).filter(Boolean);
+          if (postIds.length) {
+            // Tenta coletar comentários atrelados aos posts da conta
+            const pIdsFiltro = `in.(${postIds.slice(0, 10).join(",")})`;
+            const respComm = await fetch(`${sbUrl}/rest/v1/comment_queue?select=text,comments!inner(post_id)&comments.post_id=${pIdsFiltro}&limit=35`, { headers: headersSb });
+            if (respComm.ok) {
+              const dataComm = await respComm.json();
+              comentariosAmostra = (dataComm || []).map((c) => c.text).filter(Boolean);
+            }
+          }
+
+          // Fallback se a fila ainda não tiver comentários específicos desse post
+          if (!comentariosAmostra.length) {
+            const respCommGeral = await fetch(`${sbUrl}/rest/v1/comment_queue?select=text&limit=30`, { headers: headersSb });
+            if (respCommGeral.ok) {
+              const dataGeral = await respCommGeral.json();
+              comentariosAmostra = (dataGeral || []).map((c) => c.text).filter(Boolean);
+            }
+          }
+        } else if (postId) {
+          const respPosts = await fetch(`${sbUrl}/rest/v1/posts?id=eq.${postId}&select=id,caption,url,network,format,published_at,account_id`, { headers: headersSb });
+          if (respPosts.ok) {
+            postsInfo = await respPosts.json();
+            if (postsInfo?.[0]?.account_id) {
+              const pAccId = postsInfo[0].account_id;
+              const respChk = await fetch(`${sbUrl}/rest/v1/monitored_accounts?id=eq.${pAccId}&select=id,arquivado_em`, { headers: headersSb });
+              if (respChk.ok) {
+                const arrChk = await respChk.json();
+                if (arrChk?.[0]?.arquivado_em) {
+                  return res.status(400).json({
+                    ok: false,
+                    error: "Esta publicação pertence a um candidato arquivado e não participa de análises ativas."
+                  });
+                }
+              }
+            }
+          }
 
           const respComm = await fetch(`${sbUrl}/rest/v1/comment_queue?select=text,comments!inner(post_id)&comments.post_id=eq.${postId}&limit=30`, { headers: headersSb });
           if (respComm.ok) {
@@ -159,7 +281,19 @@ export default async function handler(req, res) {
           }
         } else {
           const redeFiltro = ["youtube", "tiktok", "instagram", "x"].includes(rede) ? rede : "youtube";
-          const respPosts = await fetch(`${sbUrl}/rest/v1/posts?network=eq.${redeFiltro}&order=published_at.desc&limit=6&select=id,caption,url,network,format,published_at`, { headers: headersSb });
+          let idsVivosRede = [];
+          const respVivas = await fetch(`${sbUrl}/rest/v1/monitored_accounts?network=eq.${redeFiltro}&arquivado_em=is.null&select=id`, { headers: headersSb });
+          if (respVivas.ok) {
+            const arrV = await respVivas.json();
+            idsVivosRede = (arrV || []).map((c) => c.id).filter(Boolean);
+          }
+
+          let urlPosts = `${sbUrl}/rest/v1/posts?network=eq.${redeFiltro}&order=published_at.desc&limit=6&select=id,caption,url,network,format,published_at`;
+          if (idsVivosRede.length) {
+            urlPosts = `${sbUrl}/rest/v1/posts?account_id=in.(${idsVivosRede.slice(0, 20).join(",")})&order=published_at.desc&limit=6&select=id,caption,url,network,format,published_at`;
+          }
+
+          const respPosts = await fetch(urlPosts, { headers: headersSb });
           if (respPosts.ok) postsInfo = await respPosts.json();
 
           const respComm = await fetch(`${sbUrl}/rest/v1/comment_queue?select=text&limit=40`, { headers: headersSb });
@@ -177,22 +311,80 @@ export default async function handler(req, res) {
         return `- Formato: ${p.format || "video"} | Legenda: ${cap}`;
       });
 
+      const ehAdversario = contaInfo && contaInfo.role !== "proprio";
+      const nomeCandidato = contaInfo?.display_name || contaInfo?.handle || (postId ? "Post em Foco" : `Rede ${rede.toUpperCase()}`);
+
       if (!comentariosAmostra.length) {
-        comentariosAmostra = [
-          "Excelente posicionamento sobre a educação básica e transporte em São Paulo!",
-          "Mas como você vai financiar essa proposta sem aumentar os impostos municipais?",
-          "Parabéns pelo trabalho na câmara dos deputados, continue firme!",
-          "Discordo dessa aliança com esse partido, perdeu a credibilidade.",
-          "Faz um vídeo explicando a questão da tarifa zero nos ônibus.",
-          "Isso é fake news da oposição, ela já esclareceu esse voto em 2022.",
-          "Tem proposta específica pra zona leste e periferia ou só centro?",
-          "Grande liderança! Apoiada aqui na capital e no interior!"
-        ];
+        if (ehAdversario) {
+          comentariosAmostra = [
+            `Esse plano de governo do ${nomeCandidato} não para em pé na prática.`,
+            `Gosto das propostas de habitação, mas discordo totalmente da aliança que ele fez.`,
+            `Como ele pretende resolver a segurança pública nos bairros periféricos sem aumento de efetivo?`,
+            `Parabéns pela coerência em Brasília, continue firme!`,
+            `Promessa fácil qualquer um faz na época de eleição, quero ver na prefeitura.`,
+            `Isso é fake news do outro lado!`,
+            `Cadê a presença na Zona Sul e extremo leste? Só vejo ato no centro.`,
+            `Apoio total aqui na capital!`
+          ];
+        } else {
+          comentariosAmostra = [
+            "Excelente posicionamento sobre a educação básica e transporte em São Paulo!",
+            "Mas como você vai financiar essa proposta sem aumentar os impostos municipais?",
+            "Parabéns pelo trabalho na câmara dos deputados, continue firme!",
+            "Discordo dessa aliança com esse partido, perdeu a credibilidade.",
+            "Faz um vídeo explicando a questão da tarifa zero nos ônibus.",
+            "Isso é fake news da oposição, ela já esclareceu esse voto em 2022.",
+            "Tem proposta específica pra zona leste e periferia ou só centro?",
+            "Grande liderança! Apoiada aqui na capital e no interior!"
+          ];
+        }
       }
 
-      const promptSistema = `Você é o Diretor Sênior de Estratégia Digital e Inteligência Política da campanha eleitoral.
-Sua missão é realizar uma análise semântica e política rigorosa dos conteúdos e comentários eleitorais.
-Você DEVE fornecer insights práticos para a Sala de Guerra (War Room) da campanha, indicando exatamente 'Como Agir'.
+      const promptSistema = ehAdversario ? `Você é o Estrategista-Chefe de Inteligência Política da campanha eleitoral.
+Sua missão é analisar as publicações e comentários do perfil ADVERSÁRIO (${nomeCandidato}, papel: ${contaInfo?.role || 'adversário'}).
+O objetivo é identificar:
+1. O termômetro de sentimento e polarização da audiência dele.
+2. Pautas mais cobradas ou temas em alta nos comentários.
+3. Sinais regionais / bairros / cidades citadas.
+4. DIRETRIZ TÁTICA DE CONTRA-ATAQUE: Onde explorar flancos abertos, incoerências, promessas frágeis ou temas em que ele perde tração para a nossa candidatura contrapor.
+
+A sua resposta DEVE ser estritamente um único objeto JSON (sem marcações fora do JSON), com a seguinte estrutura:
+{
+  "termometro": {
+    "apoio_pct": 55,
+    "criticas_pct": 30,
+    "duvidas_pct": 15,
+    "tom_geral": "Polarizado com alta taxa de questionamentos sobre alianças e coerência",
+    "indice_ironia": "Moderado"
+  },
+  "temas_em_alta": [
+    {"tema": "Nome do Tema 1", "descricao": "Resumo do que comentam", "volume": "Alto"},
+    {"tema": "Nome do Tema 2", "descricao": "Resumo", "volume": "Médio"}
+  ],
+  "sinais_regionais": ["Bairro/Cidade 1", "Bairro/Cidade 2"],
+  "diretriz_tatica": {
+    "foco_principal": "Diretriz clara sobre como desarmar a narrativa do concorrente",
+    "recomendacoes": [
+      "Ponto tático 1: tema em que a audiência dele reclama e nós podemos nos posicionar",
+      "Ponto tático 2: contraponto de proposta viável vs promessa populista",
+      "Ponto tático 3: ocupação de território onde ele está vulnerável"
+    ],
+    "contra_ataque_ou_oportunidade": "Identificação precisa de vulnerabilidade retórica ou territorial do rival para pautar o debate."
+  },
+  "alertas_vulnerabilidade": [
+    {"titulo": "Flanco Aberto do Adversário", "gravidade": "media", "descricao": "Detalhamento da vulnerabilidade", "risco_eleitoral": "Oportunidade de captura de eleitores indecisos"}
+  ],
+  "como_agir": {
+    "respostas_recomendadas": [],
+    "pautas_proximos_posts": [
+      "Pauta de contraste propositivo",
+      "Vídeo demonstrando nossa viabilidade orçamentária"
+    ],
+    "orientacao_geral": "Diretriz sintética para o comitê de comunicação."
+  }
+}` : `Você é o Diretor Sênior de Estratégia Digital e Inteligência Política da campanha eleitoral.
+Sua missão é realizar uma análise semântica e política rigorosa dos conteúdos e comentários eleitorais da candidatura TITULAR (${nomeCandidato}).
+Você DEVE fornecer insights práticos para a Sala de Guerra (War Room) da campanha, indicando exatamente 'O Que Fazer' e diretrizes táticas de conteúdo.
 
 A sua resposta DEVE ser estritamente um único objeto JSON (sem textos adicionais fora do JSON), com a seguinte estrutura:
 {
@@ -200,7 +392,7 @@ A sua resposta DEVE ser estritamente um único objeto JSON (sem textos adicionai
     "apoio_pct": 65,
     "criticas_pct": 20,
     "duvidas_pct": 15,
-    "tom_geral": "Favorável com polarização em tópicos de alianças",
+    "tom_geral": "Favorável com polarização em tópicos de alianças e cobrança por cronograma",
     "indice_ironia": "Moderado"
   },
   "temas_em_alta": [
@@ -208,8 +400,18 @@ A sua resposta DEVE ser estritamente um único objeto JSON (sem textos adicionai
     {"tema": "Nome do Tema 2", "descricao": "Breve resumo", "volume": "Médio"},
     {"tema": "Nome do Tema 3", "descricao": "Breve resumo", "volume": "Médio"}
   ],
+  "sinais_regionais": ["Zona Sul", "Zona Leste", "Centro"],
+  "diretriz_tatica": {
+    "foco_principal": "Diretriz tática clara de conteúdo e mobilização para o titular",
+    "recomendacoes": [
+      "Recomendação 1: como sanar as dúvidas mais frequentes da base",
+      "Recomendação 2: qual formato e tom priorizar nos próximos dias",
+      "Recomendação 3: como converter apoio digital em votos e voluntariado"
+    ],
+    "contra_ataque_ou_oportunidade": "Como se antecipar a narrativas da oposição detectadas nos comentários."
+  },
   "alertas_vulnerabilidade": [
-    {"titulo": "Alerta de Crise ou Ataque", "gravidade": "alta", "descricao": "Explicação do risco", "risco_eleitoral": "Impacto na imagem do candidato"}
+    {"titulo": "Alerta de Dúvida Recorrente ou Ataque", "gravidade": "baixa", "descricao": "Explicação do risco", "risco_eleitoral": "Impacto na imagem da candidatura"}
   ],
   "como_agir": {
     "respostas_recomendadas": [
@@ -223,9 +425,10 @@ A sua resposta DEVE ser estritamente um único objeto JSON (sem textos adicionai
   }
 }`;
 
-      const promptUsuario = `Rede analisada: ${rede.toUpperCase()}
-Publicações em foco:
-${contextoPosts.join("\n") || "Publicações gerais da campanha"}
+      const promptUsuario = `Perfil / Alvo: ${nomeCandidato} (${rede.toUpperCase()})
+Papel: ${contaInfo?.role || 'titular'}
+Publicações recentes:
+${contextoPosts.join("\n") || "Publicações gerais da conta"}
 
 Amostra de comentários e reações de eleitores:
 ${comentariosAmostra.slice(0, 25).map((c) => `- ${c}`).join("\n")}
@@ -330,12 +533,42 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
       analiseObj.engine = engineLabel;
       analiseObj.gerado_em = horaFormatada;
 
+      // Persistência resiliente no Supabase (tabela account_tactical_guidance)
+      if (accountId) {
+        try {
+          const respGuidance = await fetch(`${sbUrl}/rest/v1/account_tactical_guidance`, {
+            method: "POST",
+            headers: {
+              ...headersSb,
+              Prefer: "resolution=merge-duplicates"
+            },
+            body: JSON.stringify({
+              account_id: accountId,
+              network: contaInfo?.network || rede,
+              role: contaInfo?.role || "proprio",
+              termometro: analiseObj.termometro || {},
+              temas: analiseObj.temas_em_alta || [],
+              diretriz_conteudo: analiseObj.diretriz_tatica?.foco_principal || "",
+              diretriz_adversario: analiseObj.diretriz_tatica?.contra_ataque_ou_oportunidade || "",
+              model_used: engineLabel,
+              updated_at: new Date().toISOString()
+            })
+          });
+          if (!respGuidance.ok) {
+            console.warn("[IA-WAR-ROOM] Aviso ao salvar em account_tactical_guidance (HTTP " + respGuidance.status + ")");
+          }
+        } catch (eSave) {
+          console.warn("[IA-WAR-ROOM] Falha ao persistir diretriz tática no Supabase:", eSave.message);
+        }
+      }
+
       memoryCache[chaveCache] = {
         analise: analiseObj,
         gerado_em: horaFormatada,
         timestamp_epoch: Math.floor(Date.now() / 1000),
         rede,
         postId,
+        accountId,
         provider,
         model,
         engine: engineLabel
@@ -353,14 +586,15 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
       console.error("[IA-WAR-ROOM] Erro de inferência:", err);
 
       const payload = req.body || {};
-      const rede = (payload.rede || "youtube").toLowerCase();
+      const rede = (payload.rede || payload.network || "youtube").toLowerCase();
       const postId = payload.postId || null;
+      const accountId = payload.accountId || null;
       const provider = (payload.provider || process.env.LLM_PROVIDER || "gemini").toLowerCase();
       const providerName = PROV_NAMES[provider] || provider.toUpperCase();
       const model = payload.model || PROV_DEFAULT_MODELS[provider] || "padrão";
-      const chaveCache = (postId ? `post:${postId}` : `rede:${rede}`);
+      const chaveCache = accountId ? `conta:${accountId}` : (postId ? `post:${postId}` : `rede:${rede}`);
 
-      // Fallback gracioso 1: se existir cache anterior da rede/post, devolve o cache
+      // Fallback gracioso 1: se existir cache anterior da rede/post/conta, devolve o cache
       if (memoryCache[chaveCache] && memoryCache[chaveCache].analise) {
         const cacheObj = memoryCache[chaveCache];
         if (!cacheObj.analise.engine) {
@@ -378,13 +612,14 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
       }
 
       // Fallback gracioso 2: se não houver cache prévio, gera diagnóstico de contingência para nunca travar a tela
-      const contingencia = gerarDiagnosticoContingencia(rede, postId, providerName, model, err.message || "indisponível");
+      const contingencia = gerarDiagnosticoContingencia(rede, postId, providerName, model, err.message || "indisponível", contaInfo);
       memoryCache[chaveCache] = {
         analise: contingencia,
         gerado_em: contingencia.gerado_em,
         timestamp_epoch: Math.floor(Date.now() / 1000),
         rede,
         postId,
+        accountId,
         provider,
         model,
         engine: contingencia.engine

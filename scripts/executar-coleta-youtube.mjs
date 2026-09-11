@@ -93,20 +93,29 @@ async function fetchChannel(acc, now) {
   if (!item) throw new Error(`Canal não encontrado: ${acc.handle}`);
 
   const uploads = item.contentDetails?.relatedPlaylists?.uploads;
-  if (!uploads) throw new Error(`Canal sem playlist de uploads: ${acc.handle}`);
+  let candidates = [];
+  if (uploads) {
+    try {
+      const pl = await yt("playlistItems", {
+        part: "contentDetails",
+        playlistId: uploads,
+        maxResults: String(MAX_VIDEOS),
+      });
 
-  const pl = await yt("playlistItems", {
-    part: "contentDetails",
-    playlistId: uploads,
-    maxResults: String(MAX_VIDEOS),
-  });
-
-  const candidates = (pl.items ?? [])
-    .map((i) => ({
-      id: i.contentDetails?.videoId,
-      publishedAt: new Date(i.contentDetails?.videoPublishedAt),
-    }))
-    .filter((v) => Boolean(v.id) && !Number.isNaN(v.publishedAt.getTime()));
+      candidates = (pl.items ?? [])
+        .map((i) => ({
+          id: i.contentDetails?.videoId,
+          publishedAt: new Date(i.contentDetails?.videoPublishedAt),
+        }))
+        .filter((v) => Boolean(v.id) && !Number.isNaN(v.publishedAt.getTime()));
+    } catch (errPl) {
+      if (errPl.message.includes("404") || errPl.message.includes("playlistNotFound")) {
+        console.log(`  -> Canal ${acc.handle} não possui vídeos públicos publicados ainda.`);
+      } else {
+        throw errPl;
+      }
+    }
+  }
 
   const measurable = candidates.filter((v) => shouldMeasure(v.publishedAt, now));
   console.log(`  -> ${candidates.length} vídeos recentes encontrados (${measurable.length} dentro da janela de medição)`);
@@ -248,7 +257,7 @@ async function run() {
   console.log(`Ciclo iniciado: run_id=${runId}, timestamp=${collectedAt}`);
 
   try {
-    const accounts = await sbRest("monitored_accounts?network=eq.youtube&active=eq.true&select=id,handle,external_id,role");
+    const accounts = await sbRest("monitored_accounts?network=eq.youtube&active=eq.true&arquivado_em=is.null&select=id,handle,external_id,role");
     if (!accounts || accounts.length === 0) {
       console.log("Nenhuma conta de YouTube ativa cadastrada em monitored_accounts.");
       console.log("Cadastre as contas primeiro via web/cadastro.html ou no Supabase.");
