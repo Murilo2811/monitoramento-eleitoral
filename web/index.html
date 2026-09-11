@@ -586,7 +586,7 @@ function renderizarItemSobAtaque(p, tipo, legendas, mapContas, sentimentos, come
 
       <div class="sob-ataque-rodape">
         <span class="${velho ? "stale-warning" : ""}">coletado ${esc(horaSP(p.collected_at) ?? "sem horário")}${velho ? " — mais de 26h" : ""}</span>
-        <button type="button" class="btn-ia-post" data-post-id="${esc(p.post_id || "")}"${adversario ? ' data-modo="ataque"' : ""}
+        <button type="button" class="btn-ia-post" data-post-id="${esc(p.post_id || "")}" data-rede="${esc(p.network || "")}"${adversario ? ' data-modo="ataque"' : ""}
                 title="${adversario
                   ? "Qual tema está machucando o adversário e o que nossa campanha pode propor sobre ele"
                   : "Análise dos comentários e o que fazer com este post"}">
@@ -1244,7 +1244,7 @@ function renderizarDestaqueDaRede(banda, legendas, mapContas, criterio, arranque
         </div>
       </a>
       <div style="display:flex; flex-direction:column; margin-top:-0.4rem; padding: 0 0.5rem;">
-        <button type="button" class="btn-ia-post" data-post-id="${p.post_id || ''}" style="align-self:flex-start;" title="Análise Semântica e Como Agir para este post destaque">
+        <button type="button" class="btn-ia-post" data-post-id="${esc(p.post_id || '')}" data-rede="${esc(p.network || '')}" style="align-self:flex-start;" title="Análise Semântica e Como Agir para este post destaque">
           ${ICONS.sparkles || '✨'} Análise Tática do Destaque & Como Agir
         </button>
         <div class="painel-ia-post-drawer" id="ia-drawer-${p.post_id || ''}" style="display:none;"></div>
@@ -1390,7 +1390,7 @@ function renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, c
        </a>
        ${renderizarFaixaSentimento(p.post_id, sentimentos, comentariosPorPost)}
        <div class="post-ia-action-area" style="padding: 0 0.75rem 0.6rem;">
-         <button type="button" class="btn-ia-post" data-post-id="${p.post_id || ''}" title="Análise Semântica e Ação Estratégica deste Post">
+         <button type="button" class="btn-ia-post" data-post-id="${esc(p.post_id || '')}" data-rede="${esc(p.network || '')}" title="Análise Semântica e Ação Estratégica deste Post">
            ${ICONS.sparkles || '✨'} Análise Tática & Como Agir
          </button>
          <div class="painel-ia-post-drawer" id="ia-drawer-${p.post_id || ''}" style="display:none;"></div>
@@ -1593,13 +1593,28 @@ function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = fal
   `;
 }
 
-function renderizarConteudoDrawerPost(analisePost, carregando = false, engineLabel = "") {
+const ROTULO_FONTE_COMENTARIO = {
+  youtube_api: "API oficial do YouTube",
+  apify_instagram: "Apify · Instagram",
+  apify_tiktok: "Apify · TikTok",
+  reaproveitados: "comentários já buscados antes",
+};
+
+// A gaveta responde, de cima para baixo: de onde veio, o que dizem, o que fazer.
+// "De onde veio" vem primeiro porque uma análise de 3 comentários tem a mesma cara
+// de uma de 30 — sem o número escrito, o leitor supõe o maior.
+function renderizarConteudoDrawerPost(analisePost, carregando = false, engineLabel = "", rede = "", aviso = "") {
   const labelMotor = engineLabel || (analisePost && analisePost.engine) || obterLabelMotorIA();
   if (carregando) {
+    // O Apify leva de 30 a 90 s. Sem o aviso, a gaveta parada parece travada.
+    const pago = rede === "instagram" || rede === "tiktok";
+    const msg = pago
+      ? `Buscando os comentários deste post no ${esc(NOMES_REDE[rede] || rede)} — isso leva cerca de 1 minuto. Depois o motor ${esc(labelMotor)} faz a análise.`
+      : `Lendo os comentários deste post e gerando a análise via ${esc(labelMotor)}…`;
     return `
       <div style="display:flex; align-items:center; gap:0.5rem; font-size:0.75rem; color:var(--text-secondary); padding:0.4rem;">
-        <div style="width:16px; height:16px; border:2px solid rgba(99,102,241,0.3); border-top-color:var(--brand-blue); border-radius:50%; animation:spin 0.8s linear infinite;"></div>
-        <span>Analisando comentários mais relevantes e gerando inteligência tática via ${esc(labelMotor)}…</span>
+        <div style="flex:none; width:16px; height:16px; border:2px solid rgba(99,102,241,0.3); border-top-color:var(--brand-blue); border-radius:50%; animation:spin 0.8s linear infinite;"></div>
+        <span>${msg}</span>
       </div>
     `;
   }
@@ -1607,37 +1622,107 @@ function renderizarConteudoDrawerPost(analisePost, carregando = false, engineLab
     return `<div style="font-size:0.75rem; color:var(--text-muted);">Não foi possível carregar o diagnóstico deste post.</div>`;
   }
 
-  const t = analisePost.termometro || {};
-  const agir = analisePost.como_agir || {};
+  const a = analisePost;
+  const o = a.origem || {};
+  const t = a.termometro || {};
+  const agir = a.como_agir || {};
   const resp = agir.respostas_recomendadas?.[0];
-  const motorAtivo = analisePost.engine || labelMotor;
+  const temas = (a.temas_em_alta || []).slice(0, 3);
+  const alertas = a.alertas_vulnerabilidade || [];
+  const pautas = agir.pautas_proximos_posts || [];
+  // Só https: o link vem de dado externo, e "javascript:" num href é execução de código.
+  const links = (o.links || []).filter((u) => /^https:\/\//.test(String(u)));
+  const viaApify = o.fonte === "apify_instagram" || o.fonte === "apify_tiktok";
+
+  // 1. De onde veio
+  const partes = [];
+  if (o.lidos) {
+    partes.push(`<strong>${o.lidos} comentário${o.lidos === 1 ? "" : "s"} lido${o.lidos === 1 ? "" : "s"}</strong>`
+      + (o.relevantes != null ? ` (${o.relevantes} mais curtidos + ${o.recentes} mais novos)` : ""));
+  }
+  if (o.coletado_em) partes.push(`buscados ${esc(horaSP(o.coletado_em))}`);
+  if (ROTULO_FONTE_COMENTARIO[o.fonte]) partes.push(esc(ROTULO_FONTE_COMENTARIO[o.fonte]));
+  partes.push(esc(a.engine || labelMotor));
+
+  // 2. Termômetro: contagem com amostra pequena, porcentagem só com amostra que
+  // aguenta (inv. 7) — "67% de apoio" sobre 3 comentários é 2 pessoas.
+  const apoio = Number(t.apoio) || 0;
+  const crit = Number(t.criticas) || 0;
+  const duv = Number(t.duvidas) || 0;
+  const total = apoio + crit + duv;
+  const pct = (n) => Math.round((n * 100) / total);
+  const termometro = total >= 10
+    ? `<span style="color:var(--status-ok); font-weight:700;">${pct(apoio)}% apoio</span>
+       <span style="color:var(--status-danger); font-weight:700;">${pct(crit)}% críticas</span>
+       <span style="font-weight:700;">${pct(duv)}% dúvidas</span>`
+    : total > 0
+      ? `<span>${apoio} de apoio · ${crit} crítica${crit === 1 ? "" : "s"} · ${duv} dúvida${duv === 1 ? "" : "s"}</span>
+         <span style="color:var(--text-muted);">(amostra pequena: contagem, não porcentagem)</span>`
+      : `<span style="color:var(--text-muted);">O modelo não classificou os comentários.</span>`;
 
   return `
-    <div style="display:flex; flex-direction:column; gap:0.45rem;">
-      <div style="display:flex; align-items:center; justify-content:space-between; font-size:0.72rem; border-bottom:1px solid var(--border-subtle); padding-bottom:0.3rem;">
-        <span style="font-weight:700; color:var(--text-primary); display:flex; align-items:center; gap:0.3rem;">
-          ${ICONS.sparkles || '✨'} Diagnóstico Tático (${esc(motorAtivo)})
-        </span>
-        <span style="color:var(--status-ok); font-weight:700;">${t.apoio_pct || 0}% Apoio</span>
-        <span style="color:var(--status-danger); font-weight:700;">${t.criticas_pct || 0}% Críticas</span>
+    <div style="display:flex; flex-direction:column; gap:0.55rem;">
+      ${aviso ? `<div style="font-size:0.7rem; color:var(--status-warn, #b45309); line-height:1.35;">${esc(aviso)}</div>` : ""}
+      <div style="font-size:0.68rem; color:var(--text-muted); line-height:1.4; border-bottom:1px solid var(--border-subtle); padding-bottom:0.35rem;">
+        ${partes.join(" · ")}
+        ${viaApify ? `<br>A rede entrega os comentários na ordem dela: "mais novos" são os mais novos entre os lidos.` : ""}
       </div>
-      <div style="font-size:0.73rem; color:var(--text-secondary); line-height:1.35;">
-        <strong>Tom:</strong> ${esc(t.tom_geral || 'Neutro')} · <strong>Ironia:</strong> ${esc(t.indice_ironia || 'Baixa')}
+
+      ${a.leitura ? `<p style="margin:0; font-size:0.78rem; font-weight:600; color:var(--text-primary); line-height:1.35;">${esc(a.leitura)}</p>` : ""}
+
+      <div>
+        <span class="como-agir-secao-rotulo">Termômetro</span>
+        <div style="font-size:0.74rem; display:flex; gap:0.6rem; flex-wrap:wrap; margin-top:0.15rem;">${termometro}</div>
+        <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.15rem;">
+          <strong>Tom:</strong> ${esc(t.tom_geral || "—")} · <strong>Ironia:</strong> ${esc(t.indice_ironia || "—")}
+        </div>
       </div>
-      ${resp ? `
-        <div class="resposta-pronta-box" style="margin-top:0.2rem;">
-          <span class="resposta-pronta-ctx">Orientação de Resposta (${esc(resp.contexto || 'Contexto')}):</span>
-          <p class="resposta-pronta-texto">"${esc(resp.resposta_sugerida)}"</p>
-          <button type="button" class="btn-copiar-resposta" data-texto="${esc(resp.resposta_sugerida)}">
-            📋 Copiar Resposta
-          </button>
-        </div>
-      ` : ''}
-      ${agir.orientacao_geral ? `
-        <div style="font-size:0.7rem; font-style:italic; color:var(--text-muted);">
-          👉 ${esc(agir.orientacao_geral)}
-        </div>
-      ` : ''}
+
+      ${temas.length ? `
+        <div>
+          <span class="como-agir-secao-rotulo">Temas cobrados</span>
+          <ul class="temas-lista">
+            ${temas.map((tm) => `
+              <li class="tema-item">
+                <div class="tema-cabecalho">
+                  <span class="tema-nome">${esc(tm.tema)}</span>
+                  ${tm.volume ? `<span class="tema-vol-pill ${esc(String(tm.volume).toLowerCase())}">${esc(tm.volume)}</span>` : ""}
+                </div>
+                <span class="tema-desc">${esc(tm.descricao)}</span>
+              </li>`).join("")}
+          </ul>
+        </div>` : ""}
+
+      ${alertas.map((al) => `
+        <div class="alerta-card-ia ${esc(String(al.gravidade || "media").toLowerCase())}">
+          <div class="alerta-ia-head">
+            <span class="alerta-ia-titulo">${esc(al.titulo)}</span>
+            ${al.gravidade ? `<span class="alerta-ia-badge">${esc(al.gravidade)}</span>` : ""}
+          </div>
+          <div class="alerta-ia-desc">${esc(al.descricao)}</div>
+          ${al.risco_eleitoral ? `<div class="alerta-ia-risco">Risco: ${esc(al.risco_eleitoral)}</div>` : ""}
+        </div>`).join("")}
+
+      <div class="como-agir-bloco">
+        <span class="como-agir-secao-rotulo">Como agir</span>
+        ${resp ? `
+          <div class="resposta-pronta-box">
+            <span class="resposta-pronta-ctx">Resposta sugerida (${esc(resp.contexto || "contexto")}):</span>
+            <p class="resposta-pronta-texto">"${esc(resp.resposta_sugerida)}"</p>
+            <button type="button" class="btn-copiar-resposta" data-texto="${esc(resp.resposta_sugerida)}">
+              📋 Copiar Resposta
+            </button>
+          </div>` : ""}
+        ${pautas.length ? `<ul class="pautas-ia-lista">${pautas.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+        ${agir.orientacao_geral ? `<div style="font-size:0.72rem; color:var(--text-secondary);">👉 ${esc(agir.orientacao_geral)}</div>` : ""}
+      </div>
+
+      ${links.length ? `
+        <div style="font-size:0.7rem; color:var(--text-muted);">
+          Ler os originais:
+          ${links.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer" class="sentiment-link">#${i + 1}</a>`).join(" ")}
+          ${o.fonte === "apify_tiktok" ? `<span>(o TikTok não tem link para um comentário: o link abre o vídeo)</span>` : ""}
+        </div>` : ""}
     </div>
   `;
 }
@@ -1776,17 +1861,18 @@ async function configurarBriefingIA(alvo) {
       // próprio: senão a análise geral do mesmo post seria reaproveitada no lugar.
       const modo = btnPostIA.dataset.modo === "ataque" ? "ataque" : null;
       const chavePost = `${modo ?? "post"}:${pid}`;
+      const redePost = btnPostIA.dataset.rede || "";
 
       const cfg = carregarConfigIA();
       const userKey = cfg.userKeys?.[cfg.provider] || "";
       const labelMotor = obterLabelMotorIA(cfg);
 
       if (cacheAnaliseIAGlobal[chavePost]?.analise) {
-        drawer.innerHTML = renderizarConteudoDrawerPost(cacheAnaliseIAGlobal[chavePost].analise, false, cacheAnaliseIAGlobal[chavePost].analise.engine || labelMotor);
+        drawer.innerHTML = renderizarConteudoDrawerPost(cacheAnaliseIAGlobal[chavePost].analise, false, cacheAnaliseIAGlobal[chavePost].analise.engine || labelMotor, redePost);
         return;
       }
 
-      drawer.innerHTML = renderizarConteudoDrawerPost(null, true, labelMotor);
+      drawer.innerHTML = renderizarConteudoDrawerPost(null, true, labelMotor, redePost);
 
       try {
         const headersAuth = await obterHeadersAutenticados();
@@ -1805,7 +1891,7 @@ async function configurarBriefingIA(alvo) {
         const data = await res.json();
         if (data.ok && data.analise) {
           cacheAnaliseIAGlobal[chavePost] = { analise: data.analise };
-          drawer.innerHTML = renderizarConteudoDrawerPost(data.analise, false, data.analise.engine || labelMotor);
+          drawer.innerHTML = renderizarConteudoDrawerPost(data.analise, false, data.analise.engine || labelMotor, redePost, data.aviso);
         } else {
           drawer.innerHTML = `
             <div style="font-size:0.75rem; color:var(--text-muted); padding:0.85rem; background:rgba(148,163,184,0.06); border-radius:6px; border:1px solid var(--border-subtle); line-height:1.4;">

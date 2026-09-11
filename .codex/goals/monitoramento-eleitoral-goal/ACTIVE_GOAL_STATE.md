@@ -2,7 +2,7 @@
 status: active
 owner_mode: goal
 objective: "grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0"
-updated_at: 2026-09-11T08:14:13-03:00
+updated_at: 2026-09-11T16:34:00-03:00
 adapter_id: monitoramento-eleitoral-goal
 ---
 
@@ -47,6 +47,8 @@ grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0
   <!-- loopx:todo todo_id=todo_eb614820f40e status=open task_class=user_gate action_kind=configure_external_account bound_agent=fase0-fundacao updated_at=2026-09-11T08:12:41-03:00 -->
 - [ ] [P0] Portao do dono: autorizar aplicar no Supabase de producao as migracoes ainda nao aplicadas. A 0016 (janela como parametro) e obrigatoria: sem ela a pagina do relatorio em PDF nao tem dados. Conferir tambem 0014 e 0017. O agente nao aplica em producao sem autorizacao explicita, e a conexao MCP atual nao tem permissao de escrita.
   <!-- loopx:todo todo_id=todo_002dfbf955a7 status=open task_class=user_gate action_kind=authorize_production_change bound_agent=fase0-fundacao updated_at=2026-09-11T08:14:12-03:00 -->
+- [ ] [P0] Portao do dono: aplicar supabase/migrations/0019_analise_por_post.sql no SQL Editor do Supabase e confirmar APIFY_TOKEN, COMMENT_HASH_SALT, YOUTUBE_API_KEY e SUPABASE_SERVICE_ROLE_KEY nas variaveis do Vercel; depois abrir um destaque de Instagram para validar o tempo real da busca.
+  <!-- loopx:todo todo_id=todo_4e31954ffeed status=open task_class=user_gate action_kind=gate bound_agent=fase0-fundacao note=11%2F09:%20migracao%200019%20aplicada%20pelo%20dono%20%28post_analise_ia%20responde%20200%20via%20REST%29%20e%20variaveis%20do%20Vercel%20confirmadas%20pelo%20dono.%20Resta:%20commit%20%2B%20deploy%20e%20um%20clique%20real%20num%20destaque%20de%20Instagram%20para%20medir%20a%20espera. updated_at=2026-09-11T16:34:00-03:00 -->
 
 ## Agent Todo
 
@@ -143,7 +145,13 @@ grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0
 - [ ] [P2] DEPOIS, nao agora: alerta por e-mail quando post NOSSO entrar em ataque. Depende da conta Resend (portao do dono). Adversario nunca dispara e-mail.
   <!-- loopx:todo todo_id=todo_fb5869c394cb status=open task_class=advancement_task action_kind=implement claimed_by=fase0-fundacao target_key=supabase%2Ffunctions%2Fsend-alerts updated_at=2026-09-11T07:43:22-03:00 -->
 - [ ] [P1] Passivo inv. 13 + seguranca na API de analise: caminhos por conta e por rede ainda (a) inventam comentarios quando a fila esta vazia, (b) usam comentarios de outros posts, (c) devolvem gerarDiagnosticoContingencia com percentuais fixos como ok:true. Alem disso ha chaves de API escritas no codigo (Gemini e NVIDIA em api/analisar-comentarios-ia.js, NVIDIA em web/ai-service.js) - rotacionar e mover para variavel de ambiente.
-  <!-- loopx:todo todo_id=todo_cde87aa35006 status=open task_class=advancement_task action_kind=implement claimed_by=fase0-fundacao target_key=api%2Fanalisar-comentarios-ia.js updated_at=2026-09-11T08:01:09-03:00 -->
+  <!-- loopx:todo todo_id=todo_cde87aa35006 status=open task_class=advancement_task action_kind=implement claimed_by=fase0-fundacao target_key=api%2Fanalisar-comentarios-ia.js note=Itens%20%28b%29%20e%20%28c%29%20resolvidos%20em%20todo_08c9559ec457%20%2811%2F09%29.%20Resta%20conferir%20a%20parte%20de%20chaves%20de%20API%20escritas%20no%20codigo. updated_at=2026-09-11T13:42:41-03:00 -->
+- [x] [P0] Analise tatica por post le os comentarios do proprio post: coleta sob demanda no clique (YouTube API gratis; Instagram/TikTok via Apify, 30 comentarios, 20 mais curtidos + 10 mais novos, reuso se coletado ha menos de 6h, gasto em registrar_gasto, recusa se budget_stage != ok), instrucao da IA por post sem numeros de exemplo, analise persistida no banco, gaveta completa (origem, termometro ou contagem abaixo de 10, temas, alerta, como agir, links originais) nos 3 lugares do botao.
+  <!-- loopx:todo todo_id=todo_52d51dedecd2 status=done task_class=advancement_task action_kind=implementation claimed_by=fase0-fundacao successor_todo_ids=todo_4e31954ffeed completion_continuation=successor evidence=api%2Fanalisar-comentarios-ia.js:%20busca%20no%20clique%20%28YouTube%20API%3B%20Instagram%2FTikTok%20via%20Apify%20com%20maxTotalChargeUsd%2C%20budget_stage%20e%20registrar_gasto%29%2C%20selecionarComentarios%2020%2B10%2C%20reuso%206h%2C%20prompt%20por%20post%20com%20contagem%2C%20post_analise_ia%20%28migracao%200019%2C%20degrada%20sem%20ela%29%3B%20web%2Findex.html%20gaveta%20completa%20e%20data-rede%20nos%203%20botoes%3B%20web%2Fserver.py%20delega%20ao%20Node.%20npm%20test%20exit%200%3B%20smoke%20local%20401. completed_at=2026-09-11T13:43:09-03:00 updated_at=2026-09-11T13:43:09-03:00 completion_turn_key=local_completion_9ab3d918592e2c72a2b38c786f180d49 -->
+- [x] [P1] Remover diagnostico de contingencia com percentuais fixos nas rotas por rede e por conta de api/analisar-comentarios-ia.js (invariante 13): falha do modelo vira ausencia explicada ou ultima analise real com data.
+  <!-- loopx:todo todo_id=todo_08c9559ec457 status=done task_class=advancement_task action_kind=implementation claimed_by=fase0-fundacao completion_continuation=no_followup no_followup=true evidence=gerarDiagnosticoContingencia%20removido%20da%20API%20e%20do%20espelho%20Python%20%28web%2Fserver.py%20agora%20delega%20ao%20Node%29%3B%20falha%20do%20modelo%20%3D%20502%20ou%20ultima%20analise%20real%20com%20data%3B%20conta%20sem%20comentario%20nao%20usa%20mais%20a%20fila%20geral%3B%20briefing%20por%20rede%20filtra%20comentarios%20pela%20rede.%20Testes%202%20e%203%20reescritos. completed_at=2026-09-11T13:43:10-03:00 updated_at=2026-09-11T13:43:10-03:00 completion_turn_key=local_completion_e391edf4d890f0d9ec7c9aa32d249b49 -->
+- [ ] [P2] Diagnosticar por que o pg_cron coleta-youtube (collect-youtube, a cada 3h) nao roda: so 4 execucoes de YouTube desde 09/09; verificar deploy da funcao, segredos do Vault e migracao 0002 aplicada.
+  <!-- loopx:todo todo_id=todo_25f3b4c972d1 status=open task_class=advancement_task action_kind=diagnosis claimed_by=fase0-fundacao updated_at=2026-09-11T13:20:09-03:00 -->
 
 ## Next Action
 

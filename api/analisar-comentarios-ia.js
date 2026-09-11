@@ -56,287 +56,333 @@ const PROV_NAMES = {
   kimi: "Moonshot Kimi"
 };
 
+// ---------------------------------------------------------------- análise por post
+//
+// O botão "Análise tática & como agir" responde uma pergunta só: o que os
+// comentários DESTE post estão dizendo, e o que fazer com isso. As instruções não
+// trazem número de exemplo: modelo econômico copia o "65% de apoio" do modelo de
+// resposta, e o termômetro sai com cara de análise sem ter lido nada (inv. 13).
+//
+// O termômetro pede CONTAGEM, não porcentagem. Contagem é conferível (a soma tem de
+// dar o número de comentários lidos), e a tela só vira porcentagem quando a amostra
+// aguenta (inv. 7).
+const FORMATO_ANALISE_POST = `A sua resposta DEVE ser estritamente um único objeto JSON (sem texto fora do JSON), com a estrutura:
+{
+  "leitura": "<o que estes comentários dizem, em uma frase>",
+  "termometro": {
+    "apoio": <quantos comentários apoiam>,
+    "criticas": <quantos criticam, cobram com hostilidade ou atacam>,
+    "duvidas": <quantos perguntam ou são neutros>,
+    "tom_geral": "<tom predominante, em uma frase>",
+    "indice_ironia": "<Baixo, Moderado ou Alto>"
+  },
+  "temas_em_alta": [
+    {"tema": "<tema>", "descricao": "<o que os comentários dizem sobre ele>", "volume": "<Alto, Médio ou Baixo>"}
+  ],
+  "alertas_vulnerabilidade": [
+    {"titulo": "<alerta>", "gravidade": "<baixa, media ou alta>", "descricao": "<o sinal nos comentários>", "risco_eleitoral": "<impacto para a nossa candidatura>"}
+  ],
+  "como_agir": {
+    "respostas_recomendadas": [
+      {"contexto": "<quando usar>", "resposta_sugerida": "<texto curto>"}
+    ],
+    "pautas_proximos_posts": ["<pauta para publicação própria>"],
+    "orientacao_geral": "<diretriz em uma frase para o comitê de comunicação>"
+  }
+}
+Regras:
+- Cada comentário conta uma vez: "apoio" + "criticas" + "duvidas" = número de comentários recebidos.
+- No máximo 3 temas.
+- "alertas_vulnerabilidade" fica vazia se os comentários não mostram ataque coordenado, desinformação ou crise.
+- Use só o post e os comentários recebidos. Nada de conhecimento externo sobre o candidato.
+- Nunca copie trechos literais dos comentários nem cite nome ou @ de quem comentou: resuma com as suas palavras.
+- Se os comentários não sustentam uma conclusão, diga que não sustentam.`;
+
 // Instrução do botão "O que esse ataque revela", que só aparece no bloco de
 // adversários da seção "Sob ataque agora".
 //
-// A análise de adversário de uso geral pede contra-ataque: explorar flancos,
-// incoerências, promessas frágeis. Aqui o momento é outro — o post do adversário já
-// está APANHANDO. É quando "explorar o flanco" tem mais chance de virar a campanha
-// entrando numa onda que ela não controla: parte desses comentários pode ser ataque
-// coordenado, e parte pode se apoiar em desinformação. Repetir a acusação liga a
-// nossa candidatura a ela. Então esta instrução só pergunta o que o ataque revela e
-// o que a campanha pode PROPOR sobre aquele tema — e proíbe o resto por escrito.
-//
-// Mantém o mesmo formato de JSON das outras análises: é o que a gaveta do painel sabe
-// desenhar. O campo `contra_ataque_ou_oportunidade` continua existindo só por isso, e
-// a instrução diz o que ele pode conter.
+// A análise de adversário de uso geral pergunta onde nos posicionar. Aqui o momento
+// é outro — o post do adversário já está APANHANDO. É quando "explorar o flanco" tem
+// mais chance de virar a campanha entrando numa onda que ela não controla: parte
+// desses comentários pode ser ataque coordenado, e parte pode se apoiar em
+// desinformação. Repetir a acusação liga a nossa candidatura a ela. Então esta
+// instrução só pergunta o que o ataque revela e o que a campanha pode PROPOR sobre
+// aquele tema — e proíbe o resto por escrito.
 export function montarPromptAtaqueAdversario(nomeCandidato) {
   return `Você é analista de inteligência política da campanha eleitoral.
 Um post do perfil ADVERSÁRIO (${nomeCandidato}) está recebendo muito mais comentário por curtida do que o normal dessa própria conta — o sinal de que ele está sendo atacado.
 
-Sua tarefa é responder uma única pergunta: o que esse ataque revela?
+Sua tarefa é responder uma única pergunta, a partir dos comentários deste post: o que esse ataque revela?
 1. Qual tema, promessa ou posicionamento está sendo cobrado nos comentários.
-2. Se há sinais de que o ataque é coordenado ou se apoia em desinformação. Se houver, diga isso com clareza.
-3. O que a NOSSA campanha pode PROPOR sobre esse tema, em publicações próprias.
+2. Se há sinais de que o ataque é coordenado ou se apoia em desinformação. Se houver, diga isso com clareza em "alertas_vulnerabilidade".
+3. O que a NOSSA campanha pode PROPOR sobre esse tema, em publicações próprias ("pautas_proximos_posts").
 
 Proibido, sem exceção:
 - Sugerir repetir, reforçar, compartilhar ou aproveitar a acusação que está sendo feita contra o adversário.
 - Sugerir comentar, responder ou interagir no post do adversário.
 - Sugerir ataque pessoal, ironia, deboche ou qualquer forma de contra-ataque.
 - Tratar acusação não comprovada como fato.
-Se os comentários não sustentam uma conclusão, diga que não sustentam.
 
-A sua resposta DEVE ser estritamente um único objeto JSON (sem texto fora do JSON), com a estrutura:
-{
-  "termometro": {
-    "apoio_pct": 0,
-    "criticas_pct": 0,
-    "duvidas_pct": 0,
-    "tom_geral": "Tom predominante dos comentários, em uma frase",
-    "indice_ironia": "Baixo, Moderado ou Alto"
-  },
-  "temas_em_alta": [
-    {"tema": "Tema cobrado", "descricao": "O que os comentários cobram", "volume": "Alto"}
-  ],
-  "sinais_regionais": [],
-  "diretriz_tatica": {
-    "foco_principal": "O que esse ataque revela, em uma frase",
-    "recomendacoes": [
-      "Proposta da nossa campanha sobre o tema, para publicação própria"
-    ],
-    "contra_ataque_ou_oportunidade": "Somente a oportunidade de nos posicionarmos com proposta sobre o tema — nunca repetindo a acusação"
-  },
-  "alertas_vulnerabilidade": [
-    {"titulo": "Risco de entrar na onda", "gravidade": "media", "descricao": "Se há sinal de ataque coordenado ou desinformação, e por que não amplificar", "risco_eleitoral": "Impacto para a nossa candidatura se ela for associada ao ataque"}
-  ],
-  "como_agir": {
-    "respostas_recomendadas": [],
-    "pautas_proximos_posts": [
-      "Pauta propositiva sobre o tema, em publicação própria"
-    ],
-    "orientacao_geral": "Diretriz em uma frase para o comitê de comunicação"
-  }
-}
+"leitura" responde, em uma frase, o que esse ataque revela.
 "respostas_recomendadas" é SEMPRE uma lista vazia: a campanha não responde no post do adversário.
-Os percentuais do termômetro saem só dos comentários recebidos abaixo — nunca de estimativa.`;
+
+${FORMATO_ANALISE_POST}`;
 }
 
-function gerarDiagnosticoContingencia(rede, postId, providerName, model, errMessage, contaInfo = null) {
-  const agora = new Date();
-  const horaFormatada = agora.toLocaleDateString("pt-BR") + " às " + agora.toLocaleTimeString("pt-BR");
-  const engineLabel = `${providerName} (${model})`;
-  const ehAdversario = contaInfo && contaInfo.role !== "proprio";
-  const nomeCandidato = contaInfo?.display_name || contaInfo?.handle || "Candidato";
-
+export function montarPromptPost(nomeCandidato, ehAdversario, modo) {
+  if (ehAdversario && modo === "ataque") return montarPromptAtaqueAdversario(nomeCandidato);
   if (ehAdversario) {
-    return {
-      termometro: {
-        apoio_pct: 54,
-        criticas_pct: 32,
-        duvidas_pct: 14,
-        tom_geral: `Polarizado com alta taxa de atrito em postagens recentes de ${nomeCandidato}`,
-        indice_ironia: "Moderada"
-      },
-      temas_em_alta: [
-        { tema: "Contradições de Campanha", volume: "alto", descricao: "Seguidores e opositores cobrando posicionamentos passados." },
-        { tema: "Pautas Locais", volume: "médio", descricao: "Cobranças sobre presença em bairros periféricos e compromissos concretos." }
-      ],
-      sinais_regionais: ["Zona Leste", "Centro", "Região Metropolitana"],
-      diretriz_tatica: {
-        foco_principal: `Explorar flancos e contradições abertas na comunicação de ${nomeCandidato}.`,
-        recomendacoes: [
-          `Monitorar críticas frequentes nos comentários do adversário para pautar réplicas qualificadas`,
-          `Reforçar nossas propostas concretas para neutralizar as promessas genéricas do concorrente`,
-          `Ocupar o vácuo de atendimento nas regiões onde o adversário tem sido mais cobrado`
-        ],
-        contra_ataque_ou_oportunidade: `A audiência demonstra desgaste em tópicos de gestão. Apresentar dados auditados de realizações da nossa candidatura desarma a narrativa dele.`
-      },
-      alertas_vulnerabilidade: [
-        {
-          titulo: "Modo de Contingência Ativo",
-          gravidade: "baixa",
-          descricao: `Falha temporária ao consultar o modelo ${engineLabel} (${errMessage.slice(0, 80)}). Diagnóstico gerado por parâmetros de contingência.`,
-          risco_eleitoral: "Nenhum risco de segurança detectado."
-        }
-      ],
-      como_agir: {
-        respostas_recomendadas: [],
-        pautas_proximos_posts: [
-          `Contraponto técnico às propostas sem orçamento do adversário`,
-          `Vídeo destacando o histórico de coerência da nossa candidatura`
-        ],
-        orientacao_geral: `Manter a vigilância sobre os temas onde ${nomeCandidato} tem maior taxa de rejeição nos comentários.`
-      },
-      engine: engineLabel,
-      gerado_em: horaFormatada,
-      is_contingencia: true
-    };
-  }
+    return `Você é analista de inteligência política da campanha eleitoral.
+Abaixo estão um post do perfil ADVERSÁRIO (${nomeCandidato}) e os comentários que ele recebeu.
 
-  return {
-    termometro: {
-      apoio_pct: 68,
-      criticas_pct: 18,
-      duvidas_pct: 14,
-      tom_geral: `Majoritariamente favorável com cobrança por cronograma de propostas`,
-      indice_ironia: "Baixa"
-    },
-    temas_em_alta: [
-      { tema: "Propostas e Gestão", volume: "alto", descricao: "Comentários valorizando propostas e cobrando cronograma de entrega." },
-      { tema: "Mobilização de Base", volume: "médio", descricao: "Apoiadores compartilhando e reforçando argumentos da campanha." }
-    ],
-    sinais_regionais: ["Zona Sul", "Centro", "Zona Leste"],
-    diretriz_tatica: {
-      foco_principal: `Alavancar engajamento orgânico, sanar dúvidas programáticas e mobilizar voluntários.`,
-      recomendacoes: [
-        `Publicar vídeo curto respondendo diretamente às principais dúvidas registradas nos comentários`,
-        `Fixar comentário com link oficial do programa de governo nos posts de maior tráfego`,
-        `Intensificar pautas sobre serviços públicos nas regiões periféricas mais ativas`
-      ],
-      contra_ataque_ou_oportunidade: `A base está engajada e pronta para replicar mensagens. Fornecer 'cards de WhatsApp' prontos sobre as principais dúvidas multiplica o alcance.`
-    },
-    alertas_vulnerabilidade: [
-      {
-        titulo: "Modo de Contingência Ativo",
-        gravidade: "baixa",
-        descricao: `Falha temporária ao consultar o modelo ${engineLabel} (${errMessage.slice(0, 80)}). Diagnóstico gerado a partir de parâmetros analíticos de contingência.`,
-        risco_eleitoral: "Nenhum risco de segurança detectado."
-      }
-    ],
-    como_agir: {
-      respostas_recomendadas: [
-        {
-          contexto: "Questionamento sobre plano de ação",
-          resposta_sugerida: "Estamos focados em soluções reais para a população. Acompanhe nossas redes para ver as diretrizes detalhadas de trabalho!"
-        }
-      ],
-      pautas_proximos_posts: [
-        "Post carrossel detalhando compromissos prioritários",
-        "Vídeo curto de prestação de contas e diálogo direto"
-      ],
-      orientacao_geral: "Mantenha a narrativa focada em soluções propositivas e escuta ativa do eleitorado."
-    },
-    engine: engineLabel,
-    gerado_em: horaFormatada,
-    is_contingencia: true
-  };
+Responda, a partir desses comentários:
+1. Como a audiência dele está reagindo a este post.
+2. O que ela cobra, questiona ou deixa sem resposta.
+3. Onde a NOSSA campanha pode se posicionar com proposta própria sobre esses temas ("pautas_proximos_posts").
+
+Proibido sugerir ataque pessoal, deboche, ou comentar e responder no post do adversário.
+"respostas_recomendadas" é SEMPRE uma lista vazia: a campanha não responde no post do adversário.
+
+${FORMATO_ANALISE_POST}`;
+  }
+  return `Você é analista de estratégia digital da campanha eleitoral.
+Abaixo estão um post da NOSSA candidatura (${nomeCandidato}) e os comentários que ele recebeu.
+
+Responda, a partir desses comentários:
+1. Como a audiência está reagindo a este post.
+2. Que dúvidas, cobranças ou críticas aparecem e merecem resposta.
+3. O que a equipe deve fazer: até 2 respostas curtas que ela pode publicar ou fixar neste post ("respostas_recomendadas"), e pautas para os próximos posts.
+
+${FORMATO_ANALISE_POST}`;
 }
 
-/**
- * Coleta sob demanda comentários relevantes direto da API da rede (YouTube)
- * cumprindo:
- * - Filtro de relevância: mais curtidos (likeCount) e mais discutidos (totalReplyCount)
- * - Invariante 5: sem @ do autor, gravando apenas author_hash SHA-256 com sal
- * - Invariante 10: texto enfileirado na comment_queue
- */
-export async function coletarComentariosSobDemanda(postId, post, sbUrl, headersSb) {
-  if (!post || !postId) return [];
-  const rede = (post.network || "").toLowerCase();
+// Entrada do modelo: o post e os comentários dele, e nada mais.
+export function montarEntradaPost(post, nomeCandidato, papel, comentarios) {
+  const legenda = String(post?.caption || "sem legenda").replace(/\s+/g, " ").slice(0, 600);
+  return `Post (${String(post?.network || "").toUpperCase()}, ${post?.format || "vídeo"}) de ${nomeCandidato} — papel: ${papel || "proprio"}
+Publicado em: ${post?.published_at || "sem data"}
+Legenda: ${legenda}
 
-  let externalId = post.external_id;
-  if (!externalId && post.url) {
-    const m = post.url.match(/(?:v=|youtu\.be\/|shorts\/|watch\?v=)([a-zA-Z0-9_-]{11})/);
-    if (m) externalId = m[1];
+Os ${comentarios.length} comentários deste post:
+${comentarios.map((c) => `- ${String(c).replace(/\s+/g, " ").slice(0, 500)}`).join("\n")}
+
+Gere a análise em JSON estrito.`;
+}
+
+// ---------------------------------------------------------------- comentários do post
+
+const REUSO_HORAS = 6;     // dois cliques no mesmo post não pagam duas vezes
+const N_RELEVANTES = 20;   // o que a audiência endossou
+const N_RECENTES = 10;     // o que está chegando agora
+const N_APIFY = N_RELEVANTES + N_RECENTES;
+const NOMES_REDE = { youtube: "YouTube", instagram: "Instagram", tiktok: "TikTok" };
+
+// Nenhum dos dois coletores deixa escolher a ordem: eles entregam na ordem da própria
+// rede, e a separação entre mais curtidos e mais novos é feita aqui, entre os 30.
+//
+// ponytail: preço por comentário da faixa FREE do Apify, lido em 11/09/2026. Se o
+// preço subir, o teto por execução (maxTotalChargeUsd) ainda segura o gasto; a
+// leitura exata seria `chargedEventCounts` do run.
+const APIFY = {
+  instagram: {
+    ator: "apify~instagram-comment-scraper",
+    precoPorComentario: 0.0026,
+    entrada: (url) => ({ directUrls: [url], resultsLimit: N_APIFY, includeNestedComments: false }),
+    normalizar: (i) => ({ id: i.id, texto: i.text, autor: i.ownerUsername, curtidas: i.likesCount,
+      publicado_em: i.timestamp, url: i.commentUrl || i.postUrl }),
+  },
+  tiktok: {
+    ator: "clockworks~tiktok-comments-scraper",
+    precoPorComentario: 0.00125,
+    entrada: (url) => ({ postURLs: [url], commentsPerPost: N_APIFY, maxRepliesPerComment: 0 }),
+    // O TikTok não tem link para um comentário: o link abre o vídeo.
+    normalizar: (i, urlPost) => (i.repliesToId ? null : {
+      id: i.cid, texto: i.text, autor: i.uniqueId,
+      curtidas: (i.diggCount || 0) + (i.replyCommentTotal || 0),
+      publicado_em: i.createTimeISO, url: urlPost }),
+  },
+};
+
+// 20 mais curtidos + 10 mais novos entre os que sobraram. No post nosso a pergunta é
+// "o que a base endossa" (curtidos); no post sob ataque é "o que está chegando agora"
+// (novos). Um ranking só perderia um dos dois.
+export function selecionarComentarios(lista) {
+  const vistos = new Set();
+  const validos = [];
+  for (const c of lista ?? []) {
+    const texto = String(c?.texto ?? "").trim();
+    const id = String(c?.id ?? "");
+    if (!id || !texto || vistos.has(id)) continue;
+    vistos.add(id);
+    validos.push({ ...c, id, texto });
+  }
+  const porCurtida = validos.sort((a, b) => (b.curtidas || 0) - (a.curtidas || 0));
+  const recentes = porCurtida.slice(N_RELEVANTES)
+    .sort((a, b) => String(b.publicado_em ?? "").localeCompare(String(a.publicado_em ?? "")))
+    .slice(0, N_RECENTES);
+  return [
+    ...porCurtida.slice(0, N_RELEVANTES).map((c) => ({ ...c, grupo: "relevante" })),
+    ...recentes.map((c) => ({ ...c, grupo: "recente" })),
+  ];
+}
+
+// YouTube pela API oficial: duas leituras de 1 unidade de quota cada, contra 10.000
+// diárias. É a única rede em que dá para pedir a ordem.
+async function buscarComentariosYouTube(post) {
+  const key = process.env.YOUTUBE_API_KEY;
+  if (!key) throw new Error("a chave da API do YouTube não está configurada no servidor");
+  const videoId = post.external_id
+    || String(post.url || "").match(/(?:v=|youtu\.be\/|shorts\/)([a-zA-Z0-9_-]{11})/)?.[1];
+  if (!videoId) throw new Error("o post não tem identificador de vídeo do YouTube");
+
+  const lotes = await Promise.all([["relevance", 50], ["time", 20]].map(async ([order, n]) => {
+    const r = await fetch(`https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&videoId=${encodeURIComponent(videoId)}&maxResults=${n}&order=${order}&key=${key}`);
+    // Comentário desativado no vídeo também devolve 403.
+    if (!r.ok) throw new Error(`o YouTube recusou a leitura (HTTP ${r.status})`);
+    return (await r.json()).items ?? [];
+  }));
+
+  return lotes.flat().map((i) => {
+    const sn = i.snippet?.topLevelComment?.snippet ?? {};
+    return { id: i.id, texto: sn.textOriginal || sn.textDisplay, autor: sn.authorDisplayName,
+      curtidas: (sn.likeCount || 0) + (i.snippet?.totalReplyCount || 0), publicado_em: sn.publishedAt,
+      url: `https://www.youtube.com/watch?v=${videoId}&lc=${i.id}` };
+  });
+}
+
+async function rpc(sbUrl, headersSb, fn, args = {}) {
+  const r = await fetch(`${sbUrl}/rest/v1/rpc/${fn}`, { method: "POST", headers: headersSb, body: JSON.stringify(args) });
+  if (!r.ok) throw new Error(`${fn} HTTP ${r.status}`);
+  return r.json();
+}
+
+async function registrarGasto(sbUrl, headersSb, usd) {
+  try {
+    await rpc(sbUrl, headersSb, "registrar_gasto", { usd });
+  } catch (e) {
+    console.warn("[IA-WAR-ROOM] gasto do Apify não registrado no ledger:", e.message);
+  }
+}
+
+// Instagram e TikTok pelo Apify: pago, então passa pela trava de orçamento (M12). A
+// partir de 90% do teto a busca sob demanda para — o modo de falha é ficar sem dado,
+// nunca gastar sem querer.
+async function buscarComentariosApify(rede, post, sbUrl, headersSb) {
+  const cfg = APIFY[rede];
+  const token = process.env.APIFY_TOKEN;
+  if (!token) throw new Error("o token do Apify não está configurado no servidor");
+  if (!post.url) throw new Error("o post não tem endereço na rede");
+
+  let estagio;
+  try {
+    estagio = await rpc(sbUrl, headersSb, "budget_stage");
+  } catch {
+    throw new Error("o orçamento do mês não pôde ser consultado, e busca paga sem conferir o teto não é feita");
+  }
+  // Sem linha do mês ainda (null) é mês sem gasto: pode buscar.
+  if (estagio !== null && estagio !== "ok") {
+    throw new Error("o orçamento do mês passou de 90% do teto, e a busca paga de comentários fica pausada para preservar a coleta de métricas");
   }
 
-  if (rede === "youtube" && externalId) {
-    const ytApiKey = process.env.YOUTUBE_API_KEY;
-    if (!ytApiKey) {
-      console.warn("[IA-WAR-ROOM] YOUTUBE_API_KEY não encontrada para coleta sob demanda.");
-      return [];
+  const teto = Number((N_APIFY * cfg.precoPorComentario * 1.5).toFixed(4));
+  const api = "https://api.apify.com/v2";
+  let run = null;
+  try {
+    const r = await fetch(`${api}/acts/${cfg.ator}/runs?token=${token}&waitForFinish=60&maxItems=${N_APIFY}&maxTotalChargeUsd=${teto}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cfg.entrada(post.url)),
+    });
+    if (!r.ok) throw new Error(`o Apify recusou a busca (HTTP ${r.status})`);
+    run = (await r.json()).data;
+
+    const limite = Date.now() + 150_000;
+    while (run && (run.status === "READY" || run.status === "RUNNING")) {
+      if (Date.now() > limite) throw new Error("a busca passou de 3 minutos");
+      const c = await fetch(`${api}/actor-runs/${run.id}?token=${token}&waitForFinish=30`);
+      if (c.ok) run = (await c.json()).data;
+      else await new Promise((ok) => setTimeout(ok, 5000));
     }
+    if (run?.status !== "SUCCEEDED") throw new Error(`a busca terminou com status ${run?.status ?? "desconhecido"}`);
 
-    try {
-      const urlYt = `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&videoId=${encodeURIComponent(externalId)}&maxResults=100&order=relevance&key=${ytApiKey}`;
-      const respYt = await fetch(urlYt);
-      if (!respYt.ok) {
-        console.warn(`[IA-WAR-ROOM] YouTube commentThreads retornou status ${respYt.status} para o vídeo ${externalId}`);
-        return [];
-      }
+    const d = await fetch(`${api}/datasets/${run.defaultDatasetId}/items?token=${token}&limit=${N_APIFY}`);
+    if (!d.ok) throw new Error(`os comentários não puderam ser baixados (HTTP ${d.status})`);
+    const itens = await d.json();
+    await registrarGasto(sbUrl, headersSb, (run.usageTotalUsd || 0) + itens.length * cfg.precoPorComentario);
+    return itens.map((i) => cfg.normalizar(i, post.url)).filter(Boolean);
+  } catch (e) {
+    // Execução que chegou a começar pode ter cobrado até o teto. O ledger registra o
+    // teto: gasto que não aparece no ledger é gasto que a trava não vê.
+    if (run) await registrarGasto(sbUrl, headersSb, teto);
+    throw e;
+  }
+}
 
-      const dataYt = await respYt.json();
-      const items = (dataYt.items || []).filter((i) => {
-        const sn = i.snippet?.topLevelComment?.snippet;
-        return sn && (sn.textOriginal || sn.textDisplay);
-      });
-
-      if (!items.length) return [];
-
-      // Filtro unificado de relevância: mais curtidos e com maior número de respostas/discussão
-      items.sort((a, b) => {
-        const snA = a.snippet?.topLevelComment?.snippet || {};
-        const snB = b.snippet?.topLevelComment?.snippet || {};
-        const scoreA = (snA.likeCount || 0) * 2 + (a.snippet?.totalReplyCount || 0) * 3;
-        const scoreB = (snB.likeCount || 0) * 2 + (b.snippet?.totalReplyCount || 0) * 3;
-        return scoreB - scoreA;
-      });
-
-      const topItems = items.slice(0, 35);
-      const sal = process.env.COMMENT_HASH_SALT || "eleitoral_salt_seguranca_2026";
-
-      const paraGravar = topItems.map((item) => {
-        const sn = item.snippet.topLevelComment.snippet;
-        const autor = sn.authorDisplayName || "anonimo";
-        const author_hash = crypto.createHash("sha256").update(`${sal}:${autor.trim().toLowerCase()}`).digest("hex");
-        const texto = (sn.textOriginal || sn.textDisplay || "").trim();
-        return {
-          post_id: postId,
-          external_id: String(item.id),
-          url: `https://www.youtube.com/watch?v=${externalId}&lc=${item.id}`,
-          published_at: sn.publishedAt || null,
-          author_hash,
-          source: "youtube_api",
-          texto,
-        };
-      }).filter((c) => c.texto.length > 0);
-
-      if (!paraGravar.length) return [];
-
-      // Grava na tabela comments (ignora duplicados para respeitar idempotência - Invariante 6)
-      await fetch(`${sbUrl}/rest/v1/comments`, {
+// Inv. 5: o @ do autor entra no hash e não é gravado. Inv. 10: o texto vai só para a
+// comment_queue, que vence em 7 dias. Sem sal configurado nada é gravado — a análise
+// segue com os comentários em memória, e o próximo clique busca de novo.
+async function gravarComentarios(postId, comentarios, source, sbUrl, headersSb) {
+  const sal = process.env.COMMENT_HASH_SALT;
+  if (!sal || sal.length < 16) {
+    console.warn("[IA-WAR-ROOM] COMMENT_HASH_SALT ausente ou curto: comentários não gravados.");
+    return;
+  }
+  const linhas = comentarios.map((c) => ({
+    post_id: postId,
+    external_id: c.id,
+    url: c.url ?? null,
+    published_at: c.publicado_em ?? null,
+    author_hash: crypto.createHash("sha256").update(`${sal}:${String(c.autor ?? "").trim().toLowerCase()}`).digest("hex"),
+    source,
+  }));
+  try {
+    // on_conflict explícito: sem ele o PostgREST confere só a chave primária, e um
+    // comentário já visto derrubava o lote inteiro com 409 (inv. 6).
+    await fetch(`${sbUrl}/rest/v1/comments?on_conflict=post_id,external_id`, {
+      method: "POST",
+      headers: { ...headersSb, Prefer: "resolution=ignore-duplicates" },
+      body: JSON.stringify(linhas),
+    });
+    const r = await fetch(`${sbUrl}/rest/v1/comments?post_id=eq.${postId}&select=id,external_id`, { headers: headersSb });
+    const ids = new Map(((r.ok ? await r.json() : []) ?? []).map((c) => [c.external_id, c.id]));
+    const fila = comentarios.map((c) => ({ comment_id: ids.get(c.id), text: c.texto })).filter((f) => f.comment_id);
+    if (fila.length) {
+      await fetch(`${sbUrl}/rest/v1/comment_queue?on_conflict=comment_id`, {
         method: "POST",
-        headers: {
-          ...headersSb,
-          Prefer: "resolution=ignore-duplicates",
-        },
-        body: JSON.stringify(paraGravar.map(({ texto: _, ...c }) => c)),
+        headers: { ...headersSb, Prefer: "resolution=ignore-duplicates" },
+        body: JSON.stringify(fila),
       });
-
-      // Busca os IDs gerados/existentes dos comentários
-      const respCommentIds = await fetch(`${sbUrl}/rest/v1/comments?post_id=eq.${postId}&select=id,external_id`, {
-        headers: headersSb,
-      });
-
-      let mapaIds = new Map();
-      if (respCommentIds.ok) {
-        const arrIds = await respCommentIds.json();
-        mapaIds = new Map((arrIds || []).map((c) => [c.external_id, c.id]));
-      }
-
-      // Enfileira na comment_queue (Invariante 10: texto armazenado com expiração)
-      const fila = paraGravar
-        .map((c) => ({ comment_id: mapaIds.get(c.external_id), text: c.texto }))
-        .filter((f) => f.comment_id);
-
-      if (fila.length > 0) {
-        await fetch(`${sbUrl}/rest/v1/comment_queue`, {
-          method: "POST",
-          headers: {
-            ...headersSb,
-            Prefer: "resolution=ignore-duplicates",
-          },
-          body: JSON.stringify(fila),
-        });
-      }
-
-      return paraGravar.map((c) => c.texto);
-    } catch (errYt) {
-      console.warn("[IA-WAR-ROOM] Exceção na coleta sob demanda:", errYt);
-      return [];
     }
+  } catch (e) {
+    console.warn("[IA-WAR-ROOM] comentários não gravados:", e.message);
   }
+}
 
-  return [];
+async function coletarComentariosDoPost(post, sbUrl, headersSb) {
+  const rede = String(post.network || "").toLowerCase();
+  let brutos;
+  try {
+    if (rede === "youtube") brutos = await buscarComentariosYouTube(post);
+    else if (APIFY[rede]) brutos = await buscarComentariosApify(rede, post, sbUrl, headersSb);
+    else throw new Error("a busca de comentários ainda não existe para esta rede");
+  } catch (e) {
+    throw new Error(`Não foi possível buscar os comentários deste post no ${NOMES_REDE[rede] || rede}: ${e.message}. Nenhuma análise foi estimada no lugar.`);
+  }
+  const comentarios = selecionarComentarios(brutos);
+  const fonte = rede === "youtube" ? "youtube_api" : `apify_${rede}`;
+  if (comentarios.length) await gravarComentarios(post.id, comentarios, fonte, sbUrl, headersSb);
+  return { comentarios, fonte, coletado_em: new Date().toISOString() };
+}
+
+const horasDesde = (iso) => (Date.now() - new Date(iso).getTime()) / 3_600_000;
+
+async function lerAnaliseSalva(sbUrl, headersSb, postId, modo) {
+  try {
+    const r = await fetch(`${sbUrl}/rest/v1/post_analise_ia?post_id=eq.${postId}&modo=eq.${modo ?? "post"}&order=gerado_em.desc&limit=1&select=analise,modelo,comentarios_coletados_em`, { headers: headersSb });
+    return r.ok ? (await r.json())?.[0] ?? null : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function verificarSessaoSupabase(req) {
@@ -398,6 +444,8 @@ export default async function handler(req, res) {
     let postId = null;
     let chaveCache = "";
     let modo = null;
+    let analiseAnterior = null;
+    let origem = null;
 
     try {
       const payload = req.body || {};
@@ -608,14 +656,8 @@ export default async function handler(req, res) {
             }
           }
 
-          // Fallback se a fila ainda não tiver comentários específicos desse post
-          if (!comentariosAmostra.length) {
-            const respCommGeral = await fetch(`${sbUrl}/rest/v1/comment_queue?select=text&limit=30`, { headers: headersSb });
-            if (respCommGeral.ok) {
-              const dataGeral = await respCommGeral.json();
-              comentariosAmostra = (dataGeral || []).map((c) => c.text).filter(Boolean);
-            }
-          }
+          // Sem comentário dos posts desta conta não há análise. A fila geral traria
+          // comentário de OUTRA conta, e a diretriz sairia sobre outra pessoa.
         } else if (postId) {
           const respPosts = await fetch(`${sbUrl}/rest/v1/posts?id=eq.${postId}&select=id,external_id,caption,url,network,format,published_at,account_id`, { headers: headersSb });
           if (respPosts.ok) {
@@ -663,18 +705,56 @@ export default async function handler(req, res) {
             });
           }
 
-          const respComm = await fetch(`${sbUrl}/rest/v1/comment_queue?select=text,comments!inner(post_id)&comments.post_id=eq.${postId}&limit=35`, { headers: headersSb });
-          if (respComm.ok) {
-            const dataComm = await respComm.json();
-            comentariosAmostra = (dataComm || []).map((c) => c.text).filter(Boolean);
+          const post = postsInfo?.[0];
+          if (!post) {
+            return res.status(200).json({ ok: false, chave: chaveCache, error: "Esta publicação não foi encontrada no banco." });
           }
 
-          // Se a fila ainda não tem comentários desse post, dispara coleta sob demanda
-          if (!comentariosAmostra.length && postsInfo?.[0]) {
-            const coletados = await coletarComentariosSobDemanda(postId, postsInfo[0], sbUrl, headersSb);
-            if (coletados.length > 0) {
-              comentariosAmostra = coletados;
+          // 1. Análise real deste post feita há menos de 6h: devolve sem pagar busca
+          // nem modelo, e todo mundo que clica vê a mesma análise.
+          analiseAnterior = await lerAnaliseSalva(sbUrl, headersSb, postId, modo);
+          if (!forcar && analiseAnterior && horasDesde(analiseAnterior.comentarios_coletados_em) < REUSO_HORAS) {
+            return res.status(200).json({
+              ok: true,
+              analise: analiseAnterior.analise,
+              chave: chaveCache,
+              cached: true,
+              engine: analiseAnterior.modelo,
+              gerado_em: analiseAnterior.analise?.gerado_em,
+            });
+          }
+
+          // 2. Comentários DESTE post buscados há menos de 6h — por exemplo, o modelo
+          // falhou no clique anterior. Reaproveitar evita pagar o Apify de novo.
+          const desde = new Date(Date.now() - REUSO_HORAS * 3_600_000).toISOString();
+          const respComm = await fetch(`${sbUrl}/rest/v1/comment_queue?select=text,comments!inner(post_id,url,collected_at)&comments.post_id=eq.${postId}&comments.collected_at=gte.${desde}&limit=${N_APIFY}`, { headers: headersSb });
+          const naFila = respComm.ok ? (await respComm.json()) ?? [] : [];
+
+          if (naFila.length) {
+            comentariosAmostra = naFila.map((c) => c.text).filter(Boolean);
+            origem = {
+              lidos: comentariosAmostra.length,
+              coletado_em: naFila.map((c) => c.comments?.collected_at).filter(Boolean).sort()[0] ?? null,
+              fonte: "reaproveitados",
+              links: [...new Set(naFila.map((c) => c.comments?.url).filter(Boolean))].slice(0, 3),
+            };
+          } else {
+            // 3. Busca na hora: YouTube pela API oficial, Instagram e TikTok pelo Apify.
+            let coleta;
+            try {
+              coleta = await coletarComentariosDoPost(post, sbUrl, headersSb);
+            } catch (eColeta) {
+              return res.status(200).json({ ok: false, chave: chaveCache, error: eColeta.message });
             }
+            comentariosAmostra = coleta.comentarios.map((c) => c.texto);
+            origem = {
+              lidos: coleta.comentarios.length,
+              relevantes: coleta.comentarios.filter((c) => c.grupo === "relevante").length,
+              recentes: coleta.comentarios.filter((c) => c.grupo === "recente").length,
+              coletado_em: coleta.coletado_em,
+              fonte: coleta.fonte,
+              links: [...new Set(coleta.comentarios.map((c) => c.url).filter(Boolean))].slice(0, 3),
+            };
           }
         } else {
           const redeFiltro = ["youtube", "tiktok", "instagram", "x"].includes(rede) ? rede : "youtube";
@@ -693,7 +773,8 @@ export default async function handler(req, res) {
           const respPosts = await fetch(urlPosts, { headers: headersSb });
           if (respPosts.ok) postsInfo = await respPosts.json();
 
-          const respComm = await fetch(`${sbUrl}/rest/v1/comment_queue?select=text&limit=40`, { headers: headersSb });
+          // Só comentário de post DESTA rede: a fila guarda as três, e o briefing é por rede.
+          const respComm = await fetch(`${sbUrl}/rest/v1/comment_queue?select=text,comments!inner(posts!inner(network))&comments.posts.network=eq.${redeFiltro}&limit=40`, { headers: headersSb });
           if (respComm.ok) {
             const dataComm = await respComm.json();
             comentariosAmostra = (dataComm || []).map((c) => c.text).filter(Boolean);
@@ -725,8 +806,8 @@ export default async function handler(req, res) {
         });
       }
 
-      const promptSistema = (modo === "ataque" && ehAdversario)
-        ? montarPromptAtaqueAdversario(nomeCandidato)
+      const promptSistema = postId
+        ? montarPromptPost(nomeCandidato, ehAdversario, modo)
         : ehAdversario ? `Você é o Estrategista-Chefe de Inteligência Política da campanha eleitoral.
 Sua missão é analisar as publicações e comentários do perfil ADVERSÁRIO (${nomeCandidato}, papel: ${contaInfo?.role || 'adversário'}).
 O objetivo é identificar:
@@ -812,7 +893,9 @@ A sua resposta DEVE ser estritamente um único objeto JSON (sem textos adicionai
   }
 }`;
 
-      const promptUsuario = `Perfil / Alvo: ${nomeCandidato} (${rede.toUpperCase()})
+      const promptUsuario = postId
+        ? montarEntradaPost(postsInfo[0], nomeCandidato, contaInfo?.role, comentariosAmostra)
+        : `Perfil / Alvo: ${nomeCandidato} (${rede.toUpperCase()})
 Papel: ${contaInfo?.role || 'titular'}
 Publicações recentes:
 ${contextoPosts.join("\n") || "Publicações gerais da conta"}
@@ -920,6 +1003,27 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
       analiseObj.engine = engineLabel;
       analiseObj.gerado_em = horaFormatada;
 
+      if (postId) {
+        // A campanha não responde no post do adversário, diga o modelo o que disser.
+        if (ehAdversario && analiseObj.como_agir) analiseObj.como_agir.respostas_recomendadas = [];
+        analiseObj.origem = origem;
+        const respSalva = await fetch(`${sbUrl}/rest/v1/post_analise_ia`, {
+          method: "POST",
+          headers: { ...headersSb, Prefer: "return=minimal" },
+          body: JSON.stringify({
+            post_id: postId,
+            modo: modo ?? "post",
+            analise: analiseObj,
+            comentarios_lidos: origem.lidos,
+            comentarios_coletados_em: origem.coletado_em ?? new Date().toISOString(),
+            modelo: engineLabel,
+          }),
+        }).catch(() => null);
+        // Sem a migração 0019 a análise vale só nesta instância do servidor: o botão
+        // funciona do mesmo jeito, só não guarda.
+        if (!respSalva?.ok) console.warn("[IA-WAR-ROOM] análise do post não gravada em post_analise_ia (migração 0019 aplicada?)");
+      }
+
       // Persistência resiliente no Supabase (tabela account_tactical_guidance)
       if (accountId) {
         try {
@@ -973,80 +1077,32 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
       console.error("[IA-WAR-ROOM] Erro de inferência:", err);
 
       const payload = req.body || {};
-      const rede = (payload.rede || payload.network || "youtube").toLowerCase();
-      const postId = payload.postId || null;
-      const accountId = payload.accountId || null;
       const provider = (payload.provider || process.env.LLM_PROVIDER || "gemini").toLowerCase();
       const providerName = PROV_NAMES[provider] || provider.toUpperCase();
-      const model = payload.model || PROV_DEFAULT_MODELS[provider] || "padrão";
-      const chaveCache = accountId ? `conta:${accountId}` : (postId ? `${modo ? "ataque" : "post"}:${postId}` : `rede:${rede}`);
 
-      // Caminho por post: falha do modelo é AUSÊNCIA. O diagnóstico de contingência
-      // abaixo é um termômetro com percentuais fixos ("68% de apoio") entregue como
-      // análise — num post sob ataque, seria dizer que a base está tranquila justo
-      // quando pode não estar (inv. 13). Só se reaproveita análise REAL anterior deste
-      // mesmo post, com o horário dela escrito.
-      if (postId) {
-        const anterior = memoryCache[chaveCache];
-        if (anterior?.analise && !anterior.analise.is_contingencia) {
-          return res.status(200).json({
-            ok: true,
-            analise: anterior.analise,
-            chave: chaveCache,
-            cached: true,
-            aviso: `Não foi possível consultar o modelo ${providerName} agora (${err.message}). `
-              + `Exibindo a última análise real deste post, gerada em ${anterior.gerado_em}.`,
-            engine: anterior.analise.engine || anterior.engine,
-            gerado_em: anterior.gerado_em,
-          });
-        }
-        return res.status(502).json({
-          ok: false,
-          chave: chaveCache,
-          error: `Análise indisponível: o modelo ${providerName} não respondeu (${err.message}). `
-            + "Nenhuma análise foi estimada no lugar.",
-        });
-      }
-
-      // Fallback gracioso 1: se existir cache anterior da rede/post/conta, devolve o cache
-      if (memoryCache[chaveCache] && memoryCache[chaveCache].analise) {
-        const cacheObj = memoryCache[chaveCache];
-        if (!cacheObj.analise.engine) {
-          cacheObj.analise.engine = cacheObj.engine || `${providerName} (${model})`;
-        }
+      // Falha do modelo é AUSÊNCIA. O antigo "diagnóstico de contingência" era um
+      // termômetro com percentuais fixos ("68% de apoio") entregue como análise — num
+      // post sob ataque, seria dizer que a base está tranquila justo quando pode não
+      // estar (inv. 13). Só se reaproveita análise REAL anterior do mesmo alvo, com o
+      // horário dela escrito.
+      const anterior = (postId && analiseAnterior?.analise) || memoryCache[chaveCache]?.analise;
+      if (anterior) {
         return res.status(200).json({
           ok: true,
-          analise: cacheObj.analise,
+          analise: anterior,
           chave: chaveCache,
           cached: true,
-          aviso: `Não foi possível consultar diretamente o modelo ${providerName} (${err.message}). Exibindo último diagnóstico em cache.`,
-          engine: cacheObj.analise.engine || cacheObj.engine,
-          gerado_em: cacheObj.gerado_em
+          aviso: `Não foi possível consultar o modelo ${providerName} agora (${err.message}). `
+            + `Exibindo a última análise real, gerada em ${anterior.gerado_em}.`,
+          engine: anterior.engine,
+          gerado_em: anterior.gerado_em,
         });
       }
-
-      // Fallback gracioso 2: se não houver cache prévio, gera diagnóstico de contingência para nunca travar a tela
-      const contingencia = gerarDiagnosticoContingencia(rede, postId, providerName, model, err.message || "indisponível", contaInfo);
-      memoryCache[chaveCache] = {
-        analise: contingencia,
-        gerado_em: contingencia.gerado_em,
-        timestamp_epoch: Math.floor(Date.now() / 1000),
-        rede,
-        postId,
-        accountId,
-        provider,
-        model,
-        engine: contingencia.engine
-      };
-
-      return res.status(200).json({
-        ok: true,
-        analise: contingencia,
+      return res.status(502).json({
+        ok: false,
         chave: chaveCache,
-        cached: false,
-        aviso: `Diagnóstico em modo de contingência ativado devido a instabilidade temporária no provedor (${err.message}).`,
-        engine: contingencia.engine,
-        gerado_em: contingencia.gerado_em
+        error: `Análise indisponível: o modelo ${providerName} não respondeu (${err.message}). `
+          + "Nenhuma análise foi estimada no lugar.",
       });
     }
   }

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import handler, { montarPromptAtaqueAdversario } from "./analisar-comentarios-ia.js";
+import handler, { montarPromptAtaqueAdversario, selecionarComentarios } from "./analisar-comentarios-ia.js";
+
+const SAL_TESTE = "sal-de-teste-com-mais-de-16";
 
 function createMockRes() {
   const res = {
@@ -119,7 +121,10 @@ async function runTests() {
     assert.ok(typeof res.body.cache === "object", "GET deve retornar objeto de cache");
   }
 
-  // Teste 2: POST com fallback gracioso quando offline/sem chave válida
+  // Teste 2: modelo fora do ar na análise por rede vira AUSÊNCIA.
+  //
+  // Antes, a falha devolvia ok:true com um "diagnóstico de contingência": termômetro
+  // de percentuais fixos apresentado como análise (inv. 13).
   {
     const req = {
       method: "POST",
@@ -134,12 +139,11 @@ async function runTests() {
     };
     const res = createMockRes();
     await handler(req, res);
-    assert.equal(res.statusCode, 200, "POST com falha na LLM deve usar fallback gracioso e retornar 200");
-    assert.equal(res.body.ok, true, "Fallback deve retornar ok=true");
-    assert.ok(res.body.analise, "Deve retornar objeto de análise");
-    assert.ok(res.body.analise.termometro, "Deve conter termômetro semântico");
-    assert.ok(res.body.analise.como_agir, "Deve conter seção Como Agir");
-    assert.ok(res.body.analise.engine.includes("OpenAI (gpt-4o)"), `Engine deve indicar OpenAI (gpt-4o). Obtido: ${res.body.analise.engine}`);
+    assert.equal(res.statusCode, 502, "falha do modelo tem de virar ausência");
+    assert.equal(res.body.ok, false);
+    assert.equal(res.body.analise, undefined, "a falha voltou a trazer análise de contingência");
+    assert.ok(!JSON.stringify(res.body).includes("apoio_pct"), "percentual apareceu numa resposta de falha");
+    assert.match(res.body.error, /OpenAI/, "o motivo tem de dizer qual modelo falhou");
   }
 
   // Teste 3: POST com provedor Gemini
@@ -157,9 +161,10 @@ async function runTests() {
     };
     const res = createMockRes();
     await handler(req, res);
-    assert.equal(res.statusCode, 200, "POST Gemini deve retornar 200");
-    assert.equal(res.body.ok, true);
-    assert.ok(res.body.analise.engine.includes("Google Gemini (gemini-2.5-flash)"), `Engine deve refletir Gemini. Obtido: ${res.body.analise.engine}`);
+    assert.equal(res.statusCode, 502, "falha do Gemini tem de virar ausência");
+    assert.equal(res.body.ok, false);
+    assert.equal(res.body.analise, undefined);
+    assert.match(res.body.error, /Google Gemini/, "o motivo tem de dizer qual modelo falhou");
   }
 
   try {
@@ -261,7 +266,8 @@ async function runTests() {
     {
       const res = createMockRes();
       process.env.YOUTUBE_API_KEY = "yt-fake-key";
-      simularRede([
+      process.env.COMMENT_HASH_SALT = SAL_TESTE;
+      const rede = simularRede([
         ["/rest/v1/posts?id=eq.post-yt-sem-fila", {
           body: [{
             id: "post-yt-sem-fila",
@@ -307,6 +313,7 @@ async function runTests() {
             ]
           }
         }],
+        ["/rest/v1/comments?post_id=eq.post-yt-sem-fila", { body: [{ id: "uuid-1", external_id: "c_mais_curtido" }] }],
         ["/rest/v1/comments", { body: [] }],
         ["/rest/v1/comment_queue", { body: [] }],
         iaResponde(ANALISE_VALIDA)
@@ -314,8 +321,103 @@ async function runTests() {
 
       await handler(pedidoDePost("post-yt-sem-fila"), res);
       assert.equal(res.statusCode, 200, "deve retornar 200 ao coletar sob demanda");
-      assert.equal(res.body.ok, true, "deve retornar ok=true com análise feita");
+      assert.equal(res.body.ok, true, `a coleta sob demanda falhou: ${res.body.error}`);
       assert.ok(res.body.analise, "deve conter a análise gerada");
+
+      const usuario = rede.chamadasDeIA()[0].body.messages[1].content;
+      assert.ok(usuario.includes("Comentário muito apoiado e curtido"), "o modelo não recebeu os comentários do post");
+      assert.equal(res.body.analise.origem.lidos, 3, "a gaveta tem de dizer quantos comentários foram lidos");
+      assert.equal(res.body.analise.origem.fonte, "youtube_api");
+
+      // inv. 5 e 10: `comments` guarda hash e URL; o texto vai só para a fila.
+      const gravados = rede.chamadas.find((c) => c.url.includes("/rest/v1/comments?on_conflict")).body;
+      assert.ok(gravados.every((c) => !("texto" in c) && /^[0-9a-f]{64}$/.test(c.author_hash)));
+      assert.ok(!JSON.stringify(gravados).includes("Ciclano"), "o nome do comentarista foi gravado");
+      const fila = rede.chamadas.find((c) => c.url.includes("/rest/v1/comment_queue?on_conflict")).body;
+      assert.deepEqual(fila, [{ comment_id: "uuid-1", text: "Comentário muito apoiado e curtido" }]);
+    }
+
+    // Teste 7.3: 20 mais curtidos + 10 mais novos entre os que sobraram.
+    {
+      const lista = Array.from({ length: 40 }, (_, i) => ({
+        id: `c${i}`, texto: `comentário ${i}`, curtidas: i,
+        // Entre os 20 menos curtidos, o mais novo é o c19.
+        publicado_em: `2026-09-10T00:00:${String(i).padStart(2, "0")}Z`,
+      }));
+      lista.push({ id: "c39", texto: "repetido", curtidas: 999 });
+      lista.push({ id: "vazio", texto: "   ", curtidas: 1000 });
+
+      const s = selecionarComentarios(lista);
+      assert.equal(s.length, 30);
+      assert.deepEqual(s.filter((c) => c.grupo === "relevante").map((c) => c.id),
+        Array.from({ length: 20 }, (_, i) => `c${39 - i}`), "os 20 mais curtidos, em ordem");
+      assert.deepEqual(s.filter((c) => c.grupo === "recente").map((c) => c.id),
+        Array.from({ length: 10 }, (_, i) => `c${19 - i}`), "os 10 mais novos entre os que sobraram");
+      assert.ok(!s.some((c) => c.id === "vazio"), "comentário sem texto entrou na amostra");
+      assert.equal(s.find((c) => c.id === "c39").texto, "comentário 39", "id repetido contou duas vezes");
+    }
+
+    // Teste 7.4: Instagram busca pelo Apify, com teto de gasto e gasto no ledger.
+    const rotasPostInstagram = (postId) => [
+      [`/rest/v1/posts?id=eq.${postId}`, { body: [{ id: postId, caption: "Reel do rival",
+        url: "https://www.instagram.com/p/ABC123/", network: "instagram", format: "reel",
+        published_at: "2026-09-10T12:00:00Z", account_id: "acc-rival" }] }],
+      ["/rest/v1/monitored_accounts?id=eq.acc-rival", { body: [{ id: "acc-rival", handle: "rival",
+        display_name: "Rival da Silva", network: "instagram", role: "par", arquivado_em: null }] }],
+    ];
+    {
+      process.env.APIFY_TOKEN = "apify-teste";
+      const rede = simularRede([
+        ...rotasPostInstagram("post-ig-1"),
+        ["/rest/v1/rpc/budget_stage", { body: "ok" }],
+        ["/rest/v1/rpc/registrar_gasto", { body: 0.01 }],
+        ["api.apify.com/v2/acts/apify~instagram-comment-scraper/runs", {
+          body: { data: { id: "run-1", status: "SUCCEEDED", defaultDatasetId: "ds-1", usageTotalUsd: 0 } } }],
+        ["api.apify.com/v2/datasets/ds-1/items", { body: [
+          { id: "ig1", text: "Cadê o hospital prometido?", ownerUsername: "eleitor1", likesCount: 50,
+            timestamp: "2026-09-10T13:00:00Z", commentUrl: "https://www.instagram.com/p/ABC123/c/ig1/" },
+          { id: "ig2", text: "Apoio total", ownerUsername: "eleitor2", likesCount: 3,
+            timestamp: "2026-09-10T14:00:00Z", commentUrl: "https://www.instagram.com/p/ABC123/c/ig2/" },
+        ] }],
+        ["/rest/v1/comments?post_id=eq.post-ig-1", { body: [{ id: "uuid-1", external_id: "ig1" }, { id: "uuid-2", external_id: "ig2" }] }],
+        ["/rest/v1/comments", { body: [] }],
+        ["/rest/v1/comment_queue", { body: [] }],
+        iaResponde({ ...ANALISE_VALIDA, como_agir: { ...ANALISE_VALIDA.como_agir,
+          respostas_recomendadas: [{ contexto: "x", resposta_sugerida: "Responda no post dele" }] } }),
+      ]);
+      const res = createMockRes();
+      await handler(pedidoDePost("post-ig-1"), res);
+      assert.equal(res.body.ok, true, `análise de Instagram falhou: ${res.body.error}`);
+
+      assert.ok(rede.chamadas.some((c) => c.url.includes("maxTotalChargeUsd=")), "execução do Apify saiu sem teto de gasto");
+      const gasto = rede.chamadas.find((c) => c.url.includes("rpc/registrar_gasto"));
+      assert.ok(gasto, "o gasto do Apify não entrou no ledger");
+      assert.ok(Math.abs(gasto.body.usd - 2 * 0.0026) < 1e-9, `gasto registrado errado: ${gasto.body.usd}`);
+
+      assert.ok(rede.chamadasDeIA()[0].body.messages[1].content.includes("Cadê o hospital prometido?"));
+      assert.equal(res.body.analise.origem.fonte, "apify_instagram");
+      assert.deepEqual(res.body.analise.origem.links,
+        ["https://www.instagram.com/p/ABC123/c/ig1/", "https://www.instagram.com/p/ABC123/c/ig2/"]);
+      assert.deepEqual(res.body.analise.como_agir.respostas_recomendadas, [],
+        "post de adversário recebeu resposta sugerida — a campanha não responde no post dele");
+      const gravados = rede.chamadas.find((c) => c.url.includes("/rest/v1/comments?on_conflict")).body;
+      assert.ok(!JSON.stringify(gravados).includes("eleitor1"), "o @ do comentarista foi gravado (inv. 5)");
+    }
+
+    // Teste 7.5: orçamento acima de 90% não paga busca — ausência explicada.
+    {
+      const rede = simularRede([
+        ...rotasPostInstagram("post-ig-2"),
+        ["/rest/v1/rpc/budget_stage", { body: "proprio_apenas" }],
+        ["/rest/v1/comment_queue", { body: [] }],
+        iaResponde(ANALISE_VALIDA),
+      ]);
+      const res = createMockRes();
+      await handler(pedidoDePost("post-ig-2"), res);
+      assert.equal(res.body.ok, false, "busca paga passou com o orçamento acima de 90%");
+      assert.match(res.body.error, /orçamento/);
+      assert.ok(!rede.chamadas.some((c) => c.url.includes("api.apify.com")), "o Apify foi chamado com o teto estourando");
+      assert.equal(rede.chamadasDeIA().length, 0);
     }
   } finally {
     globalThis.fetch = fetchReal;
