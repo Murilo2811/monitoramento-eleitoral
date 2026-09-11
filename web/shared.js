@@ -10,7 +10,7 @@ import {
   buscarModelosDoProvedor,
   analisarAmostraPolitica,
   analisarTop5Comentarios
-} from "./ai-service.js?v=2.7";
+} from "./ai-service.js?v=2.8";
 
 export { AI_PROVIDERS, carregarConfigIA, salvarConfigIA, testarConexaoIA, buscarModelosDoProvedor, analisarAmostraPolitica, analisarTop5Comentarios };
 
@@ -1671,4 +1671,8 @@ export async function obterHeadersAutenticados(customHeaders = {}) {
     ...(token ? { "Authorization": `Bearer ${token}` } : {}),
     ...customHeaders
   };
+}
+
+if (typeof window !== "undefined") {
+  window.obterHeadersAutenticados = obterHeadersAutenticados;
 }

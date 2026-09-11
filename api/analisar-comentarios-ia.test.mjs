@@ -228,6 +228,34 @@ async function runTests() {
         "percentual de apoio apareceu numa resposta de falha");
       assert.equal(rede.chamadasDeIA().length, 1);
     }
+
+    // Teste 7.1: Ação completar permite inferência de modelo segura a partir do navegador sem CORS
+    {
+      simularRede([
+        ["integrate.api.nvidia.com", {
+          status: 200,
+          body: {
+            choices: [{ message: { content: '[{"ranking":1,"comment_id":"c1","categoria":"crise_ataque"}]' } }]
+          }
+        }]
+      ]);
+      const res = createMockRes();
+      await handler({
+        method: "POST",
+        headers: { authorization: "Bearer token-valido" },
+        body: {
+          acao: "completar",
+          provider: "nvidia",
+          model: "meta/llama-3.2-11b-vision-instruct",
+          prompt: "Analise os comentários",
+          userKey: "nvapi-chave-teste"
+        }
+      }, res);
+      assert.equal(res.statusCode, 200, "acao completar deve retornar 200");
+      assert.equal(res.body.ok, true, "acao completar deve ter ok=true");
+      assert.ok(res.body.resposta.includes("crise_ataque"), "resposta da NVIDIA deve ser devolvida intacta");
+      assert.ok(res.body.engine.includes("NVIDIA"), "engine deve identificar NVIDIA");
+    }
   } finally {
     globalThis.fetch = fetchReal;
   }

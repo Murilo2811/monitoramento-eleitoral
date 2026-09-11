@@ -262,6 +262,113 @@ export default async function handler(req, res) {
 
     try {
       const payload = req.body || {};
+
+      // Ação de inferência direta (ex: Top 5 Comentários, chamada segura a partir do navegador sem erro de CORS)
+      if (payload.acao === "completar" && payload.prompt) {
+        const provider = (payload.provider || process.env.LLM_PROVIDER || "nvidia").toLowerCase();
+        const defaultModel = PROV_DEFAULT_MODELS[provider] || "meta/llama-3.2-11b-vision-instruct";
+        const model = payload.model || process.env.LLM_MODEL || defaultModel;
+        const providerName = PROV_NAMES[provider] || provider.toUpperCase();
+
+        let key = payload.userKey || process.env.LLM_API_KEY;
+        if (!key && provider === "gemini") {
+          key = process.env.GEMINI_API_KEY || process.env.YOUTUBE_API_KEY;
+        }
+        if (!key && provider === "nvidia") {
+          key = process.env.LLM_API_KEY || process.env.NVIDIA_API_KEY;
+        }
+        if (!key && provider === "openai") {
+          key = process.env.OPENAI_API_KEY;
+        }
+        if (!key && provider === "anthropic") {
+          key = process.env.ANTHROPIC_API_KEY;
+        }
+
+        if (!key) {
+          return res.status(400).json({
+            ok: false,
+            error: `Nenhuma chave de API configurada para o provedor ${providerName}.`
+          });
+        }
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 20000); // 20s timeout
+        let rawContent = "";
+
+        try {
+          if (provider === "gemini") {
+            const urlGemini = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+            const resp = await fetch(urlGemini, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              signal: controller.signal,
+              body: JSON.stringify({
+                contents: [{ role: "user", parts: [{ text: payload.prompt }] }],
+                generationConfig: { temperature: 0.1 }
+              })
+            });
+            if (!resp.ok) {
+              const errTxt = await resp.text();
+              throw new Error(`Google Gemini HTTP ${resp.status}: ${errTxt.slice(0, 200)}`);
+            }
+            const jsonG = await resp.json();
+            rawContent = jsonG.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") || "";
+          } else if (provider === "anthropic") {
+            const resp = await fetch("https://api.anthropic.com/v1/messages", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-api-key": key,
+                "anthropic-version": "2023-06-01"
+              },
+              signal: controller.signal,
+              body: JSON.stringify({
+                model,
+                messages: [{ role: "user", content: payload.prompt }],
+                max_tokens: 1500,
+                temperature: 0.1
+              })
+            });
+            if (!resp.ok) {
+              const errTxt = await resp.text();
+              throw new Error(`Anthropic HTTP ${resp.status}: ${errTxt.slice(0, 200)}`);
+            }
+            const jsonA = await resp.json();
+            rawContent = jsonA.content?.map((c) => c.text || "").join("") || "";
+          } else {
+            const targetEndpoint = OPENAI_COMPAT_ENDPOINTS[provider] || OPENAI_COMPAT_ENDPOINTS.nvidia;
+            const resp = await fetch(targetEndpoint, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${key}`
+              },
+              signal: controller.signal,
+              body: JSON.stringify({
+                model: provider === "openrouter" && (!model || model === "auto") ? "openrouter/auto" : model,
+                messages: [{ role: "user", content: payload.prompt }],
+                temperature: 0.1,
+                max_tokens: 1500
+              })
+            });
+            if (!resp.ok) {
+              const errTxt = await resp.text();
+              throw new Error(`${providerName} HTTP ${resp.status}: ${errTxt.slice(0, 200)}`);
+            }
+            const jsonOAI = await resp.json();
+            rawContent = jsonOAI.choices?.[0]?.message?.content || "";
+          }
+        } finally {
+          clearTimeout(timeoutId);
+        }
+
+        return res.status(200).json({
+          ok: true,
+          resposta: rawContent,
+          engine: `${providerName} (${model})`
+        });
+      }
+
       accountId = payload.accountId || null;
       postId = payload.postId || null;
 

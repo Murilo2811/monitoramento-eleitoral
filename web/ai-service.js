@@ -396,17 +396,85 @@ const CHAT_OPENAI_COMPAT = {
   openrouter: "https://openrouter.ai/api/v1/chat/completions",
 };
 
+/**
+ * Roteia a inferência através da rota serverless autenticada da própria aplicação (/api/analisar-comentarios-ia).
+ * Essencial no navegador para provedores cujos endpoints não emitem cabeçalhos CORS (ex: NVIDIA NIM, Anthropic).
+ */
+async function chamarViaBackend(providerId, model, key, prompt) {
+  let headers = { "Content-Type": "application/json" };
+  try {
+    if (typeof window !== "undefined" && typeof window.obterHeadersAutenticados === "function") {
+      headers = await window.obterHeadersAutenticados(headers);
+    } else if (typeof window !== "undefined") {
+      const sbSessionKey = Object.keys(localStorage).find((k) => k.startsWith("sb-") && k.endsWith("-auth-token"));
+      if (sbSessionKey) {
+        const parsed = JSON.parse(localStorage.getItem(sbSessionKey) || "{}");
+        const token = parsed?.access_token || parsed?.currentSession?.access_token;
+        if (token) headers["Authorization"] = `Bearer ${token}`;
+      }
+    }
+  } catch (_) {}
+
+  const res = await fetch("/api/analisar-comentarios-ia", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      acao: "completar",
+      provider: providerId,
+      model,
+      prompt,
+      userKey: key || undefined
+    })
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${res.status} ao chamar motor de IA via backend`);
+  }
+
+  const data = await res.json();
+  if (!data.ok) {
+    throw new Error(data.error || "Falha na resposta do motor de IA");
+  }
+  return data.resposta || "";
+}
+
 async function chamarModelo(providerId, model, key, prompt) {
+  // No navegador, provedores sem suporte a CORS (NVIDIA NIM, Anthropic, DeepSeek, Kimi, OpenAI)
+  // ou chamadas onde a chave só existe no servidor são roteadas via backend autenticado.
+  if (typeof window !== "undefined") {
+    const provedoresSemCors = ["nvidia", "anthropic", "deepseek", "kimi", "openai"];
+    if (provedoresSemCors.includes(providerId) || !key) {
+      try {
+        return await chamarViaBackend(providerId, model, key, prompt);
+      } catch (errBackend) {
+        if (!key || provedoresSemCors.includes(providerId)) {
+          throw errBackend;
+        }
+      }
+    }
+  }
+
   if (providerId === "gemini") {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
-    const json = await chamarApiDireta(url, {}, {
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0, responseMimeType: "application/json" },
-    });
-    return json.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") ?? "";
+    try {
+      const json = await chamarApiDireta(url, {}, {
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0, responseMimeType: "application/json" },
+      });
+      return json.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") ?? "";
+    } catch (err) {
+      if (typeof window !== "undefined") {
+        return await chamarViaBackend(providerId, model, key, prompt);
+      }
+      throw err;
+    }
   }
 
   if (providerId === "anthropic") {
+    if (typeof window !== "undefined") {
+      return await chamarViaBackend(providerId, model, key, prompt);
+    }
     const json = await chamarApiDireta("https://api.anthropic.com/v1/messages", {
       "x-api-key": key,
       "anthropic-version": "2023-06-01",
@@ -422,13 +490,20 @@ async function chamarModelo(providerId, model, key, prompt) {
   const url = CHAT_OPENAI_COMPAT[providerId];
   if (!url) throw new Error(`provedor sem endpoint de análise: ${providerId}`);
 
-  const json = await chamarApiDireta(url, { "Authorization": `Bearer ${key}` }, {
-    // "auto" é rótulo do seletor da OpenRouter, não um id de modelo válido.
-    model: providerId === "openrouter" && (!model || model === "auto") ? "openrouter/auto" : model,
-    temperature: 0,
-    messages: [{ role: "user", content: prompt }],
-  });
-  return json.choices?.[0]?.message?.content ?? "";
+  try {
+    const json = await chamarApiDireta(url, { "Authorization": `Bearer ${key}` }, {
+      // "auto" é rótulo do seletor da OpenRouter, não um id de modelo válido.
+      model: providerId === "openrouter" && (!model || model === "auto") ? "openrouter/auto" : model,
+      temperature: 0,
+      messages: [{ role: "user", content: prompt }],
+    });
+    return json.choices?.[0]?.message?.content ?? "";
+  } catch (err) {
+    if (typeof window !== "undefined") {
+      return await chamarViaBackend(providerId, model, key, prompt);
+    }
+    throw err;
+  }
 }
 
 // Análise de sentimento pela rubrica política, no modelo que o operador configurou.
@@ -726,34 +801,32 @@ export async function analisarTop5Comentarios(comentarios, config) {
 
   const key = config?.userKeys?.[provider];
 
-  // Tentativa primária: chamada ao motor de IA configurado com timeout seguro de 8s
-  if (key) {
-    try {
-      const amostra = comentarios.slice(0, 10);
-      const prompt = montarPromptTop5Comentarios(amostra);
-      
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("Timeout de 8s na API de IA")), 8000)
-      );
-      
-      const chamadaPromise = chamarModelo(provider, model, key, prompt);
-      const bruto = await Promise.race([chamadaPromise, timeoutPromise]);
-      const ranking = interpretarRespostaTop5(bruto);
+  // Tentativa primária: chamada ao motor de IA (direto ou via backend seguro) com timeout seguro de 12s
+  try {
+    const amostra = comentarios.slice(0, 10);
+    const prompt = montarPromptTop5Comentarios(amostra);
+    
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("Timeout de 12s na API de IA")), 12000)
+    );
+    
+    const chamadaPromise = chamarModelo(provider, model, key, prompt);
+    const bruto = await Promise.race([chamadaPromise, timeoutPromise]);
+    const ranking = interpretarRespostaTop5(bruto);
 
-      // Enriquece com links originais
-      const itensCompletos = ranking.map((item) => ({
-        ...item,
-        url: mapUrls.get(item.comment_id) || item.url || "#"
-      }));
+    // Enriquece com links originais
+    const itensCompletos = ranking.map((item) => ({
+      ...item,
+      url: mapUrls.get(item.comment_id) || item.url || "#"
+    }));
 
-      return {
-        engine: `${prov.name} (${model})`,
-        itens: itensCompletos,
-        processadoEm: new Date().toISOString()
-      };
-    } catch (err) {
-      console.warn("API de IA externa demorou ou falhou, acionando Classificador Heurístico de Campanha:", err.message);
-    }
+    return {
+      engine: `${prov.name} (${model})`,
+      itens: itensCompletos,
+      processadoEm: new Date().toISOString()
+    };
+  } catch (err) {
+    console.warn("API de IA externa demorou ou falhou, acionando Classificador Heurístico de Campanha:", err.message);
   }
 
   // Fallback de resiliência e continuidade (Invariante 13: rotulado honestamente como Classificador Heurístico)
