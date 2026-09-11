@@ -28,3 +28,5 @@ __pycache__/
 
 # Automação e testes locais
 .playwright-mcp/
+scratch/
+aba_fazer_*.png

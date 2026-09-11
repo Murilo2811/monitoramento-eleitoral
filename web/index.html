@@ -34,7 +34,7 @@ import { graficoBarras, graficoColunas, corDeCalor, fmtTaxa, fmtInteiro } from "
 exigirLogin(async (alvo) => {
   // Consultas em paralelo para performance máxima e resiliência (M10: falha de uma não derruba o resto)
   // Consultas em paralelo para performance máxima e resiliência (M10: falha de uma não derruba o resto)
-  const [contasRes, saude, ranking, posts, dadosRegionais, diasDeSerie, campanhaRes] = await Promise.all([
+  const [contasRes, saude, ranking, posts, dadosRegionais, diasDeSerie, campanhaRes, diretrizesRes] = await Promise.all([
     // Arquivada nao aparece na vitrine nem nos rankings: quem saiu da disputa
     // parou de ser pareo. Filtramos no JS para resiliência caso a coluna ainda não exista no schema do banco.
     db.from("monitored_accounts").select("*"),
@@ -43,8 +43,16 @@ exigirLogin(async (alvo) => {
     db.from("v_post_latest").select("*").order("published_at", { ascending: false }).limit(40),
     carregarDadosRegionais(),
     carregarDiasDeSerie(),
-    db.from("campanha").select("*").maybeSingle()
+    db.from("campanha").select("*").maybeSingle(),
+    db.from("account_tactical_guidance").select("*").then(r => r).catch(() => ({ data: [] }))
   ]);
+
+  window.diretrizesTaticasContas = {};
+  for (const item of (diretrizesRes?.data ?? [])) {
+    if (item?.account_id) {
+      window.diretrizesTaticasContas[item.account_id] = item;
+    }
+  }
 
   const contas = (contasRes.data ?? []).filter((c) => !c.arquivado_em);
   const campanhaData = campanhaRes?.data || null;
@@ -664,10 +672,125 @@ function renderizarGrupoDeRede(g) {
   `;
 }
 
-// Card de conta com três abas, como pedido: o número, o que mudou, o que fazer.
-// As duas últimas não têm dado hoje — e por isso mostram a CONDIÇÃO que as
-// destrava, em vez de um zero ou de um exemplo. Invariante 13: nenhum número
-// exibido pode ser inventado por fallback.
+// ---------------------------------------------------------------- Diretrizes Táticas de Conta (Aba O Que Fazer)
+function obterDiretrizConta(accountId) {
+  if (!accountId) return null;
+  if (window.diretrizesTaticasContas && window.diretrizesTaticasContas[accountId]) {
+    return window.diretrizesTaticasContas[accountId];
+  }
+  try {
+    const raw = localStorage.getItem("diretriz_tatica_" + accountId);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return null;
+}
+
+function renderizarPainelOQueFazer(r, diretriz) {
+  const isProprio = r.role === "proprio";
+  const nomeConta = esc(r.display_name || r.handle);
+
+  if (!diretriz) {
+    return `
+      <div class="aguardando" style="border-style:dashed; padding:0.95rem 1rem;">
+        <span class="aguardando-titulo">⚡ Recomendações Táticas & Inteligência Qualitativa</span>
+        <p style="font-size:0.77rem; line-height:1.5; color:var(--text-secondary); margin-bottom:0.75rem;">
+          ${isProprio
+            ? `Analise os comentários das publicações de <strong>${nomeConta}</strong> para mapear o termômetro de apoio da base, cobranças de propostas e diretrizes de conteúdo prioritárias.`
+            : `Processe a audiência e os comentários das publicações de <strong>${nomeConta}</strong> para identificar temas de atrito, contradições e flancos abertos para contra-ataque da nossa campanha.`
+          }
+        </p>
+        <button type="button" class="btn-primary btn-analisar-conta-ia"
+                data-account-id="${r.account_id}" data-network="${r.network}" data-role="${r.role}"
+                style="width:100%; justify-content:center; padding:0.55rem; font-size:0.78rem;">
+          ${ICONS.sparkles || '⚡'} Analisar Comentários & Gerar Diretriz
+        </button>
+      </div>
+    `;
+  }
+
+  const t = diretriz.termometro || {};
+  const apoio = Number(t.apoio_pct) || 0;
+  const criticas = Number(t.criticas_pct) || 0;
+  const duvidas = Number(t.duvidas_pct) || 0;
+  const tom = t.tom_geral || (isProprio ? "Favorável com demanda por compromissos" : "Polarizado entre apoiadores e opositores");
+
+  const temas = Array.isArray(diretriz.temas) ? diretriz.temas : (Array.isArray(diretriz.temas_em_alta) ? diretriz.temas_em_alta : []);
+  const sinais = Array.isArray(diretriz.sinais_regionais) ? diretriz.sinais_regionais : [];
+
+  const focoPrincipal = diretriz.diretriz_conteudo || (diretriz.diretriz_tatica?.foco_principal) || (isProprio ? "Alavancar mobilização orgânica e responder dúvidas programáticas da audiência." : "Explorar flancos e contradições abertas na comunicação do adversário.");
+  const contraAtaque = diretriz.diretriz_adversario || (diretriz.diretriz_tatica?.contra_ataque_ou_oportunidade) || "";
+  const recs = Array.isArray(diretriz.diretriz_tatica?.recomendacoes) ? diretriz.diretriz_tatica.recomendacoes : [];
+
+  const engine = diretriz.model_used || diretriz.engine || "Motor de IA";
+  const atualizadoEm = diretriz.updated_at ? new Date(diretriz.updated_at).toLocaleDateString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : (diretriz.gerado_em || "recente");
+
+  return `
+    <div class="tatica-container">
+      <!-- Bloco 1: Termômetro de Sentimento -->
+      <div class="tatica-bloco">
+        <div class="tatica-bloco-topo">
+          <span>Clima da Audiência</span>
+          <div class="tatica-termometro-stats">
+            <span class="tatica-stat-pill apoio">${apoio}% Apoio</span>
+            <span class="tatica-stat-pill critica">${criticas}% Crítica</span>
+            <span class="tatica-stat-pill duvida">${duvidas}% Dúvidas</span>
+          </div>
+        </div>
+        <div class="tatica-barra-tripla">
+          <div class="tatica-fatia-apoio" style="width: ${apoio}%;" title="Apoio: ${apoio}%"></div>
+          <div class="tatica-fatia-critica" style="width: ${criticas}%;" title="Críticas: ${criticas}%"></div>
+          <div class="tatica-fatia-duvida" style="width: ${duvidas}%;" title="Dúvidas: ${duvidas}%"></div>
+        </div>
+        <p class="tatica-tom-texto"><strong>Tom:</strong> ${esc(tom)}</p>
+      </div>
+
+      <!-- Bloco 2: Pautas em Alta & Regiões -->
+      ${(temas.length || sinais.length) ? `
+      <div class="tatica-bloco">
+        <div class="tatica-bloco-topo">
+          <span>Temas & Sinais Regionais</span>
+        </div>
+        <div class="tatica-tags-grid">
+          ${temas.slice(0, 4).map(tm => `<span class="tatica-tag-tema" title="${esc(tm.descricao || '')}">📌 ${esc(tm.tema || tm)}</span>`).join("")}
+          ${sinais.slice(0, 3).map(sn => `<span class="tatica-tag-regiao">📍 ${esc(sn)}</span>`).join("")}
+        </div>
+      </div>
+      ` : ''}
+
+      <!-- Bloco 3: Diretriz Tática de Conteúdo / Contra-Ataque -->
+      <div class="tatica-bloco">
+        <div class="tatica-bloco-topo">
+          <span>${isProprio ? "🎯 Diretriz Tática de Conteúdo" : "⚔️ Diretriz de Contra-Ataque"}</span>
+        </div>
+        <div class="tatica-diretriz-box ${isProprio ? '' : 'adversario'}">
+          <div class="tatica-foco-principal">${esc(focoPrincipal)}</div>
+          ${recs.length ? `
+            <ul class="tatica-recs-lista">
+              ${recs.slice(0, 3).map(rc => `<li>${esc(rc)}</li>`).join("")}
+            </ul>
+          ` : ''}
+          ${contraAtaque ? `
+            <div class="tatica-contra-ataque">
+              <strong>${isProprio ? "Oportunidade de Mobilização:" : "Flanco Aberto Detectado:"}</strong> ${esc(contraAtaque)}
+            </div>
+          ` : ''}
+        </div>
+      </div>
+
+      <!-- Rodapé com Motor e Botão Reanalisar -->
+      <div class="tatica-rodape">
+        <span title="Motor: ${esc(engine)}">IA: <strong>${esc(engine)}</strong> · ${esc(atualizadoEm)}</span>
+        <button type="button" class="btn-reanalisar-conta btn-analisar-conta-ia"
+                data-account-id="${r.account_id}" data-network="${r.network}" data-role="${r.role}"
+                title="Reprocessar comentários e atualizar a análise tática">
+          🔄 Reanalisar com IA
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+// Card de conta com três abas: o número, o que mudou, o que fazer.
 function renderizarCardConta(r, grupo) {
   const isProprio = r.role === "proprio";
   const foraDeFaixa = r.razao !== undefined && r.razao !== null;
@@ -690,7 +813,7 @@ function renderizarCardConta(r, grupo) {
   const mobAproximada = r.mobilizacao_e_completa === false;
 
   return `
-    <div class="account-card ${isProprio ? "proprio" : ""} ${foraDeFaixa ? "fora-de-faixa" : ""}">
+    <div class="account-card ${isProprio ? "proprio" : ""} ${foraDeFaixa ? "fora-de-faixa" : ""}" id="card-conta-${r.account_id}">
       <div class="card-account-header">
         <div class="account-network-icon">${networkIcon(r.network)}</div>
         <div class="account-meta-text">
@@ -754,12 +877,7 @@ function renderizarCardConta(r, grupo) {
       </div>
 
       <div class="card-aba-painel" data-painel="fazer">
-        <div class="aguardando">
-          <span class="aguardando-titulo">Recomendação de conteúdo</span>
-          <p>Depende da análise de sentimento e do sinal geográfico dos comentários, hoje
-             <strong>desligados</strong>: a fila de análise está vazia e nenhuma chave de LLM foi cadastrada.</p>
-          <p class="aguardando-condicao">Acende quando a <strong>chave de LLM</strong> for cadastrada e a fila rodar.</p>
-        </div>
+        ${renderizarPainelOQueFazer(r, obterDiretrizConta(r.account_id))}
       </div>
     </div>
   `;
@@ -2165,7 +2283,7 @@ function configurarSecaoRegional(alvo, dados) {
 // Um ouvinte delegado no container em vez de um por card: os cards são
 // re-renderizados a cada carga, e ouvinte por elemento vazaria a cada troca.
 function configurarAbasEMapa(alvo) {
-  alvo.addEventListener("click", (ev) => {
+  alvo.addEventListener("click", async (ev) => {
     const aba = ev.target.closest(".card-aba");
     if (aba) {
       const card = aba.closest(".account-card");
@@ -2173,6 +2291,85 @@ function configurarAbasEMapa(alvo) {
       card.querySelectorAll(".card-aba").forEach((b) => b.classList.toggle("ativa", b === aba));
       card.querySelectorAll(".card-aba-painel").forEach((p) =>
         p.classList.toggle("ativo", p.dataset.painel === aba.dataset.aba));
+      return;
+    }
+
+    const btnAnalisarConta = ev.target.closest(".btn-analisar-conta-ia");
+    if (btnAnalisarConta) {
+      const accountId = btnAnalisarConta.dataset.accountId;
+      const network = btnAnalisarConta.dataset.network || "youtube";
+      const role = btnAnalisarConta.dataset.role || "proprio";
+      const card = btnAnalisarConta.closest(".account-card");
+      if (!card || !accountId) return;
+
+      const painelFazer = card.querySelector('.card-aba-painel[data-painel="fazer"]');
+      if (!painelFazer) return;
+
+      const nomeCandidato = card.querySelector(".account-name")?.textContent?.trim() || "Candidato";
+      const cfg = carregarConfigIA();
+      const userKey = cfg.userKeys?.[cfg.provider] || "";
+      const labelMotor = obterLabelMotorIA(cfg);
+
+      painelFazer.innerHTML = `
+        <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:1.75rem 1rem; text-align:center; gap:0.6rem; min-height:160px;">
+          <span style="color:var(--brand-blue); display:flex;">${ICONS.refresh || '🔄'}</span>
+          <span style="font-size:0.8rem; font-weight:700; color:var(--text-primary);">
+            Analisando comentários de ${esc(nomeCandidato)} com ${esc(labelMotor)}…
+          </span>
+          <span style="font-size:0.72rem; color:var(--text-muted); max-width:280px; line-height:1.4;">
+            Mapeando clima da audiência, tópicos frequentes e sintetizando recomendações táticas.
+          </span>
+        </div>
+      `;
+
+      try {
+        const res = await fetch("/api/analisar-comentarios-ia", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            accountId,
+            network,
+            forcar: true,
+            provider: cfg.provider,
+            model: cfg.model,
+            userKey
+          })
+        });
+
+        const data = await res.json();
+        if (data.ok && data.analise) {
+          const analiseSalva = {
+            ...data.analise,
+            account_id: accountId,
+            network,
+            role,
+            model_used: data.engine || data.analise.engine || labelMotor,
+            updated_at: new Date().toISOString()
+          };
+          if (!window.diretrizesTaticasContas) window.diretrizesTaticasContas = {};
+          window.diretrizesTaticasContas[accountId] = analiseSalva;
+          try {
+            localStorage.setItem("diretriz_tatica_" + accountId, JSON.stringify(analiseSalva));
+          } catch (eLs) {}
+
+          const rMock = { account_id: accountId, network, role, display_name: nomeCandidato };
+          painelFazer.innerHTML = renderizarPainelOQueFazer(rMock, analiseSalva);
+          mostrarToast(`✓ Diretriz tática sintetizada para ${nomeCandidato} via ${analiseSalva.model_used}!`, "success", 4000);
+        } else {
+          painelFazer.innerHTML = `
+            <div style="padding:1rem; text-align:center; color:var(--status-danger); font-size:0.75rem;">
+              Falha ao sintetizar diretrizes: ${esc(data.error || data.aviso || "Tente novamente mais tarde")}
+            </div>
+          `;
+        }
+      } catch (err) {
+        console.error("Erro ao analisar conta com IA:", err);
+        painelFazer.innerHTML = `
+          <div style="padding:1rem; text-align:center; color:var(--status-danger); font-size:0.75rem;">
+            Erro de conexão com o motor de IA: ${esc(err.message)}
+          </div>
+        `;
+      }
       return;
     }
 

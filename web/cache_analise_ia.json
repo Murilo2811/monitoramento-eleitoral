@@ -165,5 +165,217 @@
     "timestamp_epoch": 1789046031.1577928,
     "rede": "instagram",
     "postId": null
+  },
+  "conta:c709e25d-206e-440f-90e6-12a832724ba8": {
+    "analise": {
+      "termometro": {
+        "apoio_pct": 30,
+        "criticas_pct": 60,
+        "duvidas_pct": 10,
+        "tom_geral": "Desfavorável com polarização em tópicos de personalidade e ética",
+        "indice_ironia": "Alto"
+      },
+      "temas_em_alta": [
+        {
+          "tema": "Bets e Financiamento",
+          "descricao": "Comentários sobre a suposta participação de Tabata Amaral em bets e financiamento de projetos",
+          "volume": "Alto"
+        },
+        {
+          "tema": "Ataques Pessoais",
+          "descricao": "Comentários sobre ataques pessoais e acusações de corrupção",
+          "volume": "Médio"
+        },
+        {
+          "tema": "Política e Ideologia",
+          "descricao": "Comentários sobre a política e ideologia de Tabata Amaral",
+          "volume": "Baixo"
+        }
+      ],
+      "sinais_regionais": [
+        "Zona Sul",
+        "Zona Leste"
+      ],
+      "diretriz_tatica": {
+        "foco_principal": "Diretriz tática de resposta e contra-ataque",
+        "recomendacoes": [
+          "Recomendação 1: Responder de forma clara e objetiva às acusações de corrupção",
+          "Recomendação 2: Utilizar a mídia social para difundir informações sobre a política e ideologia de Tabata Amaral",
+          "Recomendação 3: Antecipar-se às narrativas da oposição e responder de forma proativa"
+        ],
+        "contra_ataque_ou_oportunidade": "Utilizar a mídia social para difundir informações sobre a política e ideologia de Tabata Amaral e antecipar-se às narrativas da oposição"
+      },
+      "alertas_vulnerabilidade": [
+        {
+          "titulo": "Alerta de Crise ou Ataque",
+          "gravidade": "Alta",
+          "descricao": "A suposta participação de Tabata Amaral em bets e financiamento de projetos pode ser um ponto fraco na sua campanha",
+          "risco_eleitoral": "Impacto na imagem do candidato"
+        }
+      ],
+      "como_agir": {
+        "respostas_recomendadas": [
+          {
+            "contexto": "Quando cobrarem sobre a suposta participação em bets",
+            "resposta_sugerida": "Texto enxuto e propositivo para a equipe de social media responder ou fixar"
+          }
+        ],
+        "pautas_proximos_posts": [
+          "Pauta para responder às acusações de corrupção",
+          "Pauta para difundir informações sobre a política e ideologia de Tabata Amaral"
+        ],
+        "orientacao_geral": "Diretriz tática de resposta e contra-ataque para a campanha"
+      },
+      "engine": "NVIDIA (meta/llama-3.2-11b-vision-instruct)",
+      "gerado_em": "10/09/2026 às 21:11:05"
+    },
+    "gerado_em": "10/09/2026 às 21:11:05",
+    "timestamp_epoch": 1789085466.0682683,
+    "rede": "tiktok",
+    "postId": null,
+    "accountId": "c709e25d-206e-440f-90e6-12a832724ba8",
+    "provider": "nvidia",
+    "model": "meta/llama-3.2-11b-vision-instruct",
+    "engine": "NVIDIA (meta/llama-3.2-11b-vision-instruct)"
+  },
+  "conta:5945ea1a-e034-459a-a84e-6b5893940ee1": {
+    "analise": {
+      "termometro": {
+        "apoio_pct": 60,
+        "criticas_pct": 25,
+        "duvidas_pct": 15,
+        "tom_geral": "Polarizado com questionamentos de coerência e alianças",
+        "indice_ironia": "Moderado"
+      },
+      "temas_em_alta": [
+        {
+          "tema": "Lula vs Flávio Bolsonaro",
+          "descricao": "Comparação entre os candidatos e suas ações",
+          "volume": "Alto"
+        },
+        {
+          "tema": "ABIN Paralela e Flávio Bolsonaro",
+          "descricao": "Aparrelhamento do Estado por Flávio Bolsonaro",
+          "volume": "Médio"
+        }
+      ],
+      "sinais_regionais": [
+        "Periferias de todo o Brasil"
+      ],
+      "diretriz_tatica": {
+        "foco_principal": "Desarmar a narrativa de Lula e Flávio Bolsonaro",
+        "recomendacoes": [
+          "Contraponto de proposta viável vs promessa populista",
+          "Ocupação de território onde Lula e Flávio Bolsonaro estão vulneráveis",
+          "Exploração de flancos abertos e incoerências"
+        ],
+        "contra_ataque_ou_oportunidade": "Identificação precisa de vulnerabilidade retórica ou territorial do rival"
+      },
+      "alertas_vulnerabilidade": [
+        {
+          "titulo": "Flanco Aberto do Adversário",
+          "gravidade": "Alta",
+          "descricao": "Distorção de falas e engano de informações",
+          "risco_eleitoral": "Oportunidade de captura de indecisos"
+        }
+      ],
+      "como_agir": {
+        "respostas_recomendadas": [
+          "Contraponto de proposta viável vs promessa populista",
+          "Exploração de flancos abertos e incoerências"
+        ],
+        "pautas_proximos_posts": [
+          "Pauta de contraste propositivo",
+          "Vídeo demonstrando viabilidade"
+        ],
+        "orientacao_geral": "Diretriz sintética para o comitê"
+      },
+      "engine": "NVIDIA (meta/llama-3.2-11b-vision-instruct)",
+      "gerado_em": "10/09/2026 às 21:19:10"
+    },
+    "gerado_em": "10/09/2026 às 21:19:10",
+    "timestamp_epoch": 1789085950.8247209,
+    "rede": "tiktok",
+    "postId": null,
+    "accountId": "5945ea1a-e034-459a-a84e-6b5893940ee1",
+    "provider": "nvidia",
+    "model": "meta/llama-3.2-11b-vision-instruct",
+    "engine": "NVIDIA (meta/llama-3.2-11b-vision-instruct)"
+  },
+  "conta:1727a537-2160-488a-ab23-bd8dabef4185": {
+    "analise": {
+      "termometro": {
+        "apoio_pct": 55,
+        "criticas_pct": 30,
+        "duvidas_pct": 15,
+        "tom_geral": "Desfavorável com polarização em tópicos de alianças e personalismo",
+        "indice_ironia": "Alto"
+      },
+      "temas_em_alta": [
+        {
+          "tema": "Renan Santos e processos judiciais",
+          "descricao": "Eleitores questionam a legitimidade dos processos e a motivação de Tabata Amaral",
+          "volume": "Alto"
+        },
+        {
+          "tema": "Bets e finanças pessoais",
+          "descricao": "Eleitores questionam a honestidade de Tabata Amaral sobre suas finanças pessoais",
+          "volume": "Médio"
+        },
+        {
+          "tema": "Política e personalismo",
+          "descricao": "Eleitores criticam a abordagem personalista da campanha de Tabata Amaral",
+          "volume": "Baixo"
+        }
+      ],
+      "sinais_regionais": [
+        "Zona Sul",
+        "Zona Leste"
+      ],
+      "diretriz_tatica": {
+        "foco_principal": "Reverter a imagem negativa de Tabata Amaral e reforçar a mensagem de campanha",
+        "recomendacoes": [
+          "Recomendação 1: Sanar dúvidas sobre os processos judiciais e a motivação de Tabata Amaral",
+          "Recomendação 2: Desmistificar a ideia de que Tabata Amaral é uma mentirosa e reforçar sua honestidade",
+          "Recomendação 3: Mudar a abordagem da campanha para enfatizar a política e não o personalismo"
+        ],
+        "contra_ataque_ou_oportunidade": "Antecipar e responder às críticas da oposição sobre a honestidade de Tabata Amaral"
+      },
+      "alertas_vulnerabilidade": [
+        {
+          "titulo": "Alerta de Crise de Confiança",
+          "gravidade": "Alta",
+          "descricao": "A crise de confiança em Tabata Amaral pode afetar negativamente a imagem da candidatura",
+          "risco_eleitoral": "Perda de votos e apoio"
+        }
+      ],
+      "como_agir": {
+        "respostas_recomendadas": [
+          {
+            "contexto": "Quando cobrarem sobre os processos judiciais",
+            "resposta_sugerida": "Explicar a motivação por trás dos processos e reforçar a honestidade de Tabata Amaral"
+          },
+          {
+            "contexto": "Quando cobrarem sobre as finanças pessoais",
+            "resposta_sugerida": "Desmistificar a ideia de que Tabata Amaral é uma mentirosa e reforçar sua honestidade"
+          }
+        ],
+        "pautas_proximos_posts": [
+          "Pauta para reforçar a honestidade de Tabata Amaral e sanar dúvidas sobre os processos judiciais",
+          "Pauta para mudar a abordagem da campanha e enfatizar a política"
+        ],
+        "orientacao_geral": "Reverter a imagem negativa de Tabata Amaral e reforçar a mensagem de campanha"
+      },
+      "engine": "NVIDIA (meta/llama-3.2-11b-vision-instruct)",
+      "gerado_em": "10/09/2026 às 21:19:38"
+    },
+    "gerado_em": "10/09/2026 às 21:19:38",
+    "timestamp_epoch": 1789085979.1893315,
+    "rede": "tiktok",
+    "postId": null,
+    "accountId": "1727a537-2160-488a-ab23-bd8dabef4185",
+    "provider": "nvidia",
+    "model": "meta/llama-3.2-11b-vision-instruct",
+    "engine": "NVIDIA (meta/llama-3.2-11b-vision-instruct)"
   }
 }

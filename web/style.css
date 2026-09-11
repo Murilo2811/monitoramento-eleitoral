@@ -2488,6 +2488,89 @@ table.war-table td.n {
 }
 .aguardando-condicao strong { color: var(--brand-cyan) !important; }
 
+/* --- Diretrizes Táticas de Conta & Síntese Qualitativa (Aba O que fazer) --- */
+.tatica-container {
+  display: flex; flex-direction: column; gap: 0.85rem;
+  animation: fadeIn 0.25s ease-out;
+}
+.tatica-bloco {
+  background: var(--bg-surface-elevated); border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md); padding: 0.8rem 0.9rem;
+}
+.tatica-bloco-topo {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--text-muted); margin-bottom: 0.5rem;
+}
+.tatica-termometro-stats {
+  display: flex; gap: 0.4rem; font-size: 0.72rem; font-weight: 700;
+}
+.tatica-stat-pill {
+  padding: 0.15rem 0.45rem; border-radius: 9999px;
+}
+.tatica-stat-pill.apoio { background: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); }
+.tatica-stat-pill.critica { background: rgba(239, 68, 68, 0.12); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.3); }
+.tatica-stat-pill.duvida { background: rgba(245, 158, 11, 0.12); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3); }
+
+.tatica-barra-tripla {
+  height: 6px; display: flex; width: 100%; border-radius: 3px; overflow: hidden;
+  background: var(--bg-surface); margin: 0.45rem 0;
+}
+.tatica-fatia-apoio { background: #10b981; }
+.tatica-fatia-critica { background: #ef4444; }
+.tatica-fatia-duvida { background: #f59e0b; }
+
+.tatica-tom-texto {
+  font-size: 0.75rem; color: var(--text-secondary); line-height: 1.4; margin: 0;
+}
+.tatica-tom-texto strong { color: var(--text-primary); }
+
+.tatica-tags-grid {
+  display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.35rem;
+}
+.tatica-tag-tema {
+  font-size: 0.7rem; padding: 0.15rem 0.45rem; border-radius: var(--radius-sm);
+  background: rgba(99, 102, 241, 0.08); color: #818cf8; border: 1px solid rgba(99, 102, 241, 0.2);
+}
+.tatica-tag-regiao {
+  font-size: 0.7rem; padding: 0.15rem 0.45rem; border-radius: var(--radius-sm);
+  background: rgba(6, 182, 212, 0.08); color: #06b6d4; border: 1px solid rgba(6, 182, 212, 0.2);
+}
+
+.tatica-diretriz-box {
+  border-left: 3px solid var(--brand-blue); padding-left: 0.65rem; margin-top: 0.2rem;
+}
+.tatica-diretriz-box.adversario {
+  border-left-color: #f59e0b;
+}
+.tatica-foco-principal {
+  font-size: 0.78rem; font-weight: 600; color: var(--text-primary); line-height: 1.45;
+  margin-bottom: 0.4rem;
+}
+.tatica-recs-lista {
+  margin: 0; padding-left: 1.1rem; font-size: 0.74rem; color: var(--text-secondary); line-height: 1.5;
+}
+.tatica-recs-lista li { margin-bottom: 0.25rem; }
+.tatica-contra-ataque {
+  margin-top: 0.45rem; padding: 0.4rem 0.55rem; border-radius: var(--radius-sm);
+  background: rgba(245, 158, 11, 0.07); border: 1px solid rgba(245, 158, 11, 0.2);
+  font-size: 0.72rem; color: var(--text-primary); line-height: 1.4;
+}
+
+.tatica-rodape {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.4rem;
+  padding-top: 0.45rem; border-top: 1px solid var(--border-subtle);
+  font-size: 0.68rem; color: var(--text-muted);
+}
+.btn-reanalisar-conta {
+  background: none; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+  padding: 0.25rem 0.55rem; font-size: 0.7rem; color: var(--text-secondary); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 0.25rem; transition: all var(--transition-fast);
+}
+.btn-reanalisar-conta:hover {
+  background: var(--bg-surface-elevated); color: var(--text-primary); border-color: var(--brand-blue);
+}
+
 /* --- calor do mapa --- */
 .mapa-seletor { display: flex; gap: 0.4rem; margin-bottom: 0.85rem; flex-wrap: wrap; }
 .mapa-var {
