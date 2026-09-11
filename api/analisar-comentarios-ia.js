@@ -440,8 +440,9 @@ export default async function handler(req, res) {
       // Nunca inventa comentários de eleitor (Invariante 13): um número convincente
       // no lugar de "não há dado" comprometeria a credibilidade da inteligência política.
       if (!comentariosAmostra.length) {
-        return res.status(422).json({
+        return res.status(200).json({
           ok: false,
+          semComentarios: true,
           chave: chaveCache,
           error: postId
             ? "Nenhum comentário deste post foi coletado para análise ainda. Sem comentário real a análise não é feita — nada é estimado no lugar."

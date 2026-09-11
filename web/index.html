@@ -34,6 +34,8 @@ import {
 } from "./shared.js?v=3.8";
 import { graficoBarras, graficoColunas, corDeCalor, fmtTaxa, fmtInteiro } from "./graficos.js?v=1.1";
 
+const mostrarToastFeedback = (msg, isErr = false) => mostrarToast(msg, isErr ? "danger" : "success");
+
 exigirLogin(async (alvo) => {
   // Consultas em paralelo para performance máxima e resiliência (M10: falha de uma não derruba o resto)
   // Consultas em paralelo para performance máxima e resiliência (M10: falha de uma não derruba o resto)
@@ -1779,10 +1781,14 @@ async function configurarBriefingIA(alvo) {
           cacheAnaliseIAGlobal[chavePost] = { analise: data.analise };
           drawer.innerHTML = renderizarConteudoDrawerPost(data.analise, false, data.analise.engine || labelMotor);
         } else {
-          drawer.innerHTML = `<div style="font-size:0.75rem; color:var(--status-danger);">Falha: ${esc(data.error || "Não foi possível carregar")}</div>`;
+          drawer.innerHTML = `
+            <div style="font-size:0.75rem; color:var(--text-muted); padding:0.85rem; background:rgba(148,163,184,0.06); border-radius:6px; border:1px solid var(--border-subtle); line-height:1.4;">
+              <strong style="color:var(--text-primary);">ℹ️ Informação da Coleta:</strong><br>
+              ${esc(data.error || "Não há comentários disponíveis para este post.")}
+            </div>`;
         }
       } catch (ePost) {
-        drawer.innerHTML = `<div style="font-size:0.75rem; color:var(--status-danger);">Erro de conexão ao analisar post.</div>`;
+        drawer.innerHTML = `<div style="font-size:0.75rem; color:var(--status-danger); padding:0.5rem;">Erro de conexão ao analisar post.</div>`;
       }
     }
 
@@ -1888,7 +1894,7 @@ function configurarSecaoTop5Comentarios(alvo) {
       // 1. Busca comentários da fila do banco autenticado (com RLS)
       const { data: comentariosFila, error: errFila } = await db
         .from("comment_queue")
-        .select("id, comment_id, text, author_display_name, created_time, sentiment_score, classification_source, classification_notes")
+        .select("id, comment_id, text, enqueued_at")
         .order("enqueued_at", { ascending: false })
         .limit(20);
 

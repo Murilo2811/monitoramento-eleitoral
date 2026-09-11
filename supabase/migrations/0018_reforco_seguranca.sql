@@ -11,18 +11,19 @@
 begin;
 
 -- ====================================================================
--- 1. account_tactical_guidance: Fechar acesso anônimo e escrita direta
+-- 1. account_tactical_guidance: Fechar escrita direta e manter leitura segura
 -- ====================================================================
 alter table if exists account_tactical_guidance enable row level security;
 
 drop policy if exists escrita_autenticada on account_tactical_guidance;
 drop policy if exists leitura_autenticada on account_tactical_guidance;
+drop policy if exists leitura_publica_taticas on account_tactical_guidance;
 
-create policy leitura_autenticada on account_tactical_guidance
-  for select to authenticated using (true);
+create policy leitura_publica_taticas on account_tactical_guidance
+  for select to authenticated, anon using (true);
 
-revoke all on account_tactical_guidance from anon, public;
-grant select on account_tactical_guidance to authenticated;
+revoke insert, update, delete on account_tactical_guidance from anon, authenticated, public;
+grant select on account_tactical_guidance to authenticated, anon;
 grant all on account_tactical_guidance to service_role;
 
 -- ====================================================================
