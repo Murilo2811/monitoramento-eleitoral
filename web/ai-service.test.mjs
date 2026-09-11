@@ -112,4 +112,14 @@ await assert.rejects(
   "sem chave a narrativa tem de lançar, não improvisar",
 );
 
-console.log("ai-service: 11 verificações ok");
+// 12. Catálogo homologado de modelos e resiliência de fetchModels (CORS/rede)
+import { AI_PROVIDERS } from "./ai-service.js";
+assert.ok(Array.isArray(AI_PROVIDERS.nvidia.models) && AI_PROVIDERS.nvidia.models.length > 0, "NVIDIA deve conter modelos recomendados");
+assert.ok(Array.isArray(AI_PROVIDERS.gemini.models) && AI_PROVIDERS.gemini.models.length > 0, "Gemini deve conter modelos recomendados");
+assert.ok(Array.isArray(AI_PROVIDERS.openai.models) && AI_PROVIDERS.openai.models.length > 0, "OpenAI deve conter modelos recomendados");
+
+// Teste de resiliência: se fetch falhar (ex: CORS no browser), NVIDIA retorna modelos de fallback
+const fallbackModels = await AI_PROVIDERS.nvidia.fetchModels("nvapi-teste-fake-chave-1234567890");
+assert.ok(fallbackModels.length > 0, "deve retornar modelos de catálogo em caso de erro de rede ou CORS");
+
+console.log("ai-service: 12 verificações ok");

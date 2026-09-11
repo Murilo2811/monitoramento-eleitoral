@@ -867,7 +867,7 @@ function inicializarModalIA() {
     atualizarPill();
   });
 
-  // Sincronização dinâmica de todos os modelos diretamente da API do provedor (Sem lista pré-determinada)
+  // Sincronização dinâmica dos modelos via API do provedor (com fallback para catálogo oficial)
   const sincronizarModelosAPI = async (provId, chave, force = false) => {
     const prov = AI_PROVIDERS[provId];
     if (!prov || !modelSelect) return;
@@ -875,34 +875,52 @@ function inicializarModalIA() {
     const key = chave;
 
     if (!key) {
-      modelSelect.innerHTML = `<option value="" disabled selected>— Digite a chave de API e clique em "Buscar Modelos da API" —</option>`;
-      if (modelsCountText) {
-        modelsCountText.textContent = "Nenhum modelo carregado. Insira a chave da API para buscar.";
-        modelsCountText.style.color = "var(--text-muted, #64748b)";
+      if (prov.models && prov.models.length > 0) {
+        const modeloAtual = config.providerModels?.[provId] || prov.defaultModel || prov.models[0].id;
+        modelSelect.innerHTML = prov.models.map((m) => `
+          <option value="${m.id}" ${modeloAtual === m.id ? 'selected' : ''}>
+            ${esc(m.name)}
+          </option>
+        `).join("");
+        modelSelect.value = modeloAtual;
+        if (modelsCountText) {
+          modelsCountText.textContent = `✓ ${prov.models.length} modelos oficiais disponíveis (insira sua chave para inferência)`;
+          modelsCountText.style.color = "var(--text-muted, #64748b)";
+        }
+      } else {
+        modelSelect.innerHTML = `<option value="" disabled selected>— Digite a chave de API e clique em "Buscar Modelos da API" —</option>`;
+        if (modelsCountText) {
+          modelsCountText.textContent = "Nenhum modelo carregado. Insira a chave da API para buscar.";
+          modelsCountText.style.color = "var(--text-muted, #64748b)";
+        }
       }
       return;
     }
 
     if (modelsLoading) modelsLoading.style.display = "inline";
     if (modelsCountText) {
-      modelsCountText.textContent = `Consultando API de ${prov.name} com a chave…`;
+      modelsCountText.textContent = `Consultando API de ${prov.name}…`;
       modelsCountText.style.color = "var(--text-muted, #64748b)";
     }
 
     try {
       const modelosRemotos = await buscarModelosDoProvedor(provId, key);
-      if (modelosRemotos && modelosRemotos.length > 0) {
-        prov.models = modelosRemotos;
+      const modelosFinais = (modelosRemotos && modelosRemotos.length > 0)
+        ? modelosRemotos
+        : (prov.models && prov.models.length > 0 ? prov.models : []);
+
+      if (modelosFinais.length > 0) {
+        prov.models = modelosFinais;
         if (!config.cachedModels) config.cachedModels = {};
-        config.cachedModels[provId] = modelosRemotos;
+        config.cachedModels[provId] = modelosFinais;
 
         const modeloSalvo = config.providerModels?.[provId] 
           || (config.provider === provId ? config.model : null);
         
-        const modeloExiste = modelosRemotos.some(m => m.id === modeloSalvo);
-        const modeloFinal = modeloExiste ? modeloSalvo : modelosRemotos[0].id;
+        const modeloExiste = modelosFinais.some(m => m.id === modeloSalvo);
+        const modeloFinal = modeloExiste ? modeloSalvo : modelosFinais[0].id;
 
-        modelSelect.innerHTML = modelosRemotos.map((m) => `
+        modelSelect.innerHTML = modelosFinais.map((m) => `
           <option value="${m.id}" ${modeloFinal === m.id ? 'selected' : ''}>
             ${esc(m.name)}
           </option>
@@ -915,17 +933,31 @@ function inicializarModalIA() {
         atualizarPill();
 
         if (modelsCountText) {
-          modelsCountText.textContent = `✓ ${modelosRemotos.length} modelos retornados diretamente da API`;
+          modelsCountText.textContent = `✓ ${modelosFinais.length} modelos disponíveis para ${prov.name}`;
           modelsCountText.style.color = "var(--status-ok, #059669)";
         }
       } else {
         throw new Error("A API retornou lista vazia de modelos para esta credencial");
       }
     } catch (err) {
-      modelSelect.innerHTML = `<option value="" disabled selected>— Falha na API: ${esc(err.message)} —</option>`;
-      if (modelsCountText) {
-        modelsCountText.textContent = `Erro da API: ${err.message}`;
-        modelsCountText.style.color = "var(--status-danger, #ef4444)";
+      if (prov.models && prov.models.length > 0) {
+        const modeloAtual = config.providerModels?.[provId] || prov.defaultModel || prov.models[0].id;
+        modelSelect.innerHTML = prov.models.map((m) => `
+          <option value="${m.id}" ${modeloAtual === m.id ? 'selected' : ''}>
+            ${esc(m.name)}
+          </option>
+        `).join("");
+        modelSelect.value = modeloAtual;
+        if (modelsCountText) {
+          modelsCountText.textContent = `Catálogo oficial ativo (${prov.models.length} modelos). ${err.message}`;
+          modelsCountText.style.color = "var(--text-muted, #64748b)";
+        }
+      } else {
+        modelSelect.innerHTML = `<option value="" disabled selected>— Falha: ${esc(err.message)} —</option>`;
+        if (modelsCountText) {
+          modelsCountText.textContent = `Aviso: ${err.message}`;
+          modelsCountText.style.color = "var(--status-danger, #ef4444)";
+        }
       }
     } finally {
       if (modelsLoading) modelsLoading.style.display = "none";
@@ -939,9 +971,13 @@ function inicializarModalIA() {
 
   const renderizarProvedores = () => {
     if (!providersContainer) return;
-    providersContainer.innerHTML = Object.values(AI_PROVIDERS).map((p) => `
-      <div class="ai-provider-card ${p.id === provedorSelecionado ? 'active' : ''}" data-id="${p.id}">
-        ${esc(p.name)}
+    providersContainer.innerHTML = Object.values(AI_PROVIDERS).map((prov) => `
+      <div class="ai-provider-card ${prov.id === provedorSelecionado ? 'selected' : ''}" data-id="${prov.id}">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.25rem;">
+          <div style="font-weight:700; font-size:0.95rem;">${esc(prov.name)}</div>
+          ${prov.badge ? `<span class="ai-badge">${esc(prov.badge)}</span>` : ''}
+        </div>
+        <div style="font-size:0.75rem; color:var(--text-muted);">Padrão: ${esc(prov.defaultModel)}</div>
       </div>
     `).join("");
 
@@ -1000,32 +1036,26 @@ function inicializarModalIA() {
       testStatus.className = "ai-status-msg";
     }
 
-    // Se já temos modelos buscados via API em cache para este provedor
-    const modelosEmCache = config.cachedModels?.[provedorSelecionado] || (prov.models?.length ? prov.models : null);
-    if (modelosEmCache && modelosEmCache.length > 0) {
-      const modeloAtual = config.providerModels?.[provedorSelecionado] || modelosEmCache[0].id;
-      modelSelect.innerHTML = modelosEmCache.map((m) => `
+    // Se já temos modelos em cache ou pré-configurados para este provedor
+    const modelosDisponiveis = config.cachedModels?.[provedorSelecionado] || (prov.models?.length ? prov.models : null);
+    if (modelosDisponiveis && modelosDisponiveis.length > 0) {
+      const modeloAtual = config.providerModels?.[provedorSelecionado] || modelosDisponiveis[0].id;
+      modelSelect.innerHTML = modelosDisponiveis.map((m) => `
         <option value="${m.id}" ${modeloAtual === m.id ? 'selected' : ''}>
           ${esc(m.name)}
         </option>
       `).join("");
       modelSelect.value = modeloAtual;
       if (modelsCountText) {
-        modelsCountText.textContent = `✓ ${modelosEmCache.length} modelos retornados diretamente da API`;
+        modelsCountText.textContent = `✓ ${modelosDisponiveis.length} modelos disponíveis para ${prov.name}`;
         modelsCountText.style.color = "var(--status-ok, #059669)";
       }
     } else {
-      // Sem lista pré-determinada: aguarda busca da API
       modelSelect.innerHTML = `<option value="" disabled selected>— Digite a chave de API e clique em "Buscar Modelos da API" —</option>`;
       if (modelsCountText) {
         modelsCountText.textContent = "Nenhum modelo carregado. Insira a chave da API para buscar.";
         modelsCountText.style.color = "var(--text-muted, #64748b)";
       }
-    }
-
-    // Se já houver chave digitada/salva (ou for Gemini com chave de servidor), busca automaticamente da API
-    if (userKey || provedorSelecionado === "gemini") {
-      sincronizarModelosAPI(provedorSelecionado, userKey);
     }
   };
 
@@ -1325,17 +1355,20 @@ const ELEITORADOS_REGIOES_OFICIAIS = {
 
 export async function carregarDadosRegionais() {
   const [quadrantsRes, unidadesRes] = await Promise.all([
-    db.from("v_regional_quadrants").select("*"),
-    db.from("unidades_geograficas").select("id, eleitorado, codigo_ibge")
+    db.from("v_regional_quadrants").select("*").then(r => r).catch(e => ({ error: e, data: [] })),
+    db.from("unidades_geograficas").select("id, eleitorado, codigo_ibge").then(r => r).catch(e => ({ error: e, data: [] }))
   ]);
 
-  if (quadrantsRes.error) {
-    console.error("v_regional_quadrants:", quadrantsRes.error.message);
+  if (quadrantsRes?.error) {
+    console.warn("v_regional_quadrants:", quadrantsRes.error.message || quadrantsRes.error);
     return [];
   }
+  if (unidadesRes?.error) {
+    console.warn("unidades_geograficas:", unidadesRes.error.message || unidadesRes.error);
+  }
 
-  const eleitoradosMap = new Map((unidadesRes.data || []).map((u) => [u.id, u.eleitorado]));
-  return (quadrantsRes.data ?? []).map((d) => {
+  const eleitoradosMap = new Map((unidadesRes?.data || []).map((u) => [u.id, u.eleitorado]));
+  return (quadrantsRes?.data ?? []).map((d) => {
     const eleit = d.total_eleitorado ?? d.eleitorado ?? eleitoradosMap.get(d.unidade_id) ?? ELEITORADOS_REGIOES_OFICIAIS[d.unidade_id] ?? null;
     return {
       ...d,
@@ -1349,15 +1382,20 @@ export async function carregarDadosRegionais() {
 // bairro dentro de município — a hierarquia da 0007 é auto-referente, então a
 // mesma consulta funciona em qualquer nível.
 export async function carregarMunicipiosRegiao(unidadeId) {
-  const { data, error } = await db.from("unidades_geograficas")
-    .select("id, nome, codigo_ibge, eleitorado, nivel")
-    .eq("pai_id", unidadeId)
-    .order("eleitorado", { ascending: false, nullsFirst: false });
-  if (error) {
-    console.error("unidades_geograficas:", error.message);
+  try {
+    const { data, error } = await db.from("unidades_geograficas")
+      .select("id, nome, codigo_ibge, eleitorado, nivel")
+      .eq("pai_id", unidadeId)
+      .order("eleitorado", { ascending: false, nullsFirst: false });
+    if (error) {
+      console.warn("unidades_geograficas:", error.message);
+      return [];
+    }
+    return data ?? [];
+  } catch (err) {
+    console.warn("Falha ao consultar municípios da região:", err.message);
     return [];
   }
-  return data ?? [];
 }
 
 // ============================================================

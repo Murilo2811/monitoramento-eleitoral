@@ -67,4 +67,30 @@ end $$;
 -- Previne que novas funções no schema public nasçam executáveis por anon/public por padrão
 alter default privileges in schema public revoke execute on functions from public, anon;
 
+-- ====================================================================
+-- 4. Dados Geográficos Públicos (TSE / IBGE): Acesso para leitura
+-- ====================================================================
+do $$
+begin
+  if exists (select 1 from pg_tables where tablename = 'unidades_geograficas') then
+    grant select on table unidades_geograficas to authenticated, anon;
+    drop policy if exists leitura_autenticada on unidades_geograficas;
+    drop policy if exists leitura_publica_unidades on unidades_geograficas;
+    create policy leitura_publica_unidades on unidades_geograficas
+      for select to authenticated, anon using (true);
+  end if;
+
+  if exists (select 1 from pg_tables where tablename = 'votos_historicos') then
+    grant select on table votos_historicos to authenticated, anon;
+    drop policy if exists leitura_autenticada on votos_historicos;
+    drop policy if exists leitura_publica_votos on votos_historicos;
+    create policy leitura_publica_votos on votos_historicos
+      for select to authenticated, anon using (true);
+  end if;
+
+  if exists (select 1 from pg_views where viewname = 'v_regional_quadrants') then
+    grant select on v_regional_quadrants to authenticated, anon;
+  end if;
+end $$;
+
 commit;
