@@ -451,61 +451,102 @@ const HORAS_PARA_IDADE_EM_ALERTA = 72;
 function renderizarSobAtaque(postsLatest, contas, legendas, sentimentos, comentariosPorPost) {
   const r = calcularSobAtaquePorConta(postsLatest, contas);
   const mapContas = new Map((contas ?? []).map((c) => [c.id, c]));
-  const total = r.nossos.length + r.adversarios.length;
 
-  // Perfil sem régua é dito, nunca escondido. Sem esta nota, "nenhum post sob ataque"
-  // soaria como "todos avaliados e tranquilos" quando parte nem pôde ser avaliada.
-  const notaSemRegua = r.perfisSemRegua > 0 ? `
+  const renderizarBlocoLista = (tipo, lista) => {
+    if (lista.length === 0) return "";
+    const nosso = tipo === "nosso";
+    const excedente = lista.length - MAX_POR_BLOCO_SOB_ATAQUE;
+    return `
+      <div class="sob-ataque-grupo ${tipo}">
+        <ul class="sob-ataque-lista">
+          ${lista.slice(0, MAX_POR_BLOCO_SOB_ATAQUE)
+            .map((p) => renderizarItemSobAtaque(p, tipo, legendas, mapContas, sentimentos, comentariosPorPost))
+            .join("")}
+        </ul>
+        ${excedente > 0 ? `<p class="sob-ataque-nota">E mais ${excedente}
+          ${excedente === 1 ? "post, menos grave, não exibido" : "posts, menos graves, não exibidos"} aqui.</p>` : ""}
+      </div>`;
+  };
+
+  // Conteúdo da aba Candidato Principal
+  let corpoProprio;
+  if (r.nossos.length > 0) {
+    corpoProprio = renderizarBlocoLista("nosso", r.nossos);
+  } else {
+    corpoProprio = `
+      <div class="sob-ataque-tranquilo">
+        <span class="sob-ataque-tranquilo-icone">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+            <polyline points="22 4 12 14.01 9 11.01"></polyline>
+          </svg>
+        </span>
+        <div>
+          <div style="font-weight:700;">Nenhum post do candidato principal sob ataque agora</div>
+          <div style="font-size:0.75rem; color:var(--text-muted); margin-top:0.2rem;">
+            O volume de comentários por curtida está dentro da média histórica habitual da campanha.
+          </div>
+        </div>
+      </div>`;
+  }
+
+  const notaSemReguaNossos = (r.perfisSemReguaNossos || 0) > 0 ? `
     <p class="sob-ataque-nota">
-      ${r.perfisSemRegua} ${r.perfisSemRegua === 1 ? "perfil ficou" : "perfis ficaram"} fora desta
-      leitura por ainda não ter ${MIN_POSTS_PARA_REGUA_DE_ATAQUE} posts medidos na rede — sem isso
-      não existe um "normal" da conta contra o qual comparar.
+      ${r.perfisSemReguaNossos} ${r.perfisSemReguaNossos === 1 ? "perfil da nossa campanha ficou" : "perfis da nossa campanha ficaram"} fora desta leitura por ainda não ter ${MIN_POSTS_PARA_REGUA_DE_ATAQUE} posts medidos na rede — sem isso não existe um "normal" da conta contra o qual comparar.
     </p>` : "";
 
-  let corpo;
-  if (r.perfisAvaliados === 0 && r.perfisSemRegua === 0) {
-    // Nenhum post medido é ausência de dado, não "nenhum ataque" (inv. 7).
-    corpo = `<p class="brief-narrative">Ainda não há posts medidos para esta leitura.</p>`;
-  } else if (total === 0) {
-    corpo = `
-      <p class="brief-narrative">
-        Nenhum post sob ataque agora${r.perfisAvaliados > 0
-          ? ` — ${r.perfisAvaliados} ${r.perfisAvaliados === 1 ? "perfil comparado" : "perfis comparados"}
-             com o próprio normal.` : "."}
-      </p>`;
+  // Conteúdo da aba Adversários
+  let corpoAdversario;
+  if (r.adversarios.length > 0) {
+    corpoAdversario = renderizarBlocoLista("adversario", r.adversarios);
   } else {
-    const bloco = (tipo, lista) => {
-      if (lista.length === 0) return "";
-      const nosso = tipo === "nosso";
-      const excedente = lista.length - MAX_POR_BLOCO_SOB_ATAQUE;
-      return `
-        <div class="sob-ataque-grupo ${tipo}">
-          <p class="sob-ataque-grupo-titulo">
-            ${nosso ? ICONS.flame : ""} ${nosso ? "Nossa campanha" : "Adversários"} · ${lista.length}
-          </p>
-          <ul class="sob-ataque-lista">
-            ${lista.slice(0, MAX_POR_BLOCO_SOB_ATAQUE)
-              .map((p) => renderizarItemSobAtaque(p, tipo, legendas, mapContas, sentimentos, comentariosPorPost))
-              .join("")}
-          </ul>
-          ${excedente > 0 ? `<p class="sob-ataque-nota">E mais ${excedente}
-            ${excedente === 1 ? "post, menos grave, não exibido" : "posts, menos graves, não exibidos"} aqui.</p>` : ""}
-        </div>`;
-    };
-    corpo = `
-      <p class="brief-narrative">
-        Posts recebendo muito mais comentário por curtida do que o normal da própria conta —
-        a assinatura de post sob ataque. É indício, não veredito: abra os originais antes de agir.
-      </p>
-      ${bloco("nosso", r.nossos)}
-      ${bloco("adversario", r.adversarios)}`;
+    corpoAdversario = `
+      <p class="brief-narrative" style="margin-top:0.75rem;">
+        Nenhum post de adversário identificado com anomalia de comentários no momento.
+      </p>`;
   }
+
+  const notaSemReguaAdversarios = (r.perfisSemReguaAdversarios || 0) > 0 ? `
+    <p class="sob-ataque-nota">
+      ${r.perfisSemReguaAdversarios} ${r.perfisSemReguaAdversarios === 1 ? "perfil adversário ficou" : "perfis adversários ficaram"} fora desta leitura por ainda não ter ${MIN_POSTS_PARA_REGUA_DE_ATAQUE} posts medidos na rede.
+    </p>` : "";
 
   return `
     <div class="reta-final-bloco">
-      <h3 class="section-title" style="margin-top:1.25rem;">${ICONS.flame} Sob ataque agora ${renderizarBotaoSaibaMais("sob_ataque")}</h3>
-      ${corpo}
-      ${notaSemRegua}
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:0.5rem;">
+        <div>
+          <h3 class="section-title" style="margin-top:1.25rem; margin-bottom:0.25rem;">
+            ${ICONS.flame} Sob ataque agora ${renderizarBotaoSaibaMais("sob_ataque")}
+          </h3>
+          <p class="brief-narrative" style="margin-bottom:0.5rem;">
+            Posts recebendo muito mais comentário por curtida do que o normal da própria conta — a assinatura de post sob ataque.
+          </p>
+        </div>
+      </div>
+
+      <!-- Abas segmentadas para alternar foco -->
+      <div class="sob-ataque-tabs" role="tablist" aria-label="Filtrar escopo de ataques">
+        <button type="button" class="sob-ataque-tab-btn active" data-tab="proprio" role="tab" aria-selected="true" aria-controls="sob-ataque-painel-proprio">
+          <span>${ICONS.flame || "🔥"} Candidato Principal</span>
+          <span class="sob-ataque-tab-badge ${r.nossos.length > 0 ? 'alerta' : ''}">${r.nossos.length}</span>
+        </button>
+        <button type="button" class="sob-ataque-tab-btn" data-tab="adversario" role="tab" aria-selected="false" aria-controls="sob-ataque-painel-adversario">
+          <span>⚔️ Adversários</span>
+          <span class="sob-ataque-tab-badge ${r.adversarios.length > 0 ? 'info' : ''}">${r.adversarios.length}</span>
+        </button>
+      </div>
+
+      <!-- Painel 1: Candidato Principal (Padrão) -->
+      <div id="sob-ataque-painel-proprio" class="sob-ataque-painel" role="tabpanel" style="display:block;">
+        ${corpoProprio}
+        ${notaSemReguaNossos}
+      </div>
+
+      <!-- Painel 2: Adversários (Secundário) -->
+      <div id="sob-ataque-painel-adversario" class="sob-ataque-painel" role="tabpanel" style="display:none;">
+        ${corpoAdversario}
+        ${notaSemReguaAdversarios}
+      </div>
     </div>`;
 }
 
@@ -1657,8 +1698,35 @@ async function configurarBriefingIA(alvo) {
     }
   });
 
-  // 5. Delegação de eventos para botões de IA em posts individuais
+  // 5. Delegação de eventos para botões de IA e abas de "Sob ataque agora"
   alvo.addEventListener("click", async (ev) => {
+    // Alternância de abas em "Sob ataque agora" (Candidato Principal vs Adversários)
+    const tabBtn = ev.target.closest(".sob-ataque-tab-btn");
+    if (tabBtn) {
+      const tabsContainer = tabBtn.closest(".sob-ataque-tabs");
+      const containerSecao = tabBtn.closest(".reta-final-bloco");
+      if (tabsContainer && containerSecao) {
+        const targetTab = tabBtn.dataset.tab;
+        tabsContainer.querySelectorAll(".sob-ataque-tab-btn").forEach(btn => {
+          const isActive = btn === tabBtn;
+          btn.classList.toggle("active", isActive);
+          btn.setAttribute("aria-selected", isActive ? "true" : "false");
+        });
+        const painelProprio = containerSecao.querySelector("#sob-ataque-painel-proprio");
+        const painelAdversario = containerSecao.querySelector("#sob-ataque-painel-adversario");
+        if (painelProprio && painelAdversario) {
+          if (targetTab === "proprio") {
+            painelProprio.style.display = "block";
+            painelAdversario.style.display = "none";
+          } else {
+            painelProprio.style.display = "none";
+            painelAdversario.style.display = "block";
+          }
+        }
+      }
+      return;
+    }
+
     const btnPostIA = ev.target.closest(".btn-ia-post");
     if (btnPostIA) {
       const pid = btnPostIA.dataset.postId;

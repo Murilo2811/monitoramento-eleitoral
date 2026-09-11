@@ -81,19 +81,38 @@ export function calcularSobAtaquePorConta(
   const nossos = [];
   const adversarios = [];
   let perfisSemRegua = 0;
+  let perfisSemReguaNossos = 0;
+  let perfisSemReguaAdversarios = 0;
+  let perfisAvaliadosNossos = 0;
+  let perfisAvaliadosAdversarios = 0;
 
   for (const lista of porPerfil.values()) {
-    if (lista.length < minPosts) { perfisSemRegua += 1; continue; }
+    const ehNosso = papel.get(lista[0]?.account_id) === "proprio";
+
+    if (lista.length < minPosts) {
+      perfisSemRegua += 1;
+      if (ehNosso) perfisSemReguaNossos += 1;
+      else perfisSemReguaAdversarios += 1;
+      continue;
+    }
 
     const r = lista.map((p) => p.razao).sort((a, b) => a - b);
     const meio = Math.floor(r.length / 2);
     const mediana = r.length % 2 ? r[meio] : (r[meio - 1] + r[meio]) / 2;
-    if (!(mediana > 0)) { perfisSemRegua += 1; continue; }
+    if (!(mediana > 0)) {
+      perfisSemRegua += 1;
+      if (ehNosso) perfisSemReguaNossos += 1;
+      else perfisSemReguaAdversarios += 1;
+      continue;
+    }
+
+    if (ehNosso) perfisAvaliadosNossos += 1;
+    else perfisAvaliadosAdversarios += 1;
 
     for (const p of lista) {
       if (Number(p.comments) < minComentarios || p.razao < mediana * fator) continue;
       const item = { ...p, medianaDoPerfil: mediana, vezesONormal: p.razao / mediana };
-      (papel.get(p.account_id) === "proprio" ? nossos : adversarios).push(item);
+      (ehNosso ? nossos : adversarios).push(item);
     }
   }
 
@@ -103,6 +122,10 @@ export function calcularSobAtaquePorConta(
     adversarios: adversarios.sort(maisGravePrimeiro),
     perfisSemRegua,
     perfisAvaliados: porPerfil.size - perfisSemRegua,
+    perfisSemReguaNossos,
+    perfisSemReguaAdversarios,
+    perfisAvaliadosNossos,
+    perfisAvaliadosAdversarios,
   };
 }
 

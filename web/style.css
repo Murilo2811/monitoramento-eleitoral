@@ -2272,6 +2272,98 @@ table.war-table td.n {
 
 .sob-ataque-nota { margin: 0.6rem 0 0; font-size: 0.72rem; color: var(--text-muted, #94a3b8); }
 
+/* ------------------------------------------------ abas segmentadas sob ataque */
+.sob-ataque-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: var(--surface-subtle, rgba(148, 163, 184, 0.1));
+  padding: 0.25rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.2));
+  margin: 0.8rem 0 0.4rem;
+}
+
+.sob-ataque-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.85rem;
+  border-radius: 9999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: none;
+  background: transparent;
+  color: var(--text-muted, #94a3b8);
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+  outline: none;
+}
+
+.sob-ataque-tab-btn:hover {
+  color: var(--text-primary, #0f172a);
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.sob-ataque-tab-btn.active {
+  background: var(--surface, #ffffff);
+  color: var(--text-primary, #0f172a);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+body.dark .sob-ataque-tab-btn.active {
+  background: var(--surface-card, #1e293b);
+  color: #f8fafc;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.sob-ataque-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.1rem 0.45rem;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-family: var(--font-mono, monospace);
+  line-height: 1;
+  background: rgba(148, 163, 184, 0.2);
+  color: var(--text-muted, #64748b);
+}
+
+.sob-ataque-tab-badge.alerta {
+  background: rgba(239, 68, 68, 0.18);
+  color: var(--status-danger, #ef4444);
+}
+
+.sob-ataque-tab-badge.info {
+  background: rgba(99, 102, 241, 0.15);
+  color: var(--accent-color, #6366f1);
+}
+
+.sob-ataque-tranquilo {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.75rem 1rem;
+  background: rgba(16, 185, 129, 0.06);
+  border: 1px solid rgba(16, 185, 129, 0.2);
+  border-left-width: 3px;
+  border-left-color: var(--status-ok, #10b981);
+  border-radius: 6px;
+  margin-top: 0.75rem;
+  font-size: 0.84rem;
+  color: var(--text-primary, inherit);
+}
+
+.sob-ataque-tranquilo-icone {
+  color: var(--status-ok, #10b981);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 /* ------------------------------------------------ faixa de sentimento do card */
 /* O card virou <article> com um <a> dentro: link dentro de link e HTML invalido,
    e a faixa de sentimento precisa dos proprios links para o comentario original. */

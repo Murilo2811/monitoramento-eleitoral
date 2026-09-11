@@ -87,6 +87,10 @@ console.log("logic-tela: todos os testes passaram");
   assert.ok(Math.abs(r.adversarios[0].vezesONormal - 5) < 0.01);
   assert.equal(r.perfisSemRegua, 1, "a conta com 2 posts fica fora e é CONTADA");
   assert.equal(r.perfisAvaliados, 3);
+  assert.equal(r.perfisSemReguaNossos, 0, "a conta própria tem 5 posts, portanto régua ok");
+  assert.equal(r.perfisSemReguaAdversarios, 1, "a conta nova é adversária e tem só 2 posts");
+  assert.equal(r.perfisAvaliadosNossos, 1);
+  assert.equal(r.perfisAvaliadosAdversarios, 2);
 
   // Piso de comentários continua valendo: 5 comentários a 25x o normal é ruído.
   const pequeno = calcularSobAtaquePorConta([
@@ -119,8 +123,11 @@ console.log("logic-tela: todos os testes passaram");
   assert.equal(arquivada.nossos.length + arquivada.adversarios.length, 0);
   assert.equal(arquivada.perfisAvaliados, 0);
 
-  assert.deepEqual(calcularSobAtaquePorConta(null, null),
-    { nossos: [], adversarios: [], perfisSemRegua: 0, perfisAvaliados: 0 });
+  assert.deepEqual(calcularSobAtaquePorConta(null, null), {
+    nossos: [], adversarios: [], perfisSemRegua: 0, perfisAvaliados: 0,
+    perfisSemReguaNossos: 0, perfisSemReguaAdversarios: 0,
+    perfisAvaliadosNossos: 0, perfisAvaliadosAdversarios: 0
+  });
 
   // Idade escrita: a seção não tem limite de idade, então a idade precisa aparecer.
   const agora = Date.parse("2026-09-11T12:00:00Z");
