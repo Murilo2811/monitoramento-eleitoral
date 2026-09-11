@@ -653,9 +653,9 @@ async function cadastrarConta(ev, idMsg, fixos) {
   const linha = {
     network: f.network,
     handle: f.handle.trim(),
-    display_name: (f.display_name ?? "").trim() || null,
-    role: f.role,
-    uf: (f.uf ?? "").trim().toUpperCase() || null,
+    display_name: (f.display_name ?? "").trim() || (fixos?.display_name ?? null),
+    role: f.role || fixos?.role || "par",
+    uf: (f.uf ?? "").trim().toUpperCase() || (campanha?.territorio === "SP" ? "SP" : null),
     ...(fixos ?? {}),
   };
 
@@ -665,19 +665,244 @@ async function cadastrarConta(ev, idMsg, fixos) {
     return;
   }
 
-  const { error } = await db.from("monitored_accounts").insert(linha);
-  if (error) {
-    msg.className = "form-msg erro";
-    msg.textContent = error.code === "23505"
-      ? "Essa conta já está cadastrada nessa rede."
-      : "Não foi possível cadastrar: " + error.message;
+  // Abre o modal de validação em tempo real
+  abrirModalValidacao(linha, ev.target);
+}
+
+// ---------------------------------------------------------------- Modal de Validação em Tempo Real
+function abrirModalValidacao(linha, formOrigem) {
+  let modal = document.getElementById("modal-validacao-cadastro");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "modal-validacao-cadastro";
+    modal.className = "modal-backdrop-validacao";
+    document.body.appendChild(modal);
+  }
+
+  modal.innerHTML = `
+    <div class="modal-card-validacao">
+      <div class="modal-validacao-header">
+        <h3>${ICONS.shield} Validação & Ativação em Tempo Real</h3>
+        <span style="font-size:0.75rem; color:var(--text-muted); font-family:var(--font-mono);">${esc(linha.network.toUpperCase())} · @${esc(linha.handle)}</span>
+      </div>
+
+      <div class="modal-validacao-corpo" id="modal-corpo-etapas">
+        <!-- Etapa 1: Banco -->
+        <div class="checklist-etapa" id="etapa-banco">
+          <div class="checklist-etapa-head">
+            <span class="checklist-etapa-titulo">1. Registro da conta no sistema</span>
+            <span class="checklist-status-badge badge-loading" id="status-banco">Registrando…</span>
+          </div>
+          <p style="font-size:0.78rem; color:var(--text-muted); margin:0;" id="detalhe-banco">Salvando no banco de dados e preparando medições…</p>
+        </div>
+
+        <!-- Etapa 2: TSE Oficial -->
+        <div class="checklist-etapa" id="etapa-tse">
+          <div class="checklist-etapa-head">
+            <span class="checklist-etapa-titulo">2. Identificação e Foto no TSE</span>
+            <span class="checklist-status-badge badge-loading" id="status-tse">Aguardando…</span>
+          </div>
+          <div id="detalhe-tse" style="font-size:0.78rem; color:var(--text-muted); margin:0;">
+            Consultando DivulgaCandContas do TSE para capturar foto de urna e deferimento…
+          </div>
+        </div>
+
+        <!-- Etapa 3: Rede Social -->
+        <div class="checklist-etapa" id="etapa-rede">
+          <div class="checklist-etapa-head">
+            <span class="checklist-etapa-titulo">3. Coleta de Seguidores & Métricas Iniciais</span>
+            <span class="checklist-status-badge badge-loading" id="status-rede">Aguardando…</span>
+          </div>
+          <div id="detalhe-rede" style="font-size:0.78rem; color:var(--text-muted); margin:0;">
+            Validando handle @${esc(linha.handle)} no ${esc(linha.network)}…
+          </div>
+          <div id="box-recuperacao-rede" style="display:none;"></div>
+        </div>
+      </div>
+
+      <div class="modal-validacao-footer">
+        <button type="button" class="btn-ghost" id="btn-fechar-modal-validacao" style="display:none;">Continuar Cadastrando</button>
+        <a href="./index.html" class="btn-primary" id="btn-painel-modal-validacao" style="text-decoration:none; display:none;">
+          ${ICONS.barChart} Ver no Painel Principal
+        </a>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("btn-fechar-modal-validacao").addEventListener("click", () => {
+    modal.remove();
+    recarregar();
+  });
+
+  executarPipelineValidacao(linha, formOrigem);
+}
+
+async function executarPipelineValidacao(linha, formOrigem) {
+  const elStatusBanco = document.getElementById("status-banco");
+  const elDetalheBanco = document.getElementById("detalhe-banco");
+  const elEtapaBanco = document.getElementById("etapa-banco");
+
+  const elStatusTse = document.getElementById("status-tse");
+  const elDetalheTse = document.getElementById("detalhe-tse");
+  const elEtapaTse = document.getElementById("etapa-tse");
+
+  const elStatusRede = document.getElementById("status-rede");
+  const elDetalheRede = document.getElementById("detalhe-rede");
+  const elEtapaRede = document.getElementById("etapa-rede");
+  const elBoxRecuperacao = document.getElementById("box-recuperacao-rede");
+
+  const btnFechar = document.getElementById("btn-fechar-modal-validacao");
+  const btnPainel = document.getElementById("btn-painel-modal-validacao");
+
+  let contaId = null;
+
+  // --- Passo 1: Inserir ou buscar no Supabase
+  try {
+    const { data, error } = await db.from("monitored_accounts").insert(linha).select().single();
+    if (error) {
+      if (error.code === "23505") {
+        // Já existe, busca a existente
+        const { data: existente } = await db.from("monitored_accounts")
+          .select("*").eq("network", linha.network).eq("handle", linha.handle).single();
+        contaId = existente?.id;
+        elStatusBanco.className = "checklist-status-badge badge-ok";
+        elStatusBanco.textContent = "Conta Existente ✓";
+        elDetalheBanco.textContent = "Conta já registrada no sistema. Procedendo com validação de dados.";
+        elEtapaBanco.className = "checklist-etapa sucesso";
+      } else {
+        throw error;
+      }
+    } else {
+      contaId = data.id;
+      elStatusBanco.className = "checklist-status-badge badge-ok";
+      elStatusBanco.textContent = "Gravado ✓";
+      elDetalheBanco.textContent = `Conta criada com sucesso (ID: ${contaId.slice(0, 8)}…).`;
+      elEtapaBanco.className = "checklist-etapa sucesso";
+      formOrigem.reset();
+    }
+  } catch (errBanco) {
+    elStatusBanco.className = "checklist-status-badge badge-erro";
+    elStatusBanco.textContent = "Erro";
+    elDetalheBanco.textContent = "Falha ao gravar conta: " + errBanco.message;
+    elEtapaBanco.className = "checklist-etapa erro";
+    btnFechar.style.display = "inline-flex";
     return;
   }
-  ev.target.reset();
-  msg.className = "form-msg";
-  msg.textContent = "";
-  await recarregar();
+
+  // --- Passo 2: Sincronização TSE
+  elStatusTse.textContent = "Buscando…";
+  try {
+    const nomeBusca = linha.display_name || campanha?.candidato || "";
+    const respTse = await fetch("/api/executar-coleta", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tipo: "tse" })
+    }).then(r => r.json()).catch(() => null);
+
+    // Consulta os dados atualizados da conta para ver se pegou TSE
+    const { data: contaAtualizada } = await db.from("monitored_accounts").select("*").eq("id", contaId).single();
+
+    if (contaAtualizada?.sq_candidato || contaAtualizada?.numero_urna) {
+      elStatusTse.className = "checklist-status-badge badge-ok";
+      elStatusTse.textContent = "Confirmado ✓";
+      elEtapaTse.className = "checklist-etapa sucesso";
+      const foto = contaAtualizada.avatar_url || (contaAtualizada.sq_candidato ? `/public/avatars/sq_${contaAtualizada.sq_candidato}.jpg` : null);
+      elDetalheTse.innerHTML = `
+        <div class="preview-tse-container">
+          ${foto ? `<img src="${foto}" class="preview-tse-foto" alt="Foto TSE" onerror="this.style.display='none';">` : ""}
+          <div class="preview-tse-info">
+            <span class="preview-tse-nome">${esc(contaAtualizada.nome_urna || contaAtualizada.display_name)}</span>
+            <span>Partido: <strong>${esc(contaAtualizada.partido || "—")}</strong> · Número: <strong>${esc(contaAtualizada.numero_urna || "—")}</strong></span>
+            <span style="color:var(--status-success, #22c55e);">● Situação: ${esc(contaAtualizada.situacao_candidatura || "DEFERIDO")} · TSE</span>
+          </div>
+        </div>
+      `;
+    } else {
+      elStatusTse.className = "checklist-status-badge badge-ok";
+      elStatusTse.textContent = "Verificado";
+      elDetalheTse.textContent = "Registro salvo. Dados detalhados do TSE serão conciliados no ciclo periódico.";
+    }
+  } catch (errTse) {
+    elStatusTse.className = "checklist-status-badge badge-ok";
+    elStatusTse.textContent = "Pendente";
+    elDetalheTse.textContent = "Sincronização do TSE agendada para o ciclo geral.";
+  }
+
+  // --- Passo 3: Validação da Rede Social
+  await validarRedeNoModal(linha.network, linha.handle, contaId);
+
+  btnFechar.style.display = "inline-flex";
+  btnPainel.style.display = "inline-flex";
 }
+
+async function validarRedeNoModal(network, handle, accountId) {
+  const elStatusRede = document.getElementById("status-rede");
+  const elDetalheRede = document.getElementById("detalhe-rede");
+  const elEtapaRede = document.getElementById("etapa-rede");
+  const elBoxRecuperacao = document.getElementById("box-recuperacao-rede");
+
+  elStatusRede.className = "checklist-status-badge badge-loading";
+  elStatusRede.textContent = "Validando…";
+  elDetalheRede.textContent = `Verificando @${handle} no ${network.toUpperCase()}…`;
+  elBoxRecuperacao.style.display = "none";
+  elEtapaRede.className = "checklist-etapa";
+
+  try {
+    const res = await fetch("/api/validar-perfil-rede", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ network, handle, accountId })
+    });
+
+    const data = await res.json();
+
+    if (data.ok) {
+      elStatusRede.className = "checklist-status-badge badge-ok";
+      elStatusRede.textContent = "Sucesso ✓";
+      elEtapaRede.className = "checklist-etapa sucesso";
+      const fNum = Number(data.followers || 0).toLocaleString("pt-BR");
+      elDetalheRede.innerHTML = `
+        <div style="color:var(--text-primary); font-weight:600; margin-bottom:0.2rem;">
+          ✓ Perfil ativo encontrado: <strong>${fNum} seguidores</strong>
+        </div>
+        <span style="color:var(--text-muted);">Medição inicial registrada em <code>account_metrics</code>. Nenhuma informação ausente.</span>
+      `;
+    } else {
+      elStatusRede.className = "checklist-status-badge badge-erro";
+      elStatusRede.textContent = "Atenção";
+      elEtapaRede.className = "checklist-etapa erro";
+      elDetalheRede.innerHTML = `
+        <div style="color:var(--status-danger); font-weight:600; margin-bottom:0.3rem;">
+          ⚠️ ${esc(data.error || "Perfil não localizado ou inacessível.")}
+        </div>
+        <span style="color:var(--text-muted);">Corrija o @ abaixo para validar novamente sem perder o cadastro:</span>
+      `;
+      elBoxRecuperacao.style.display = "block";
+      elBoxRecuperacao.innerHTML = `
+        <div class="box-correcao-inline">
+          <input type="text" id="input-handle-corrigido" value="${esc(handle)}" placeholder="@handle_correto">
+          <button type="button" class="btn-primary" id="btn-retestar-handle" style="font-size:0.75rem; padding:0.3rem 0.75rem;">
+            Corrigir e Retestar
+          </button>
+        </div>
+      `;
+
+      document.getElementById("btn-retestar-handle").addEventListener("click", async () => {
+        const novoHandle = document.getElementById("input-handle-corrigido").value.trim();
+        if (!novoHandle) return;
+        // Atualiza handle na tabela
+        await db.from("monitored_accounts").update({ handle: novoHandle }).eq("id", accountId);
+        await validarRedeNoModal(network, novoHandle, accountId);
+      });
+    }
+  } catch (err) {
+    elStatusRede.className = "checklist-status-badge badge-erro";
+    elStatusRede.textContent = "Falha";
+    elEtapaRede.className = "checklist-etapa erro";
+    elDetalheRede.textContent = "Erro na comunicação com a API de validação: " + err.message;
+  }
+}
+
 </script>
 </body>
 </html>

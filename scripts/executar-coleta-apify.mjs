@@ -467,14 +467,22 @@ async function executar() {
         await chamarRpc("registrar_gasto", { usd: cost });
       }
 
-      // Finaliza collection_runs com status 'sucesso'
+      // Verifica se alguma conta ativa ficou sem seguidores no ciclo (Invariante 2: nenhuma falha silenciosa)
+      const handlesComMetricas = new Set(dadosNormalizados.filter(d => d.followers !== null).map(d => d.handle));
+      const contasSemSeguidores = handles.filter(h => !handlesComMetricas.has(h));
+      if (contasSemSeguidores.length > 0) {
+        console.warn(`  -> ⚠️ Alerta: As seguintes contas de ${rede} não retornaram seguidores no ciclo: ${contasSemSeguidores.join(", ")}`);
+      }
+
+      // Finaliza collection_runs com status 'sucesso' ou 'parcial' se houve alerta
       if (runId) {
         await sbRest(`collection_runs?id=eq.${runId}`, {
           method: "PATCH",
           body: {
-            status: "sucesso",
+            status: contasSemSeguidores.length > 0 ? "parcial" : "sucesso",
             items_collected: totalGravados,
             cost_usd: cost,
+            error_message: contasSemSeguidores.length > 0 ? `Aviso: sem métricas para [${contasSemSeguidores.join(", ")}]` : null,
             finished_at: new Date().toISOString(),
           },
         });
