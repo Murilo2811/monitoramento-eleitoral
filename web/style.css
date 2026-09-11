@@ -29,13 +29,16 @@
   /* Tipografia & Contraste WCAG AA+ */
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  --text-muted: #8a9ab0;
   --text-inverse: #060911;
 
   /* Cores Semânticas de Inteligência Política */
   --brand-blue: #3b82f6;
   --brand-blue-hover: #2563eb;
   --brand-cyan: #06b6d4;
+  /* Violeta da seção de inteligência qualitativa. Existia só como #818cf8 cravado
+     no HTML — no tema claro dava 2,98:1 sobre branco, abaixo do mínimo legível. */
+  --accent-violeta: #818cf8;
   --status-ok: #10b981;
   --status-ok-bg: rgba(16, 185, 129, 0.14);
   --status-warning: #f59e0b;
@@ -88,16 +91,17 @@
   /* Tipografia & Contraste WCAG AA+ */
   --text-primary: #0f172a;
   --text-secondary: #475569;
-  --text-muted: #64748b;
+  --text-muted: #5b6a7d;
   --text-inverse: #f8fafc;
 
   /* Cores Semânticas de Inteligência Política (adaptadas para fundo claro) */
   --brand-blue: #2563eb;
   --brand-blue-hover: #1d4ed8;
-  --brand-cyan: #0891b2;
-  --status-ok: #059669;
+  --brand-cyan: #0e7490;
+  --accent-violeta: #4f46e5;
+  --status-ok: #047857;
   --status-ok-bg: rgba(5, 150, 105, 0.12);
-  --status-warning: #d97706;
+  --status-warning: #b45309;
   --status-warning-bg: rgba(217, 119, 6, 0.12);
   --status-danger: #dc2626;
   --status-danger-bg: rgba(220, 38, 38, 0.12);

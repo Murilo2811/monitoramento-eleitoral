@@ -271,10 +271,10 @@ function renderizarRendimentoPorFormato(blocos, contas = [], ranking = []) {
             </div>
           </div>
           <div style="display:flex; align-items:center; gap:0.4rem;">
-            <span class="badge-partido" style="font-size:0.72rem; ${ehProprio ? 'background:rgba(16,185,129,0.12); color:#10b981; border-color:rgba(16,185,129,0.3);' : 'background:rgba(239,68,68,0.1); color:#ef4444; border-color:rgba(239,68,68,0.25);'}">
+            <span class="badge-partido" style="font-size:0.72rem; ${ehProprio ? 'background:rgba(16,185,129,0.12); color:var(--status-ok); border-color:rgba(16,185,129,0.3);' : 'background:rgba(239,68,68,0.1); color:var(--status-danger); border-color:rgba(239,68,68,0.25);'}">
               ${ehProprio ? "★ Sua Campanha" : "⚔️ Adversário"}
             </span>
-            ${ef.badge ? `<span class="badge-partido" style="font-size:0.72rem; background:rgba(99,102,241,0.12); color:#818cf8; border-color:rgba(99,102,241,0.3); font-weight:700;">${esc(ef.badge)}</span>` : ""}
+            ${ef.badge ? `<span class="badge-partido" style="font-size:0.72rem; background:rgba(99,102,241,0.12); color:var(--accent-violeta); border-color:rgba(99,102,241,0.3); font-weight:700;">${esc(ef.badge)}</span>` : ""}
           </div>
         </div>
 
@@ -326,7 +326,7 @@ function renderizarAlertaSaude(saude, contas) {
         <span style="color:var(--status-danger); display:flex;">${ICONS.alert}</span>
         <span>Atenção: Coleta com falha consecutiva em <strong>${esc(quebradas.map((q) => q.network).join(", "))}</strong>. Dados podem estar desatualizados há mais de um ciclo.</span>
       </div>
-      <a href="./cadastro.html" class="btn-ghost" style="text-decoration:none; color:#fca5a5; border-color:rgba(239,68,68,0.4);">
+      <a href="./cadastro.html" class="btn-ghost" style="text-decoration:none; color:var(--status-danger); border-color:rgba(239,68,68,0.4);">
         Verificar
       </a>
     </div>
@@ -467,7 +467,7 @@ function renderizarSecaoTop5Comentarios() {
     <section class="top-comments-section">
       <div class="top-comments-head">
         <div class="top-comments-title-block">
-          <span class="badge-urna" style="font-size:0.65rem; background:rgba(56,189,248,0.12); color:#38bdf8; border-color:rgba(56,189,248,0.3);">
+          <span class="badge-urna" style="font-size:0.65rem; background:rgba(56,189,248,0.12); color:var(--brand-cyan); border-color:rgba(56,189,248,0.3);">
             INTELIGÊNCIA QUALITATIVA
           </span>
           <h3>
@@ -501,7 +501,7 @@ function renderizarGridTop5(itens) {
   if (!itens || !itens.length) {
     return `
       <div class="top-comments-empty">
-        <p style="font-size:0.9rem; font-weight:600; color:#fff; margin-bottom:0.35rem;">Nenhuma análise estratégica gerada ainda</p>
+        <p style="font-size:0.9rem; font-weight:600; color:var(--text-primary); margin-bottom:0.35rem;">Nenhuma análise estratégica gerada ainda</p>
         <p style="font-size:0.78rem; max-width:500px; margin:0 auto 1rem; color:var(--text-muted);">
           Clique em "Analisar com I.A." para processar os comentários dos vídeos da candidatura e identificar os 5 pontos de maior impacto político.
         </p>
@@ -559,7 +559,7 @@ function renderizarSeletorConfronto(ranking, contas) {
           <h3 class="section-title">${ICONS.barChart} Confronto de Desempenho</h3>
         </div>
         <div class="account-card" style="text-align:center; padding:2.5rem 1rem;">
-          <p style="color:#fff; font-weight:600; font-size:1rem; margin-bottom:0.5rem;">Nenhum dado comparativo disponível ainda</p>
+          <p style="color:var(--text-primary); font-weight:600; font-size:1rem; margin-bottom:0.5rem;">Nenhum dado comparativo disponível ainda</p>
           <p style="color:var(--text-muted); font-size:0.85rem; max-width:480px; margin:0 auto 1.25rem;">
             Cadastre as contas de YouTube no botão superior direito ou execute a primeira coleta para ver a comparação em tempo real.
           </p>
@@ -906,7 +906,7 @@ function renderizarTabelaConfronto(ranking) {
                 <div style="display:flex; align-items:center; gap:0.5rem;">
                   ${networkIcon(r.network)}
                   <div>
-                    <div style="font-weight:700; color:#fff;">${esc(r.display_name || r.handle)}</div>
+                    <div style="font-weight:700; color:var(--text-primary);">${esc(r.display_name || r.handle)}</div>
                     <div style="font-size:0.75rem; color:var(--text-muted);">${esc(r.handle)}</div>
                   </div>
                 </div>
@@ -915,8 +915,8 @@ function renderizarTabelaConfronto(ranking) {
               <td>${esc(r.network)}</td>
               <td class="n">${num(r.followers)}</td>
               <td class="n">${num(r.posts_7d)}</td>
-              <td class="n" style="color:#c084fc;">${taxa(r.vaidade_pct)}</td>
-              <td class="n" style="color:#67e8f9; font-weight:700;">${taxa(r.mobilizacao_pct)}</td>
+              <td class="n" style="color:var(--accent-violeta);">${taxa(r.vaidade_pct)}</td>
+              <td class="n" style="color:var(--brand-cyan); font-weight:700;">${taxa(r.mobilizacao_pct)}</td>
             </tr>
           `).join("")}
         </tbody>
@@ -1187,7 +1187,7 @@ function renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, c
         <div class="post-card-top">
           <div class="post-author-badge">
             ${networkIcon(p.network || 'youtube')}
-            <span style="font-weight:600; color:#fff;">${esc(conta.display_name || conta.handle || 'Perfil')}</span>
+            <span style="font-weight:600; color:var(--text-primary);">${esc(conta.display_name || conta.handle || 'Perfil')}</span>
           </div>
           <div style="display:flex; align-items:center; gap:0.35rem;">
             ${isRemovido ? '<span class="removed-tag">Removido (Congelado)</span>' : ''}
@@ -1249,7 +1249,7 @@ function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = fal
         <div class="briefing-ia-topo">
           <div class="briefing-ia-selo-grupo">
             <span class="briefing-ia-badge">${ICONS.sparkles || '✨'} SALA DE GUERRA · IA ESTRATÉGICA</span>
-            <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem; background: rgba(99,102,241,0.12); color: #818cf8; border-color: rgba(99,102,241,0.25);">${esc(labelMotor)}</span>
+            <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem; background: rgba(99,102,241,0.12); color:var(--accent-violeta); border-color: rgba(99,102,241,0.25);">${esc(labelMotor)}</span>
             <span class="briefing-ia-timestamp">Processando inteligência de ${esc(nomeRede)} via ${esc(labelMotor)}…</span>
           </div>
           <button id="btn-atualizar-briefing-ia" class="btn-atualizar-ia carregando" disabled>
@@ -1257,7 +1257,7 @@ function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = fal
           </button>
         </div>
         <div style="padding: 2.5rem 1rem; text-align: center; color: var(--text-secondary); font-size: 0.85rem; display: flex; flex-direction: column; align-items: center; gap: 0.75rem;">
-          <div style="display: inline-block; width: 32px; height: 32px; border: 3px solid rgba(99, 102, 241, 0.25); border-top-color: #6366f1; border-radius: 50%; animation: spin 0.8s linear infinite;"></div>
+          <div style="display: inline-block; width: 32px; height: 32px; border: 3px solid rgba(99, 102, 241, 0.25); border-top-color:var(--brand-blue); border-radius: 50%; animation: spin 0.8s linear infinite;"></div>
           <span>Consultando motor de inteligência política (${esc(labelMotor)}) e sintetizando reações dos eleitores na Quádrupla Dimensão…</span>
         </div>
       </div>
@@ -1271,7 +1271,7 @@ function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = fal
           <div class="briefing-ia-selo-grupo">
             <span class="briefing-ia-badge">${ICONS.sparkles || '✨'} SALA DE GUERRA · IA ESTRATÉGICA</span>
             <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem;">${esc(nomeRede)}</span>
-            <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem; background: rgba(99,102,241,0.12); color: #818cf8; border-color: rgba(99,102,241,0.25);">${esc(labelMotor)}</span>
+            <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem; background: rgba(99,102,241,0.12); color:var(--accent-violeta); border-color: rgba(99,102,241,0.25);">${esc(labelMotor)}</span>
             <span class="briefing-ia-timestamp">Nenhuma análise sintetizada para esta rede ainda.</span>
           </div>
           <button id="btn-atualizar-briefing-ia" class="btn-atualizar-ia" data-rede="${esc(rede)}">
@@ -1302,7 +1302,7 @@ function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = fal
         <div class="briefing-ia-selo-grupo">
           <span class="briefing-ia-badge">${ICONS.sparkles || '✨'} SALA DE GUERRA · IA ESTRATÉGICA</span>
           <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem;">${esc(nomeRede)}</span>
-          <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem; background: rgba(99,102,241,0.12); color: #818cf8; border-color: rgba(99,102,241,0.25);" title="Motor configurado no Painel de Chaves">${esc(motorAtivo)}</span>
+          <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem; background: rgba(99,102,241,0.12); color:var(--accent-violeta); border-color: rgba(99,102,241,0.25);" title="Motor configurado no Painel de Chaves">${esc(motorAtivo)}</span>
           <span class="briefing-ia-timestamp">Última atualização: ${esc(analise.gerado_em || 'recentemente')}</span>
         </div>
         <button id="btn-atualizar-briefing-ia" class="btn-atualizar-ia" data-rede="${esc(rede)}">
@@ -1374,7 +1374,7 @@ function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = fal
               </div>
             `;
           }).join('') : `
-            <div style="font-size:0.75rem; color:#10b981; display:flex; align-items:center; gap:0.35rem; padding:0.5rem; background:rgba(16,185,129,0.06); border-radius:var(--radius-sm);">
+            <div style="font-size:0.75rem; color:var(--status-ok); display:flex; align-items:center; gap:0.35rem; padding:0.5rem; background:rgba(16,185,129,0.06); border-radius:var(--radius-sm);">
               ${ICONS.check} Nenhuma anomalia ou ataque coordenado detectado no momento.
             </div>
           `}
@@ -1425,7 +1425,7 @@ function renderizarConteudoDrawerPost(analisePost, carregando = false, engineLab
   if (carregando) {
     return `
       <div style="display:flex; align-items:center; gap:0.5rem; font-size:0.75rem; color:var(--text-secondary); padding:0.4rem;">
-        <div style="width:16px; height:16px; border:2px solid rgba(99,102,241,0.3); border-top-color:#6366f1; border-radius:50%; animation:spin 0.8s linear infinite;"></div>
+        <div style="width:16px; height:16px; border:2px solid rgba(99,102,241,0.3); border-top-color:var(--brand-blue); border-radius:50%; animation:spin 0.8s linear infinite;"></div>
         <span>Gerando análise semântica e recomendações táticas via ${esc(labelMotor)}…</span>
       </div>
     `;
@@ -1445,8 +1445,8 @@ function renderizarConteudoDrawerPost(analisePost, carregando = false, engineLab
         <span style="font-weight:700; color:var(--text-primary); display:flex; align-items:center; gap:0.3rem;">
           ${ICONS.sparkles || '✨'} Diagnóstico Tático (${esc(motorAtivo)})
         </span>
-        <span style="color:#10b981; font-weight:700;">${t.apoio_pct || 0}% Apoio</span>
-        <span style="color:#ef4444; font-weight:700;">${t.criticas_pct || 0}% Críticas</span>
+        <span style="color:var(--status-ok); font-weight:700;">${t.apoio_pct || 0}% Apoio</span>
+        <span style="color:var(--status-danger); font-weight:700;">${t.criticas_pct || 0}% Críticas</span>
       </div>
       <div style="font-size:0.73rem; color:var(--text-secondary); line-height:1.35;">
         <strong>Tom:</strong> ${esc(t.tom_geral || 'Neutro')} · <strong>Ironia:</strong> ${esc(t.indice_ironia || 'Baixa')}
@@ -1743,8 +1743,8 @@ function renderizarSecaoDemonstracaoIA() {
       <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:1rem; margin-bottom:1.25rem;">
         <div>
           <div style="display:flex; align-items:center; gap:0.5rem;">
-            <span style="color:#818cf8; display:flex;">${ICONS.cpu}</span>
-            <span style="font-family:var(--font-mono); font-size:0.7rem; font-weight:700; color:#818cf8; text-transform:uppercase; letter-spacing:0.06em;">INTELIGÊNCIA QUALITATIVA ELEITORAL</span>
+            <span style="color:var(--accent-violeta); display:flex;">${ICONS.cpu}</span>
+            <span style="font-family:var(--font-mono); font-size:0.7rem; font-weight:700; color:var(--accent-violeta); text-transform:uppercase; letter-spacing:0.06em;">INTELIGÊNCIA QUALITATIVA ELEITORAL</span>
           </div>
           <h3 style="font-size:1.15rem; font-weight:700; color:var(--text-primary); margin-top:0.25rem;">
             Análise Semântica de Comentários & Sinal Geográfico
@@ -1755,7 +1755,7 @@ function renderizarSecaoDemonstracaoIA() {
         </div>
 
         <div style="display:flex; align-items:center; gap:0.6rem;">
-          <button id="btn-toggle-saiba-mais-ia" class="btn-ghost" type="button" style="display:inline-flex; align-items:center; gap:0.4rem; font-size:0.82rem; padding:0.45rem 0.8rem; border-color:rgba(99,102,241,0.3); color:#818cf8; cursor:pointer;">
+          <button id="btn-toggle-saiba-mais-ia" class="btn-ghost" type="button" style="display:inline-flex; align-items:center; gap:0.4rem; font-size:0.82rem; padding:0.45rem 0.8rem; border-color:rgba(99,102,241,0.3); color:var(--accent-violeta); cursor:pointer;">
             <span style="display:flex;">${ICONS.info}</span> Saiba Mais
           </button>
           <button class="btn-ghost" onclick="document.getElementById('ai-active-indicator').click()">
@@ -1768,7 +1768,7 @@ function renderizarSecaoDemonstracaoIA() {
       <div id="painel-saiba-mais-ia" style="display:none; margin-bottom:1.25rem; background:rgba(99,102,241,0.04); border:1px solid rgba(99,102,241,0.22); border-radius:var(--radius-md); padding:1.15rem 1.25rem;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem;">
           <strong style="font-size:0.92rem; color:var(--text-primary); display:flex; align-items:center; gap:0.45rem;">
-            <span style="color:#818cf8; display:flex;">${ICONS.info}</span> Guia Rápido: Como funciona esta seção
+            <span style="color:var(--accent-violeta); display:flex;">${ICONS.info}</span> Guia Rápido: Como funciona esta seção
           </strong>
           <button id="btn-fechar-saiba-mais-ia" type="button" class="btn-ghost" style="padding:0.15rem 0.5rem; font-size:0.8rem; color:var(--text-muted);" title="Fechar guia">✕ Fechar</button>
         </div>
@@ -1919,7 +1919,7 @@ function configurarDemonstracaoIA() {
 
             <div style="background:var(--bg-surface-elevated); padding:0.5rem; border-radius:var(--radius-sm); text-align:center;">
               <div style="font-size:0.65rem; color:var(--text-muted); text-transform:uppercase;">Tema Político</div>
-              <div style="font-weight:700; color:#67e8f9; font-size:0.82rem; margin-top:0.15rem;">
+              <div style="font-weight:700; color:var(--brand-cyan); font-size:0.82rem; margin-top:0.15rem;">
                 ${esc(res.tema)}
               </div>
             </div>
@@ -2083,7 +2083,7 @@ function renderizarSecaoRegional(dados) {
             Concorrentes monitorados estão ocupando o território com <strong>${ameaca.sinais_concorrentes} publicações/menções</strong> contra apenas <strong>${ameaca.sinais_proprio}</strong> nossas.
           </div>
           <div class="action-card-stats">
-            <span>Concorrentes: <strong style="color:#f59e0b;">${ameaca.sinais_concorrentes}</strong></span>
+            <span>Concorrentes: <strong style="color:var(--status-warning);">${ameaca.sinais_concorrentes}</strong></span>
             <span>Nossa Campanha: <strong>${ameaca.sinais_proprio}</strong></span>
           </div>
         </div>
@@ -2172,7 +2172,7 @@ function renderizarSecaoRegional(dados) {
                       <div style="display:flex; align-items:center; gap:0.5rem; font-family:var(--font-mono); font-size:0.78rem;">
                         <span style="color:var(--status-ok);" title="Nossa Campanha">${d.sinais_proprio}</span>
                         <span style="color:var(--text-muted);">/</span>
-                        <span style="color:#f59e0b;" title="Concorrentes">${d.sinais_concorrentes}</span>
+                        <span style="color:var(--status-warning);" title="Concorrentes">${d.sinais_concorrentes}</span>
                       </div>
                     </td>
                     <td>

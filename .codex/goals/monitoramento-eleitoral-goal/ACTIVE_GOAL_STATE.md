@@ -2,7 +2,7 @@
 status: active
 owner_mode: goal
 objective: "grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0"
-updated_at: 2026-09-10T17:04:41-03:00
+updated_at: 2026-09-10T22:00:15-03:00
 adapter_id: monitoramento-eleitoral-goal
 ---
 
@@ -128,6 +128,8 @@ grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0
   <!-- loopx:todo todo_id=todo_012a1b023330 status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao completion_continuation=active_goal target_key=web%2Flogic-tela.js evidence=logic-tela.js%20%28montarShareOfVoice%2C%20fraseDoDenominador%2C%20montarRendimentoPorFormato%29%20%2B%20logic-tela.test.mjs%20%2B%20shared.js%20%28carregadores%20e%20reexport%29%20%2B%20index.html%20%282%20secoes%20e%202%20render%29 completed_at=2026-09-10T10:31:57-03:00 updated_at=2026-09-10T10:31:57-03:00 completion_turn_key=local_completion_e276ca6bff039a14ec6953cf711fb286 -->
 - [x] [P0] FEITO: relatorio em PDF para o partido (7 steps de docs/plan/relatorio-pdf.md). Migracao 0016 (janela parametrizada + f_post_latest(ate)), logic-relatorio.js, render-relatorio.js, relatorio.html/css, narrativa de IA com lista de permissao, teste e2e que gera PDF real. npm test verde.
   <!-- loopx:todo todo_id=todo_af144fa4a228 status=done task_class=advancement_task action_kind=implement claimed_by=fase0-fundacao completion_continuation=active_goal target_key=web%2Frelatorio.html evidence=Sete%20steps%20entregues%20e%20npm%20test%20verde%20%2835%20assercoes%29.%20ATENCAO:%20outra%20sessao%20commitou%20por%20cima%20%2848ab964%2C%2056fe5a6%29%20e%20apagou%20minhas%20edicoes%20em%20arquivos%20rastreados%20uma%20vez%3B%20foram%20reaplicadas.%20Arquivos%20novos%20ainda%20nao%20commitados. completed_at=2026-09-10T17:04:41-03:00 updated_at=2026-09-10T17:04:41-03:00 completion_turn_key=local_completion_31f70e7d4ab2849913a7dbb797c47b2d -->
+- [x] [P0] Auditar contraste fonte/fundo em toda a plataforma nos modos claro e escuro: medir razao WCAG de cada token de texto contra cada superficie e corrigir os pares em que o texto some
+  <!-- loopx:todo todo_id=todo_b9c410bf1aa0 status=done task_class=advancement_task action_kind=investigation claimed_by=fase0-fundacao completion_continuation=active_goal target_key=web%2Fstyle.css evidence=Medida%20razao%20WCAG%20de%20cada%20token%20de%20texto%20x%20cada%20superficie%20nos%202%20temas%20%2B%20todas%20as%20cores%20cravadas%20no%20index.html.%20Achado:%2026%20color:%23hex%20dark-first%20sem%20contraparte%20no%20tema%20claro%3B%204%20delas%20%28%23fff%20em%20nome%20de%20conta%20e%20mensagens%20de%20estado%29%20davam%201.00:1%20no%20claro%20-%20branco%20sobre%20branco%2C%20invisivel.%20Corrigido:%2026%20hex%20trocados%20por%20tokens%20que%20ja%20sabiam%20o%20tema%2C%20novo%20par%20--accent-violeta%2C%20e%204%20tokens%20escurecidos%2Fclareados%20por%20tema.%20Depois:%20zero%20cor%20cravada%2C%20zero%20texto%20invisivel%2C%20pior%20caso%203.92:1%20em%20superficie%20de%20hover.%20npm%20test%20verde. completed_at=2026-09-10T22:00:15-03:00 updated_at=2026-09-10T22:00:15-03:00 completion_turn_key=local_completion_d6170216b70798f2170de51c9ef7303e -->
 
 ## Next Action
 
