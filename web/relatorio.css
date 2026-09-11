@@ -232,10 +232,182 @@ tr.proprio td { background: #f2f6ff; }
 /* ------------------------------------------------------------------ papel */
 @media print {
   body { background: #fff; }
-  .controles, .so-tela { display: none !important; }
+  .controles, .so-tela, .saiba-mais-wrapper { display: none !important; }
   .folha { max-width: none; margin: 0; padding: 0; box-shadow: none; }
   a { color: inherit; text-decoration: none; }
   /* Sem isto o Chrome remove os fundos e a caixa hachurada de ausência fica
    * indistinguível de um bloco normal — justamente a distinção que importa. */
   .ausente, tr.proprio td, .aviso { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ============================================================
+   SISTEMA "SAIBA MAIS" NO RELATÓRIO (MODO TELA)
+   ============================================================ */
+.saiba-mais-wrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 0.5rem;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-weight: normal;
+}
+
+.btn-saiba-mais {
+  background: rgba(28, 63, 148, 0.08);
+  border: 1px solid rgba(28, 63, 148, 0.25);
+  color: var(--destaque, #1c3f94);
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.2rem 0.5rem;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  line-height: 1;
+  transition: all 0.15s ease;
+}
+
+.btn-saiba-mais:hover {
+  background: rgba(28, 63, 148, 0.16);
+  border-color: rgba(28, 63, 148, 0.45);
+}
+
+.btn-saiba-mais[aria-expanded="true"] {
+  background: var(--destaque, #1c3f94);
+  color: #fff;
+  border-color: var(--destaque, #1c3f94);
+}
+
+.saiba-mais-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 100;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+  padding: 0.85rem;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
+  pointer-events: none;
+  text-align: left;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.saiba-mais-popover.ativo {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.saiba-mais-popover.align-right { left: auto; right: 0; }
+.saiba-mais-popover.align-left { left: 0; right: auto; }
+
+.saiba-mais-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-bottom: 1px solid #e2e8f0;
+  padding-bottom: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.saiba-mais-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.saiba-mais-close {
+  background: none;
+  border: none;
+  font-size: 1.2rem;
+  color: #64748b;
+  cursor: pointer;
+  padding: 0 0.2rem;
+  line-height: 1;
+}
+
+.saiba-mais-close:hover { color: #0f172a; }
+
+.saiba-mais-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.saiba-mais-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  background: #f8fafc;
+  padding: 0.45rem 0.6rem;
+  border-radius: 5px;
+  border: 1px solid #e2e8f0;
+}
+
+.saiba-mais-tag {
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+}
+
+.saiba-mais-tag.tag-mostra {
+  background: rgba(28, 63, 148, 0.1);
+  color: #1c3f94;
+  border: 1px solid rgba(28, 63, 148, 0.25);
+}
+
+.saiba-mais-tag.tag-serve {
+  background: rgba(15, 122, 72, 0.1);
+  color: #0f7a48;
+  border: 1px solid rgba(15, 122, 72, 0.25);
+}
+
+.saiba-mais-text {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: #334155;
+}
+
+.saiba-mais-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.5rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid #e2e8f0;
+}
+
+.saiba-mais-btn-ok {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #0f172a;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.25rem 0.65rem;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.saiba-mais-btn-ok:hover {
+  background: var(--destaque, #1c3f94);
+  border-color: var(--destaque, #1c3f94);
+  color: #ffffff;
+}
+

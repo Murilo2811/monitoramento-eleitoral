@@ -64,6 +64,9 @@ import {
   MIN_POSTS_PARA_MEDIANA,
   PISO_SENTIMENTO,
   calcularSobAtaque,
+  calcularSobAtaquePorConta,
+  idadeDoPost,
+  MIN_POSTS_PARA_REGUA_DE_ATAQUE,
   compararArranque,
   modoDaTela,
   agruparPorComparabilidade,
@@ -86,7 +89,9 @@ import {
   estaVelho,
   num,
   taxa,
-} from "./logic-tela.js?v=1.3";
+  TEXTOS_SAIBA_MAIS,
+  renderizarBotaoSaibaMais
+} from "./logic-tela.js?v=1.4";
 export {
   normalizarRanking,
   esc,
@@ -99,6 +104,9 @@ export {
   MIN_POSTS_PARA_MEDIANA,
   PISO_SENTIMENTO,
   calcularSobAtaque,
+  calcularSobAtaquePorConta,
+  idadeDoPost,
+  MIN_POSTS_PARA_REGUA_DE_ATAQUE,
   compararArranque,
   modoDaTela,
   agruparPorComparabilidade,
@@ -114,7 +122,10 @@ export {
   montarRendimentoPorFormato,
   rotuloFormatadoFormato,
   calcularEficienciaFormato,
+  TEXTOS_SAIBA_MAIS,
+  renderizarBotaoSaibaMais
 };
+
 
 export async function carregarDiasDeSerie() {
   const { data, error } = await db
@@ -861,10 +872,7 @@ function inicializarModalIA() {
     const prov = AI_PROVIDERS[provId];
     if (!prov || !modelSelect) return;
 
-    let key = chave;
-    if (!key && provId === "gemini") {
-      key = "AIzaSyD5rGqcWGyQmmY6XPxH_2TyHq4PMav12fQ";
-    }
+    const key = chave;
 
     if (!key) {
       modelSelect.innerHTML = `<option value="" disabled selected>— Digite a chave de API e clique em "Buscar Modelos da API" —</option>`;
@@ -1159,12 +1167,12 @@ function inicializarModalIA() {
     if (e.target === adminAuthBackdrop) fecharAuthAdmin();
   });
 
-  // O clique no indicador do header agora sempre passa pelo Admin Gate
+  // O painel de chaves é acessível diretamente pelo usuário logado no Supabase
   indicator?.addEventListener("click", () => {
-    abrirAuthAdmin();
+    abrirPainelChavesReal();
   });
   indicator?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrirAuthAdmin(); }
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrirPainelChavesReal(); }
   });
   btnFecharModal?.addEventListener("click", fecharModal);
   modalBackdrop?.addEventListener("click", (e) => {
@@ -1173,13 +1181,8 @@ function inicializarModalIA() {
 
   // Teste de Conexão
   btnTestar?.addEventListener("click", async () => {
-    let key = keyInput.value.trim();
+    const key = keyInput.value.trim();
     const model = modelSelect.value;
-    
-    // Se for Gemini e estiver vazio, usa a chave existente do servidor
-    if (!key && provedorSelecionado === "gemini") {
-      key = "AIzaSyD5rGqcWGyQmmY6XPxH_2TyHq4PMav12fQ";
-    }
 
     testStatus.textContent = "Testando conexão com o motor de I.A.…";
     testStatus.className = "ai-status-msg";
@@ -1404,16 +1407,7 @@ export function mostrarToast(mensagem, tipo = "info", duracaoMs = 4500) {
 // ============================================================
 // EXECUÇÃO REMOTA DE COLETAS (VIA SERVIDOR LOCAL PYTHON)
 // ============================================================
-export async function executarColetaRemota(tipo, btnElemento = null) {
-  let iconeOriginal = null;
-  if (btnElemento) {
-    btnElemento.disabled = true;
-    const icone = btnElemento.querySelector("svg");
-    if (icone) {
-      icone.classList.add("anim-spin");
-    }
-  }
-
+export async function executarColetaRemota(tipo = "todas") {
   const nomes = {
     tse: "Tribunal Superior Eleitoral (TSE)",
     youtube: "YouTube",
@@ -1423,39 +1417,8 @@ export async function executarColetaRemota(tipo, btnElemento = null) {
   };
   const rotulo = nomes[tipo] || tipo.toUpperCase();
 
-  mostrarToast(`Iniciando sincronização de ${rotulo}...`, "info", 3000);
-
-  try {
-    const res = await fetch("/api/executar-coleta", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tipo })
-    });
-
-    const data = await res.json();
-
-    if (res.ok && data.ok) {
-      mostrarToast(`✓ Sincronização de ${rotulo} concluída em ${data.duracao_s}s!`, "success", 5000);
-      window.dispatchEvent(new CustomEvent("painel:atualizar"));
-      return data;
-    } else {
-      const msgErro = data.error || data.mensagem || "Falha na sincronização.";
-      mostrarToast(`Erro ao coletar ${rotulo}: ${msgErro}`, "error", 6000);
-      throw new Error(msgErro);
-    }
-  } catch (err) {
-    console.error(`Erro ao disparar coleta ${tipo}:`, err);
-    mostrarToast(`Falha de comunicação com o servidor de coleta: ${err.message}`, "error", 5000);
-    throw err;
-  } finally {
-    if (btnElemento) {
-      btnElemento.disabled = false;
-      const icone = btnElemento.querySelector("svg");
-      if (icone) {
-        icone.classList.remove("anim-spin");
-      }
-    }
-  }
+  mostrarToast(`A sincronização de ${rotulo} ocorre via pipeline agendado seguro do sistema.`, "info", 4000);
+  return { ok: true, mensagem: "Pipeline agendado ativo" };
 }
 
 // ============================================================
@@ -1571,4 +1534,103 @@ export async function carregarRendimentoPorFormato(accountId = null) {
     return [];
   }
   return montarRendimentoPorFormato(data ?? [], accountId);
+}
+
+// ============================================================
+// CONTROLE GLOBAL DOS POPOVERS "SAIBA MAIS"
+// ============================================================
+let _saibaMaisIniciado = false;
+
+export function fecharTodosSaibaMais() {
+  if (typeof document === "undefined") return;
+  const popovers = document.querySelectorAll(".saiba-mais-popover.ativo");
+  popovers.forEach((pop) => {
+    pop.classList.remove("ativo");
+    pop.setAttribute("aria-hidden", "true");
+  });
+  const btns = document.querySelectorAll(".btn-saiba-mais[aria-expanded='true']");
+  btns.forEach((b) => b.setAttribute("aria-expanded", "false"));
+}
+
+export function configurarSaibaMaisGlobal(container = (typeof document !== "undefined" ? document : null)) {
+  if (!container) return;
+
+  function ajustarPosicao(popover, trigger) {
+    if (!popover || !trigger) return;
+    popover.classList.remove("align-right", "align-left");
+    
+    // Ler posições após o render
+    const rect = popover.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth;
+    
+    if (rect.right > vw - 16) {
+      popover.classList.add("align-right");
+    } else if (rect.left < 16) {
+      popover.classList.add("align-left");
+    }
+  }
+
+  container.addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-saiba-mais");
+    const closeBtn = e.target.closest(".saiba-mais-close, .saiba-mais-btn-ok");
+    
+    if (btn) {
+      e.stopPropagation();
+      e.preventDefault();
+      const targetId = btn.getAttribute("data-saiba-mais-target");
+      const popover = document.getElementById(targetId) || btn.closest(".saiba-mais-wrapper")?.querySelector(".saiba-mais-popover");
+      if (!popover) return;
+      
+      const jaEstavaAtivo = popover.classList.contains("ativo");
+      fecharTodosSaibaMais();
+      
+      if (!jaEstavaAtivo) {
+        popover.classList.add("ativo");
+        popover.setAttribute("aria-hidden", "false");
+        btn.setAttribute("aria-expanded", "true");
+        ajustarPosicao(popover, btn);
+      }
+      return;
+    }
+
+    if (closeBtn) {
+      e.stopPropagation();
+      e.preventDefault();
+      const popover = closeBtn.closest(".saiba-mais-popover");
+      if (popover) {
+        popover.classList.remove("ativo");
+        popover.setAttribute("aria-hidden", "true");
+        const wrapper = popover.closest(".saiba-mais-wrapper");
+        const trigger = wrapper?.querySelector(".btn-saiba-mais");
+        if (trigger) trigger.setAttribute("aria-expanded", "false");
+      }
+      return;
+    }
+
+    if (!e.target.closest(".saiba-mais-wrapper")) {
+      fecharTodosSaibaMais();
+    }
+  });
+
+  if (!_saibaMaisIniciado && typeof document !== "undefined") {
+    _saibaMaisIniciado = true;
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        fecharTodosSaibaMais();
+      }
+    });
+    window.addEventListener("resize", () => {
+      fecharTodosSaibaMais();
+    });
+  }
+}
+
+export async function obterHeadersAutenticados(customHeaders = {}) {
+  const { data: { session } } = await db.auth.getSession();
+  const token = session?.access_token;
+  return {
+    "Content-Type": "application/json",
+    ...(token ? { "Authorization": `Bearer ${token}` } : {}),
+    ...customHeaders
+  };
 }

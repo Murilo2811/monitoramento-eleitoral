@@ -16,7 +16,7 @@
 <div id="app"></div>
 
 <script type="module">
-import { db, esc, horaSP, ICONS, networkIcon, exigirLogin } from "./shared.js?v=2.8";
+import { db, esc, horaSP, ICONS, networkIcon, exigirLogin, renderizarBotaoSaibaMais, configurarSaibaMaisGlobal } from "./shared.js?v=3.7";
 
 const REDES = ["youtube", "instagram", "tiktok", "x", "facebook"];
 const FASE_1 = new Set(["youtube", "instagram", "tiktok"]);
@@ -50,7 +50,7 @@ exigirLogin(async (alvo) => {
   alvo.innerHTML = `
     <div class="cadastro-head">
       <div>
-        <h2>${ICONS.settings} Cadastro da campanha e dos concorrentes</h2>
+        <h2>${ICONS.settings} Cadastro da campanha e dos concorrentes ${renderizarBotaoSaibaMais("cadastro_geral")}</h2>
         <p>A candidatura que contratou a plataforma tem cadastro próprio. Concorrentes entram
            separadamente, e não há como promover um deles a titular por engano.</p>
       </div>
@@ -95,6 +95,7 @@ async function recarregar() {
   desenharBlocoConcorrentes();
   desenharArquivados();
   ligarEventos();
+  configurarSaibaMaisGlobal();
 }
 
 function erroBox(txt) {
@@ -155,7 +156,7 @@ function desenharBlocoCampanha() {
     <section class="bloco-cadastro titular">
       <div class="bloco-head">
         <span class="bloco-etiqueta titular">Candidatura própria</span>
-        <h3>A sua campanha</h3>
+        <h3>A sua campanha ${renderizarBotaoSaibaMais("cadastro_campanha")}</h3>
         <p>Quem a plataforma monitora em favor. Uma instalação serve uma campanha.</p>
       </div>
 
@@ -225,7 +226,7 @@ function desenharBlocoConcorrentes() {
     <section class="bloco-cadastro rival">
       <div class="bloco-head">
         <span class="bloco-etiqueta rival">Concorrentes</span>
-        <h3>Quem a campanha está medindo contra</h3>
+        <h3>Quem a campanha está medindo contra ${renderizarBotaoSaibaMais("cadastro_concorrentes")}</h3>
         <p>O papel diz como cada perfil entra na comparação. Nenhum deles pode virar titular por aqui.</p>
       </div>
 
@@ -416,7 +417,7 @@ function desenharArquivados() {
   document.getElementById("bloco-arquivados").innerHTML = !linhas.length ? "" : `
     <section class="bloco-cadastro">
       <div class="bloco-head">
-        <span class="bloco-etiqueta">Arquivados — ${linhas.length}</span>
+        <span class="bloco-etiqueta">Arquivados — ${linhas.length} ${renderizarBotaoSaibaMais("cadastro_arquivados")}</span>
       </div>
       <p class="bloco-sub">
         Fora da vitrine e fora dos rankings. A medição já coletada continua no banco e
@@ -790,16 +791,9 @@ async function executarPipelineValidacao(linha, formOrigem) {
   }
 
   // --- Passo 2: Sincronização TSE
-  elStatusTse.textContent = "Buscando…";
+  elStatusTse.textContent = "Verificando…";
   try {
-    const nomeBusca = linha.display_name || campanha?.candidato || "";
-    const respTse = await fetch("/api/executar-coleta", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tipo: "tse" })
-    }).then(r => r.json()).catch(() => null);
-
-    // Consulta os dados atualizados da conta para ver se pegou TSE
+    // Consulta os dados da conta para verificar vínculo TSE
     const { data: contaAtualizada } = await db.from("monitored_accounts").select("*").eq("id", contaId).single();
 
     if (contaAtualizada?.sq_candidato || contaAtualizada?.numero_urna) {
@@ -809,7 +803,7 @@ async function executarPipelineValidacao(linha, formOrigem) {
       const foto = contaAtualizada.avatar_url || (contaAtualizada.sq_candidato ? `/public/avatars/sq_${contaAtualizada.sq_candidato}.jpg` : null);
       elDetalheTse.innerHTML = `
         <div class="preview-tse-container">
-          ${foto ? `<img src="${foto}" class="preview-tse-foto" alt="Foto TSE" onerror="this.style.display='none';">` : ""}
+          ${foto ? `<img src="${esc(foto)}" class="preview-tse-foto" alt="Foto TSE" onerror="this.style.display='none';">` : ""}
           <div class="preview-tse-info">
             <span class="preview-tse-nome">${esc(contaAtualizada.nome_urna || contaAtualizada.display_name)}</span>
             <span>Partido: <strong>${esc(contaAtualizada.partido || "—")}</strong> · Número: <strong>${esc(contaAtualizada.numero_urna || "—")}</strong></span>
@@ -848,9 +842,15 @@ async function validarRedeNoModal(network, handle, accountId) {
   elEtapaRede.className = "checklist-etapa";
 
   try {
+    const { data: { session } } = await db.auth.getSession();
+    const token = session?.access_token;
+
     const res = await fetch("/api/validar-perfil-rede", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { "Authorization": `Bearer ${token}` } : {})
+      },
       body: JSON.stringify({ network, handle, accountId })
     });
 
@@ -865,7 +865,7 @@ async function validarRedeNoModal(network, handle, accountId) {
         <div style="color:var(--text-primary); font-weight:600; margin-bottom:0.2rem;">
           ✓ Perfil ativo encontrado: <strong>${fNum} seguidores</strong>
         </div>
-        <span style="color:var(--text-muted);">Medição inicial registrada em <code>account_metrics</code>. Nenhuma informação ausente.</span>
+        <span style="color:var(--text-muted);">Perfil verificado com sucesso. Métricas oficiais serão consolidadas pelo pipeline agendado.</span>
       `;
     } else {
       elStatusRede.className = "checklist-status-badge badge-erro";

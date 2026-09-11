@@ -1,0 +1,13 @@
+# Arquivos e diretórios ignorados nas publicações da Vercel
+.env*
+scripts/
+docs/
+*.test.mjs
+web/*.test.mjs
+api/*.test.mjs
+web/server.py
+web/servidor.log
+supabase/
+.github/
+.loopx/
+*.md

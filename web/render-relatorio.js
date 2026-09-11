@@ -9,15 +9,15 @@
 // Importa os formatadores de logic-tela.js, nunca de shared.js: shared.js carrega o
 // cliente do Supabase de uma URL, e isso impediria o Node de rodar o teste.
 
-import { esc, horaSP, num, taxa, estaVelho } from "./logic-tela.js?v=1.2";
+import { esc, horaSP, num, taxa, estaVelho, renderizarBotaoSaibaMais } from "./logic-tela.js?v=1.2";
 import { ausenciasDeclaradas } from "./logic-relatorio.js?v=1.0";
 
 // Ausência tem forma própria: caixa hachurada com o motivo escrito. Nunca um zero,
 // nunca uma seção que simplesmente não aparece — o leitor não distingue "não há
 // dado" de "esta seção não existe neste relatório" (inv. 2, 7 e 13).
-const blocoAusente = (titulo, motivo) => `
+const blocoAusente = (titulo, motivo, chave = null) => `
   <section>
-    <h2>${esc(titulo)}</h2>
+    <h2>${esc(titulo)}${chave ? ` ${renderizarBotaoSaibaMais(chave)}` : ""}</h2>
     <div class="ausente"><strong>Sem dado</strong>${esc(motivo)}</div>
   </section>`;
 
@@ -27,11 +27,11 @@ const marcaDeColeta = (iso) => iso
   : '<span class="defasado">sem horário de coleta</span>';
 
 export function secaoVeredito(bloco, narrativa, periodo) {
-  if (!bloco.presente) return blocoAusente("Leitura do período", bloco.motivo);
+  if (!bloco.presente) return blocoAusente("Leitura do período", bloco.motivo, "relatorio_resumo_executivo");
   const { proprio, concorrentes } = bloco.dados;
   return `
     <section>
-      <h2>Leitura do período</h2>
+      <h2>Leitura do período ${renderizarBotaoSaibaMais("relatorio_resumo_executivo")}</h2>
       <p class="veredito">${esc(proprio.handle)} publicou ${
         proprio.posts === null || proprio.posts === undefined
           ? "<em>nenhum post medido</em>" : `${esc(String(proprio.posts))} ${
@@ -50,7 +50,7 @@ export function secaoVeredito(bloco, narrativa, periodo) {
 }
 
 export function secaoRanking(bloco) {
-  if (!bloco.presente) return blocoAusente("Como estamos contra o páreo", bloco.motivo);
+  if (!bloco.presente) return blocoAusente("Como estamos contra o páreo", bloco.motivo, "relatorio_posicao_disputa");
   const { grupos, referencias, denominador } = bloco.dados;
 
   const tabela = (g) => `
@@ -74,7 +74,7 @@ export function secaoRanking(bloco) {
 
   return `
     <section>
-      <h2>Como estamos contra o páreo</h2>
+      <h2>Como estamos contra o páreo ${renderizarBotaoSaibaMais("relatorio_posicao_disputa")}</h2>
       ${grupos.map(tabela).join("")}
       ${denominador ? `<p class="denominador">Comparação entre as contas monitoradas —
         ${esc(denominador)}. Estar à frente do páreo monitorado não é estar à frente
@@ -90,7 +90,7 @@ export function secaoRanking(bloco) {
 }
 
 export function secaoConteudos(bloco) {
-  if (!bloco.presente) return blocoAusente("O que rendeu e o que não rendeu", bloco.motivo);
+  if (!bloco.presente) return blocoAusente("O que rendeu e o que não rendeu", bloco.motivo, "relatorio_conteudos");
   const { melhores, piores, mediana, total } = bloco.dados;
 
   // Só o número do post entra. Legenda é texto escrito por terceiro e não acrescenta
@@ -110,7 +110,7 @@ export function secaoConteudos(bloco) {
 
   return `
     <section>
-      <h2>O que rendeu e o que não rendeu</h2>
+      <h2>O que rendeu e o que não rendeu ${renderizarBotaoSaibaMais("relatorio_conteudos")}</h2>
       <p class="referencia">Mediana da conta no período: ${num(mediana)} interações,
          sobre ${total} ${total === 1 ? "post medido" : "posts medidos"}. É a régua —
          sem ela, um número grande parece bom mesmo numa conta que faz mais de rotina.</p>
@@ -122,10 +122,10 @@ export function secaoConteudos(bloco) {
 }
 
 export function secaoFatia(bloco) {
-  if (!bloco.presente) return blocoAusente("Fatia da conversa", bloco.motivo);
+  if (!bloco.presente) return blocoAusente("Fatia da conversa", bloco.motivo, "relatorio_fatia");
   return `
     <section>
-      <h2>Fatia da conversa</h2>
+      <h2>Fatia da conversa ${renderizarBotaoSaibaMais("relatorio_fatia")}</h2>
       ${bloco.dados.blocos.map((b) => `
         <h3>${esc(b.rede)}</h3>
         <table>
@@ -150,10 +150,10 @@ export function secaoFatia(bloco) {
 }
 
 export function secaoFormato(bloco) {
-  if (!bloco.presente) return blocoAusente("Rendimento por formato", bloco.motivo);
+  if (!bloco.presente) return blocoAusente("Rendimento por formato", bloco.motivo, "relatorio_formato");
   return `
     <section>
-      <h2>Rendimento por formato</h2>
+      <h2>Rendimento por formato ${renderizarBotaoSaibaMais("relatorio_formato")}</h2>
       ${bloco.dados.blocos.map((b) => `
         <h3>${esc(b.rede)}</h3>
         <table>
@@ -172,11 +172,11 @@ export function secaoFormato(bloco) {
 }
 
 export function secaoSentimento(bloco) {
-  if (!bloco.presente) return blocoAusente("Sentimento dos comentários", bloco.motivo);
+  if (!bloco.presente) return blocoAusente("Sentimento dos comentários", bloco.motivo, "relatorio_clima_opiniao");
   const s = bloco.dados;
   return `
     <section>
-      <h2>Sentimento dos comentários</h2>
+      <h2>Sentimento dos comentários ${renderizarBotaoSaibaMais("relatorio_clima_opiniao")}</h2>
       <table>
         <thead><tr><th>Categoria</th><th class="num">Comentários</th>
           <th class="num">Proporção</th></tr></thead>
@@ -197,11 +197,11 @@ export function secaoSentimento(bloco) {
 }
 
 export function secaoSaude(bloco) {
-  if (!bloco.presente) return blocoAusente("Saúde da coleta", bloco.motivo);
+  if (!bloco.presente) return blocoAusente("Saúde da coleta", bloco.motivo, "relatorio_saude");
   const { redes, todas_saudaveis } = bloco.dados;
   return `
     <section>
-      <h2>Saúde da coleta</h2>
+      <h2>Saúde da coleta ${renderizarBotaoSaibaMais("relatorio_saude")}</h2>
       ${todas_saudaveis ? "" : `<div class="aviso">Pelo menos uma rede parou de coletar.
         Os números deste relatório param onde a coleta parou.</div>`}
       <table>

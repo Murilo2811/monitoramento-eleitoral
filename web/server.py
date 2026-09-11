@@ -36,35 +36,19 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_OPTIONS(self):
         self.send_response(200)
-        self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-api-key, anthropic-version')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization')
         self.end_headers()
 
     def do_GET(self):
-        if self.path.startswith('/api/comentarios-fila'):
-            self._handle_comentarios_fila()
-            return
-        if self.path.startswith('/api/config-ia'):
-            self._handle_config_ia()
-            return
         if self.path.startswith('/api/analisar-comentarios-ia'):
             self._handle_analisar_ia_get()
             return
         super().do_GET()
 
     def do_POST(self):
-        if self.path in ('/api/proxy-models', '/api/proxy-llm'):
-            self._handle_proxy_models()
-            return
-        if self.path == '/api/executar-coleta':
-            self._handle_executar_coleta()
-            return
         if self.path == '/api/analisar-comentarios-ia':
             self._handle_analisar_ia_post()
-            return
-        if self.path == '/api/verificar-admin-chaves':
-            self._handle_verificar_admin()
             return
         if self.path == '/api/validar-perfil-rede':
             self._handle_validar_perfil_rede()
@@ -104,185 +88,6 @@ validarPerfilRede(payload).then(res => {{
             self._send_json(status_code, output_json)
         except subprocess.TimeoutExpired:
             self._send_json(504, {"ok": False, "error": "A validação do perfil excedeu o tempo limite de 65 segundos."})
-        except Exception as e:
-            self._send_json(500, {"ok": False, "error": str(e)})
-
-    def _handle_verificar_admin(self):
-        import hmac
-        try:
-            content_length = int(self.headers.get('Content-Length', 0))
-            raw_body = self.rfile.read(content_length) if content_length > 0 else b'{}'
-            payload = json.loads(raw_body.decode('utf-8')) if raw_body else {}
-
-            usuario = str(payload.get('usuario', '')).strip()
-            senha = str(payload.get('senha', ''))
-
-            if not usuario or not senha:
-                self._send_json(400, {"ok": False, "error": "Usuario e senha sao obrigatorios."})
-                return
-
-            env = load_env()
-
-            admin_user = env.get("ADMIN_API_USER", "admin")
-            admin_pass = env.get("ADMIN_API_PASS", "CampanhaEleitoral@2026")
-
-            user_ok = hmac.compare_digest(usuario, admin_user)
-            pass_ok = hmac.compare_digest(senha, admin_pass)
-
-            if not user_ok or not pass_ok:
-                self._send_json(401, {"ok": False, "error": "Credenciais administrativas incorretas."})
-                return
-
-            import secrets
-            token = secrets.token_hex(24)
-            self._send_json(200, {
-                "ok": True,
-                "mensagem": "Acesso administrativo concedido.",
-                "token": token,
-                "usuario": admin_user,
-                "expiraEm": "ao_fechar_painel"
-            })
-        except Exception as e:
-            self._send_json(500, {"ok": False, "error": str(e)})
-
-    def _handle_comentarios_fila(self):
-        try:
-            env = load_env()
-            
-            sb_url = env.get("SUPABASE_URL")
-            sb_key = env.get("SUPABASE_SERVICE_ROLE_KEY") or env.get("SUPABASE_ANON_KEY")
-            
-            if not sb_url or not sb_key:
-                self._send_json(500, {"ok": False, "error": "Credenciais do Supabase nao configuradas"})
-                return
-
-            # 1. Busca contas vigentes (não arquivadas)
-            req_contas_url = f"{sb_url}/rest/v1/monitored_accounts?arquivado_em=is.null&select=id"
-            req_contas = urllib.request.Request(req_contas_url, headers={
-                "apikey": sb_key,
-                "Authorization": f"Bearer {sb_key}",
-                "Content-Type": "application/json"
-            })
-            ids_vivos = set()
-            try:
-                with urllib.request.urlopen(req_contas, timeout=10) as resp_c:
-                    contas_vivas = json.loads(resp_c.read().decode('utf-8'))
-                    ids_vivos = {c.get("id") for c in contas_vivas if c.get("id")}
-            except Exception:
-                pass
-
-            req_url = f"{sb_url}/rest/v1/comment_queue?select=id,comment_id,text,comments(id,url,post_id,posts(account_id,caption,network))&limit=50"
-            req = urllib.request.Request(req_url, headers={
-                "apikey": sb_key,
-                "Authorization": f"Bearer {sb_key}",
-                "Content-Type": "application/json"
-            })
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read().decode('utf-8'))
-
-            formatados = []
-            for item in data:
-                c = item.get("comments") or {}
-                p = c.get("posts") or {}
-                acc_id = p.get("account_id")
-                if acc_id and ids_vivos and acc_id not in ids_vivos:
-                    continue
-                formatados.append({
-                    "id": item.get("id"),
-                    "comment_id": item.get("comment_id"),
-                    "text": item.get("text"),
-                    "url": c.get("url") or "#",
-                    "post_caption": p.get("caption") or "Publicacao do Candidato",
-                    "network": p.get("network") or "youtube"
-                })
-                if len(formatados) >= 25:
-                    break
-
-            self._send_json(200, {"ok": True, "comentarios": formatados, "total": len(formatados)})
-        except Exception as e:
-            self._send_json(500, {"ok": False, "error": str(e)})
-
-    def _handle_executar_coleta(self):
-        import subprocess
-        import time
-        try:
-            content_length = int(self.headers.get('Content-Length', 0))
-            raw_body = self.rfile.read(content_length) if content_length > 0 else b'{}'
-            payload = json.loads(raw_body.decode('utf-8')) if raw_body else {}
-            tipo = payload.get('tipo', 'tse').lower()
-
-            root_dir = os.path.dirname(DIRECTORY)
-            comandos = {
-                'tse': ['node', 'scripts/coletar-tse.mjs'],
-                'youtube': ['node', 'scripts/executar-coleta-youtube.mjs'],
-                'apify': ['node', 'scripts/executar-coleta-apify.mjs'],
-                'historico_tse': ['node', 'scripts/carregar-historico-tse-2022.mjs'],
-                'comentarios': ['node', 'scripts/coletar-comentarios-candidato.mjs']
-            }
-
-            if tipo not in comandos and tipo != 'todas':
-                self._send_json(400, {"ok": False, "error": f"Tipo de coleta invalido: {tipo}. Use: tse, youtube, apify, historico_tse, comentarios ou todas."})
-                return
-
-            inicio = time.time()
-            saidas = []
-            execucoes = [tipo] if tipo != 'todas' else ['tse', 'youtube', 'comentarios', 'apify']
-
-            for t in execucoes:
-                cmd_list = comandos.get(t)
-                if not cmd_list:
-                    continue
-                cmd_str = ' '.join(cmd_list)
-                print(f"[COLETA] Disparando '{t}': {cmd_str}...")
-                proc = subprocess.run(cmd_str, cwd=root_dir, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=180, shell=True)
-                saidas.append({
-                    "tipo": t,
-                    "returncode": proc.returncode,
-                    "stdout": proc.stdout[-300:] if proc.stdout else "",
-                    "stderr": proc.stderr[-300:] if proc.stderr else ""
-                })
-                if proc.returncode != 0:
-                    duracao = round(time.time() - inicio, 1)
-                    print(f"[COLETA] Erro ao executar '{t}' (code {proc.returncode}): {proc.stderr[:200]}")
-                    self._send_json(500, {
-                        "ok": False,
-                        "tipo": t,
-                        "duracao_s": duracao,
-                        "error": proc.stderr or proc.stdout or "Erro desconhecido",
-                        "mensagem": f"Falha na execucao da coleta de {t}."
-                    })
-                    return
-
-            duracao = round(time.time() - inicio, 1)
-            print(f"[COLETA] Concluida com sucesso em {duracao}s: {tipo}")
-            self._send_json(200, {
-                "ok": True,
-                "tipo": tipo,
-                "duracao_s": duracao,
-                "detalhes": saidas,
-                "mensagem": f"Sincronizacao de {tipo.upper()} concluida com sucesso."
-            })
-
-        except subprocess.TimeoutExpired:
-            self._send_json(504, {"ok": False, "error": "A coleta excedeu o tempo limite de 180 segundos."})
-        except Exception as e:
-            print(f"[COLETA] Excecao: {str(e)}")
-            self._send_json(500, {"ok": False, "error": str(e)})
-
-    def _handle_config_ia(self):
-        try:
-            env = load_env()
-
-            prov = env.get("LLM_PROVIDER", "nvidia")
-            model = env.get("LLM_MODEL", "meta/llama-3.2-11b-vision-instruct")
-            has_key = bool(env.get("LLM_API_KEY"))
-
-            self._send_json(200, {
-                "ok": True,
-                "provider": prov,
-                "model": model,
-                "hasServerKey": has_key
-            })
         except Exception as e:
             self._send_json(500, {"ok": False, "error": str(e)})
 
@@ -347,9 +152,10 @@ validarPerfilRede(payload).then(res => {{
 
             llm_key = payload.get('userKey') or env.get("LLM_API_KEY")
             if not llm_key and provider == "gemini":
-                llm_key = env.get("GEMINI_API_KEY") or env.get("YOUTUBE_API_KEY") or "AIzaSyD5rGqcWGyQmmY6XPxH_2TyHq4PMav12fQ"
+                llm_key = env.get("GEMINI_API_KEY") or env.get("YOUTUBE_API_KEY")
             if not llm_key and provider == "nvidia":
-                llm_key = env.get("LLM_API_KEY") or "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"
+                llm_key = env.get("LLM_API_KEY") or env.get("NVIDIA_API_KEY")
+
 
             headers_sb = {
                 "apikey": sb_key,
@@ -905,62 +711,11 @@ validarPerfilRede(payload).then(res => {{
                     "aviso": "Oscilação na API de IA. Diagnóstico analítico de contingência ativado."
                 })
 
-    def _handle_proxy_models(self):
-        try:
-            content_length = int(self.headers.get('Content-Length', 0))
-            raw_body = self.rfile.read(content_length)
-            payload = json.loads(raw_body.decode('utf-8'))
-
-            target_url = payload.get('url')
-            headers = dict(payload.get('headers', {}))
-            body = payload.get('body')
-
-            if not target_url:
-                self._send_json(400, {"error": "URL de destino nao informada"})
-                return
-
-            # Injeta chave do .env caso o cliente nao tenha passado ou tenha pedido chave do servidor
-            env = load_env()
-
-            llm_key = env.get("LLM_API_KEY")
-            if llm_key and ("integrate.api.nvidia.com" in target_url or "api.moonshot.cn" in target_url):
-                auth = headers.get("Authorization") or headers.get("authorization")
-                if not auth or "Bearer" not in auth or len(auth.split("Bearer")[-1].strip()) < 5:
-                    headers["Authorization"] = f"Bearer {llm_key}"
-
-            data = None
-            if body is not None:
-                data = json.dumps(body).encode('utf-8')
-                headers['Content-Type'] = 'application/json'
-
-            req = urllib.request.Request(
-                target_url,
-                data=data,
-                headers=headers,
-                method='POST' if data else 'GET',
-            )
-            with urllib.request.urlopen(req, timeout=60 if data else 15) as resp:
-                resp_bytes = resp.read()
-                self.send_response(resp.status)
-                self.send_header('Content-Type', 'application/json')
-                self.send_header('Access-Control-Allow-Origin', '*')
-                self.end_headers()
-                self.wfile.write(resp_bytes)
-
-        except urllib.error.HTTPError as e:
-            err_content = e.read().decode('utf-8', errors='ignore')
-            self._send_json(e.code, {"error": f"HTTP {e.code}: {err_content}"})
-        except Exception as e:
-            self._send_json(500, {"error": str(e)})
-
     def _send_json(self, status, obj):
         data = json.dumps(obj).encode('utf-8')
         try:
             self.send_response(status)
             self.send_header('Content-Type', 'application/json; charset=utf-8')
-            self.send_header('Access-Control-Allow-Origin', '*')
-            self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-            self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-api-key, anthropic-version')
             self.send_header('Content-Length', str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -973,9 +728,8 @@ class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 def main():
     try:
-        with ThreadedTCPServer(("", PORT), LocalAppHandler) as httpd:
+        with ThreadedTCPServer(("127.0.0.1", PORT), LocalAppHandler) as httpd:
             print(f"Servidor Eleitoral multi-thread ativo em http://127.0.0.1:{PORT}")
-            print("Endpoints: /api/proxy-models e /api/executar-coleta")
             print("Pressione Ctrl+C para encerrar.")
             try:
                 httpd.serve_forever()

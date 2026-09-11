@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import handler from "./analisar-comentarios-ia.js";
+import handler, { montarPromptAtaqueAdversario } from "./analisar-comentarios-ia.js";
 
 function createMockRes() {
   const res = {
@@ -25,12 +25,93 @@ function createMockRes() {
   return res;
 }
 
+// ------------------------------------------------------------------ rede simulada
+//
+// O caminho por post é testado com `fetch` simulado. Sem isso o teste dependia de
+// rede de verdade: passava ou falhava conforme o Supabase respondesse, e o que ele
+// provava era a disponibilidade da internet, não o comportamento da API.
+const HOSTS_DE_IA = ["generativelanguage.googleapis.com", "api.anthropic.com", "api.openai.com",
+  "integrate.api.nvidia.com", "openrouter.ai", "api.groq.com", "api.deepseek.com", "api.moonshot.cn"];
+
+const resposta = ({ status = 200, body = [] }) => ({
+  ok: status < 400,
+  status,
+  json: async () => body,
+  text: async () => JSON.stringify(body),
+});
+
+function simularRede(rotas) {
+  const chamadas = [];
+  const todasRotas = [
+    ["/auth/v1/user", { body: { id: "user-teste", email: "operador@campanha.com.br" } }],
+    ...rotas
+  ];
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    chamadas.push({ url: u, body: opts.body ? JSON.parse(opts.body) : null });
+    for (const [trecho, r] of todasRotas) {
+      if (u.includes(trecho)) return resposta(r);
+    }
+    return resposta({ status: 404, body: [] });
+  };
+  return {
+    chamadas,
+    chamadasDeIA: () => chamadas.filter((c) => HOSTS_DE_IA.some((h) => c.url.includes(h))),
+  };
+}
+
+const ANALISE_VALIDA = {
+  termometro: { apoio_pct: 20, criticas_pct: 70, duvidas_pct: 10, tom_geral: "Cobrança", indice_ironia: "Baixo" },
+  temas_em_alta: [{ tema: "Transporte", descricao: "Cobram tarifa", volume: "Alto" }],
+  sinais_regionais: [],
+  diretriz_tatica: { foco_principal: "Tema transporte", recomendacoes: ["Proposta"], contra_ataque_ou_oportunidade: "Propor" },
+  alertas_vulnerabilidade: [],
+  como_agir: { respostas_recomendadas: [], pautas_proximos_posts: ["Pauta"], orientacao_geral: "Propor" },
+};
+
+// Rotas do Supabase para um post de ADVERSÁRIO.
+const rotasPostAdversario = (comentarios) => [
+  ["/rest/v1/posts?id=eq.", { body: [{ id: "post-rival-1", caption: "Vídeo do rival", url: "https://yt/1",
+    network: "youtube", format: "short", published_at: "2026-09-09T20:01:00Z", account_id: "acc-rival" }] }],
+  ["/rest/v1/monitored_accounts?id=eq.acc-rival", { body: [{ id: "acc-rival", handle: "rival",
+    display_name: "Rival da Silva", network: "youtube", role: "par", arquivado_em: null }] }],
+  ["/rest/v1/comment_queue", { body: comentarios.map((text) => ({ text })) }],
+];
+
+const iaResponde = (conteudo) => ["api.openai.com", {
+  body: { choices: [{ message: { content: JSON.stringify(conteudo) } }] },
+}];
+
+const pedidoDePost = (postId, extra = {}) => ({
+  method: "POST",
+  headers: { authorization: "Bearer token-teste" },
+  body: { postId, forcar: true, provider: "openai", model: "gpt-4o-mini", userKey: "sk-teste", ...extra },
+});
+
 async function runTests() {
   console.log("Iniciando testes de api/analisar-comentarios-ia.js...");
+  const fetchReal = globalThis.fetch;
 
-  // Teste 1: GET retorna status e cache
+  // Teste 0: Sem autenticação deve retornar 401
   {
-    const req = { method: "GET" };
+    const req = { method: "GET", headers: {} };
+    const res = createMockRes();
+    await handler(req, res);
+    assert.equal(res.statusCode, 401, "GET sem autenticação deve retornar 401");
+    assert.equal(res.body.ok, false);
+    console.log("✓ Teste 0: Rejeição correta com 401 sem autenticação Bearer.");
+  }
+
+  // Intercepta rede para testes com autenticação ativa
+  simularRede([
+    ["/rest/v1/comment_queue", { body: [{ text: "Excelente projeto de lei!" }] }],
+    ["/rest/v1/posts", { body: [] }],
+    ["/rest/v1/monitored_accounts", { body: [] }]
+  ]);
+
+  // Teste 1: GET autenticado retorna status e cache
+  {
+    const req = { method: "GET", headers: { authorization: "Bearer token-valido" } };
     const res = createMockRes();
     await handler(req, res);
     assert.equal(res.statusCode, 200, "GET deve retornar 200");
@@ -42,6 +123,7 @@ async function runTests() {
   {
     const req = {
       method: "POST",
+      headers: { authorization: "Bearer token-valido" },
       body: {
         rede: "instagram",
         forcar: true,
@@ -64,6 +146,7 @@ async function runTests() {
   {
     const req = {
       method: "POST",
+      headers: { authorization: "Bearer token-valido" },
       body: {
         rede: "tiktok",
         forcar: true,
@@ -79,23 +162,88 @@ async function runTests() {
     assert.ok(res.body.analise.engine.includes("Google Gemini (gemini-2.5-flash)"), `Engine deve refletir Gemini. Obtido: ${res.body.analise.engine}`);
   }
 
-  // Teste 4: POST para post individual com Anthropic Claude
+  try {
+    // Teste 4: post sem comentário coletado NÃO é analisado.
+    //
+    // Antes, a API inventava oito comentários de eleitor e mandava o modelo analisar
+    // aquilo — o termômetro de apoio saía com número, calculado sobre texto que
+    // ninguém escreveu. É a invariante 13 na forma mais cara: um número convincente
+    // no lugar de "não há dado".
+    {
+      const rede = simularRede(rotasPostAdversario([]));
+      const res = createMockRes();
+      await handler(pedidoDePost("post-sem-comentario"), res);
+      assert.equal(res.body.ok, false, "post sem comentário foi analisado mesmo assim");
+      assert.equal(res.body.analise, undefined, "a resposta trouxe uma análise sem comentário nenhum");
+      assert.match(res.body.error, /coment/i, "o motivo da ausência tem de estar escrito");
+      assert.equal(rede.chamadasDeIA().length, 0,
+        "o modelo foi chamado sem comentário real — a análise sairia de texto inventado");
+    }
+
+    // Teste 5: o botão de post descobre de quem é o post.
+    //
+    // Antes, só a análise por conta sabia o papel; no botão de post a conta nunca era
+    // consultada e todo post de adversário recebia a análise escrita para a NOSSA
+    // candidatura ("como sanar as dúvidas da base").
+    {
+      const rede = simularRede([...rotasPostAdversario(["Cadê a proposta de transporte?"]),
+        iaResponde(ANALISE_VALIDA)]);
+      const res = createMockRes();
+      await handler(pedidoDePost("post-rival-geral"), res);
+      assert.equal(res.body.ok, true, `análise de post de adversário falhou: ${res.body.error}`);
+      const sistema = rede.chamadasDeIA()[0].body.messages[0].content;
+      assert.ok(sistema.includes("ADVERSÁRIO"), "post de adversário recebeu a instrução de titular");
+      assert.ok(!sistema.includes("candidatura TITULAR"), "post de adversário tratado como nosso");
+    }
+
+    // Teste 6: no bloco "Sob ataque" o adversário recebe "O que esse ataque revela".
+    {
+      const rede = simularRede([...rotasPostAdversario(["Isso é mentira, cadê o metrô prometido?"]),
+        iaResponde(ANALISE_VALIDA)]);
+      const res = createMockRes();
+      await handler(pedidoDePost("post-rival-ataque", { modo: "ataque" }), res);
+      assert.equal(res.body.ok, true, `modo ataque falhou: ${res.body.error}`);
+      assert.equal(res.body.chave, "ataque:post-rival-ataque",
+        "o modo ataque tem cache próprio — senão devolveria a análise geral do mesmo post");
+      const sistema = rede.chamadasDeIA()[0].body.messages[0].content;
+      assert.equal(sistema, montarPromptAtaqueAdversario("Rival da Silva"),
+        "o modo ataque não usou a instrução propositiva");
+      const usuario = rede.chamadasDeIA()[0].body.messages[1].content;
+      assert.ok(usuario.includes("cadê o metrô"), "o modelo tem de receber os comentários reais do post");
+    }
+
+    // Teste 7: modelo fora do ar no caminho por post devolve ausência, não contingência.
+    //
+    // O diagnóstico de contingência é um termômetro com percentuais fixos ("68% de
+    // apoio") apresentado como análise. Num post sob ataque, isso seria dizer que a
+    // base está tranquila exatamente quando ela pode não estar.
+    {
+      const rede = simularRede([...rotasPostAdversario(["Comentário real"]),
+        ["api.openai.com", { status: 500, body: { error: "fora do ar" } }]]);
+      const res = createMockRes();
+      await handler(pedidoDePost("post-ia-fora"), res);
+      assert.equal(res.body.ok, false, "falha do modelo virou análise inventada");
+      assert.equal(res.body.analise, undefined, "a resposta trouxe termômetro sem análise real");
+      assert.ok(!JSON.stringify(res.body).includes("apoio_pct"),
+        "percentual de apoio apareceu numa resposta de falha");
+      assert.equal(rede.chamadasDeIA().length, 1);
+    }
+  } finally {
+    globalThis.fetch = fetchReal;
+  }
+
+  // Teste 8: a instrução do bloco de adversários não pede contra-ataque.
   {
-    const req = {
-      method: "POST",
-      body: {
-        postId: "post-teste-123",
-        forcar: true,
-        provider: "anthropic",
-        model: "claude-3-5-sonnet-20241022",
-        userKey: "sk-ant-fake-key-para-teste"
-      }
-    };
-    const res = createMockRes();
-    await handler(req, res);
-    assert.equal(res.statusCode, 200, "POST individual deve retornar 200");
-    assert.equal(res.body.ok, true);
-    assert.ok(res.body.analise.engine.includes("Anthropic Claude (claude-3-5-sonnet-20241022)"), `Engine deve refletir Anthropic. Obtido: ${res.body.analise.engine}`);
+    const p = montarPromptAtaqueAdversario("Rival da Silva");
+    assert.ok(!/DIRETRIZ TÁTICA DE CONTRA-ATAQUE/i.test(p), "a instrução ainda pede contra-ataque");
+    assert.ok(!/explorar flancos/i.test(p), "a instrução ainda manda explorar flancos");
+    assert.ok(/o que esse ataque revela/i.test(p), "a pergunta central sumiu da instrução");
+    assert.ok(/Proibido/.test(p) && /repetir, reforçar, compartilhar/.test(p),
+      "a proibição de amplificar a acusação tem de estar escrita");
+    assert.ok(/comentar, responder ou interagir no post do adversário/.test(p),
+      "a proibição de agir no post do adversário tem de estar escrita");
+    assert.ok(/"respostas_recomendadas" é SEMPRE uma lista vazia/.test(p));
+    assert.ok(p.includes("Rival da Silva"));
   }
 
   console.log("✓ Todos os testes de api/analisar-comentarios-ia.js passaram com sucesso!");
