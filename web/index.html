@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Monitor de Engajamento Eleitoral — War Room</title>
-  <link rel="stylesheet" href="./style.css?v=3.5">
+  <link rel="stylesheet" href="./style.css?v=3.7">
   <script>
     (function() {
       var t = localStorage.getItem("eleitoral_theme") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
@@ -1876,7 +1876,7 @@ function configurarDemonstracaoIA() {
 
     resultBox.innerHTML = `
       <div style="display:flex; flex-direction:column; align-items:center; gap:0.5rem;">
-        <span style="color:var(--brand-blue);">${ICONS.refresh}</span>
+        <span style="color:var(--tinta-azul);">${ICONS.refresh}</span>
         <span style="font-size:0.85rem; color:var(--text-secondary);">Processando rubrica política com ${esc(cfg.provider.toUpperCase())}…</span>
       </div>
     `;
@@ -2312,7 +2312,7 @@ function configurarAbasEMapa(alvo) {
 
       painelFazer.innerHTML = `
         <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:1.75rem 1rem; text-align:center; gap:0.6rem; min-height:160px;">
-          <span style="color:var(--brand-blue); display:flex;">${ICONS.refresh || '🔄'}</span>
+          <span style="color:var(--tinta-azul); display:flex;">${ICONS.refresh || '🔄'}</span>
           <span style="font-size:0.8rem; font-weight:700; color:var(--text-primary);">
             Analisando comentários de ${esc(nomeCandidato)} com ${esc(labelMotor)}…
           </span>
