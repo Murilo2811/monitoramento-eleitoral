@@ -2512,7 +2512,8 @@ const METADADOS_TSE_MAP = {
   "tabata amaral": { partido: "PSB", numero: "4040", situacao: "DEFERIDO", avatar: "/public/avatars/sq_250002539435.jpg" },
   "kim kataguiri": { partido: "MISSÃO", numero: "1414", situacao: "DEFERIDO", avatar: "/public/avatars/sq_250002546642.jpg" },
   "guilherme boulos": { partido: "PSOL", numero: "5010", situacao: "DEFERIDO", avatar: "/public/avatars/sq_250001613761.jpg" },
-  "lucas pavanato": { partido: "PL", numero: "22022", situacao: "DEFERIDO", avatar: "/public/avatars/sq_250001973467.jpg" }
+  "lucas pavanato": { partido: "PL", numero: "22022", situacao: "DEFERIDO", avatar: "/public/avatars/sq_250001973467.jpg" },
+  "babi mendes": { partido: "PL", numero: "2206", situacao: "DEFERIDO", avatar: "/public/avatars/sq_250002535932.jpg" }
 };
 
 function renderizarVitrineCandidatos(contas, ranking, campanhaData) {
@@ -2527,6 +2528,7 @@ function renderizarVitrineCandidatos(contas, ranking, campanhaData) {
     const chave = c.display_name || c.handle;
     const nomeNorm = String(chave || "").toLowerCase().trim();
     const tseInfo = METADADOS_TSE_MAP[nomeNorm] || {};
+    const avatarSq = c.sq_candidato ? `/public/avatars/sq_${c.sq_candidato}.jpg` : null;
 
     if (!porPessoa.has(chave)) {
       porPessoa.set(chave, {
@@ -2537,13 +2539,13 @@ function renderizarVitrineCandidatos(contas, ranking, campanhaData) {
         partido: c.partido || tseInfo.partido || null,
         numero_urna: c.numero_urna || tseInfo.numero || null,
         situacao_candidatura: c.situacao_candidatura || tseInfo.situacao || "DEFERIDO",
-        avatar_url: c.avatar_url || tseInfo.avatar || null
+        avatar_url: c.avatar_url || avatarSq || tseInfo.avatar || null
       });
     }
     const p = porPessoa.get(chave);
     p.redes.push(c.network);
-    if (!p.avatar_url && (c.avatar_url || tseInfo.avatar)) {
-      p.avatar_url = c.avatar_url || tseInfo.avatar;
+    if (!p.avatar_url && (c.avatar_url || avatarSq || tseInfo.avatar)) {
+      p.avatar_url = c.avatar_url || avatarSq || tseInfo.avatar;
     }
     if (!p.partido && (c.partido || tseInfo.partido)) p.partido = c.partido || tseInfo.partido;
     if (!p.numero_urna && (c.numero_urna || tseInfo.numero)) p.numero_urna = c.numero_urna || tseInfo.numero;
