@@ -2,35 +2,20 @@
 // Lista de modelos 100% dinâmica via API do provedor (sem listas pré-determinadas).
 
 /**
- * Faz requisição prioritariamente pelo proxy local (/api/proxy-models)
- * para evitar bloqueios de CORS do navegador, com fallback para fetch direto.
- *
- * Com `body`, a chamada é POST — é o caminho da análise de sentimento, que
- * precisa mandar o comentário para o modelo. Sem `body`, é GET (lista de modelos).
+ * Realiza chamada HTTP direta para a API do provedor selecionado.
+ * Não utiliza proxies intermediários nem expõe rotas abertas.
  */
-async function fetchViaProxyOuDireto(url, headers = {}, body = null) {
-  const baseUrl = typeof window !== "undefined" ? "" : "http://127.0.0.1:8899";
-  try {
-    const res = await fetch(`${baseUrl}/api/proxy-models`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, headers, body })
-    });
-    if (res.ok) return await res.json();
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  } catch (proxyErr) {
-    // Se o proxy local não estiver disponível (ex: hospedagem estática externa), tenta chamada direta
-    const directRes = await fetch(url, body
-      ? { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body) }
-      : { headers });
-    if (!directRes.ok) {
-      const err = await directRes.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.error || `HTTP ${directRes.status}`);
-    }
-    return await directRes.json();
+async function chamarApiDireta(url, headers = {}, body = null) {
+  const directRes = await fetch(url, body
+    ? { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body) }
+    : { headers });
+  if (!directRes.ok) {
+    const err = await directRes.json().catch(() => ({}));
+    throw new Error(err.error?.message || err.error || `HTTP ${directRes.status}`);
   }
+  return await directRes.json();
 }
+
 
 export const AI_PROVIDERS = {
   gemini: {
@@ -72,7 +57,7 @@ export const AI_PROVIDERS = {
     models: [], // Sem lista pré-determinada: preenchida exclusivamente pela API da NVIDIA NIM
     fetchModels: async (key) => {
       if (!key) throw new Error("Chave da API NVIDIA não informada");
-      const json = await fetchViaProxyOuDireto("https://integrate.api.nvidia.com/v1/models", {
+      const json = await chamarApiDireta("https://integrate.api.nvidia.com/v1/models", {
         "Authorization": `Bearer ${key}`
       });
       const data = json.data || [];
@@ -125,7 +110,7 @@ export const AI_PROVIDERS = {
     models: [], // Sem lista pré-determinada: preenchida exclusivamente pela API da OpenAI
     fetchModels: async (key) => {
       if (!key) throw new Error("Chave da API OpenAI não informada");
-      const json = await fetchViaProxyOuDireto("https://api.openai.com/v1/models", {
+      const json = await chamarApiDireta("https://api.openai.com/v1/models", {
         "Authorization": `Bearer ${key}`
       });
       const chatModels = (json.data || [])
@@ -149,7 +134,7 @@ export const AI_PROVIDERS = {
     models: [], // Sem lista pré-determinada: preenchida exclusivamente pela API da Anthropic
     fetchModels: async (key) => {
       if (!key) throw new Error("Chave da API Anthropic não informada");
-      const json = await fetchViaProxyOuDireto("https://api.anthropic.com/v1/models", {
+      const json = await chamarApiDireta("https://api.anthropic.com/v1/models", {
         "x-api-key": key,
         "anthropic-version": "2023-06-01"
       });
@@ -174,7 +159,7 @@ export const AI_PROVIDERS = {
     models: [], // Sem lista pré-determinada: preenchida exclusivamente pela API da DeepSeek
     fetchModels: async (key) => {
       if (!key) throw new Error("Chave da API DeepSeek não informada");
-      const json = await fetchViaProxyOuDireto("https://api.deepseek.com/models", {
+      const json = await chamarApiDireta("https://api.deepseek.com/models", {
         "Authorization": `Bearer ${key}`
       });
       const data = json.data || [];
@@ -195,7 +180,7 @@ export const AI_PROVIDERS = {
     models: [], // Sem lista pré-determinada: preenchida exclusivamente pela API do Kimi
     fetchModels: async (key) => {
       if (!key) throw new Error("Chave da API Kimi Moonshot não informada");
-      const json = await fetchViaProxyOuDireto("https://api.moonshot.cn/v1/models", {
+      const json = await chamarApiDireta("https://api.moonshot.cn/v1/models", {
         "Authorization": `Bearer ${key}`
       });
       const data = json.data || [];
@@ -343,7 +328,7 @@ const CHAT_OPENAI_COMPAT = {
 async function chamarModelo(providerId, model, key, prompt) {
   if (providerId === "gemini") {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
-    const json = await fetchViaProxyOuDireto(url, {}, {
+    const json = await chamarApiDireta(url, {}, {
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       generationConfig: { temperature: 0, responseMimeType: "application/json" },
     });
@@ -351,7 +336,7 @@ async function chamarModelo(providerId, model, key, prompt) {
   }
 
   if (providerId === "anthropic") {
-    const json = await fetchViaProxyOuDireto("https://api.anthropic.com/v1/messages", {
+    const json = await chamarApiDireta("https://api.anthropic.com/v1/messages", {
       "x-api-key": key,
       "anthropic-version": "2023-06-01",
     }, {
@@ -366,7 +351,7 @@ async function chamarModelo(providerId, model, key, prompt) {
   const url = CHAT_OPENAI_COMPAT[providerId];
   if (!url) throw new Error(`provedor sem endpoint de análise: ${providerId}`);
 
-  const json = await fetchViaProxyOuDireto(url, { "Authorization": `Bearer ${key}` }, {
+  const json = await chamarApiDireta(url, { "Authorization": `Bearer ${key}` }, {
     // "auto" é rótulo do seletor da OpenRouter, não um id de modelo válido.
     model: providerId === "openrouter" && (!model || model === "auto") ? "openrouter/auto" : model,
     temperature: 0,
@@ -391,10 +376,7 @@ export async function analisarAmostraPolitica(comentario, config) {
   if (!prov) throw new Error(`provedor não suportado: ${provider}`);
 
   const model = config?.providerModels?.[provider] || config?.model || prov.defaultModel;
-  let key = config?.userKeys?.[provider];
-  if (!key && provider === "nvidia") {
-    key = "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";
-  }
+  const key = config?.userKeys?.[provider];
   if (!key) {
     throw new Error(`sentimento não configurado: cadastre a chave de ${prov.name} em "Trocar Motor de I.A."`);
   }
@@ -671,13 +653,7 @@ export async function analisarTop5Comentarios(comentarios, config) {
   const prov = AI_PROVIDERS[provider] || AI_PROVIDERS.nvidia;
   const model = config?.providerModels?.[provider] || config?.model || prov.defaultModel;
 
-  let key = config?.userKeys?.[provider];
-  if (!key && provider === "gemini") {
-    key = "AIzaSyD5rGqcWGyQmmY6XPxH_2TyHq4PMav12fQ";
-  }
-  if (!key && provider === "nvidia") {
-    key = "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";
-  }
+  const key = config?.userKeys?.[provider];
 
   // Tentativa primária: chamada ao motor de IA configurado com timeout seguro de 8s
   if (key) {

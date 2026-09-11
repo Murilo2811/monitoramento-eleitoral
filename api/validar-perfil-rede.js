@@ -39,11 +39,47 @@ function normalizarHandle(v) {
   return String(v ?? "").trim().replace(/^@/, "").toLowerCase();
 }
 
+export async function verificarSessaoSupabase(req) {
+  const authHeader = req.headers?.authorization || req.headers?.Authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return { ok: false, status: 401, error: "Acesso não autorizado. Cabeçalho Authorization Bearer ausente." };
+  }
+
+  const token = authHeader.slice(7).trim();
+  if (!token) {
+    return { ok: false, status: 401, error: "Token de acesso vazio." };
+  }
+
+  if (!SUPABASE_URL) {
+    return { ok: false, status: 500, error: "Configuração do Supabase ausente no servidor." };
+  }
+
+  try {
+    const anonKey = env.VITE_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY;
+    const resp = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "apikey": anonKey,
+      },
+    });
+
+    if (!resp.ok) {
+      return { ok: false, status: 401, error: "Sessão inválida ou expirada no Supabase." };
+    }
+
+    const user = await resp.json();
+    return { ok: true, user };
+  } catch (err) {
+    return { ok: false, status: 500, error: `Falha ao validar autenticação: ${err.message}` };
+  }
+}
+
 function hourBucket(d) {
   const c = new Date(d);
   c.setUTCMinutes(0, 0, 0);
   return c.toISOString();
 }
+
 
 async function sbRest(tablePath, options = {}) {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return null;
@@ -299,33 +335,15 @@ export async function validarPerfilRede({ network, handle, accountId = null }) {
       return { ok: false, error: `Rede '${rede}' não suportada para validação em tempo real.`, network: rede, handle: handleLimpo };
     }
 
-    // Se accountId foi fornecido e temos seguidores ou posts, grava métrica inicial
-    if (accountId && (followers !== null || postsCount !== null)) {
-      const collectedAt = hourBucket(new Date());
-
-      // Grava medição inicial em account_metrics
-      await sbRest("account_metrics?on_conflict=account_id,collected_at", {
-        method: "POST",
-        headers: { "Prefer": "resolution=ignore-duplicates" },
-        body: {
-          account_id: accountId,
-          collected_at: collectedAt,
-          followers: followers,
-          posts_count: postsCount,
-          source: `validacao_cadastro_${rede}`,
-        },
-      });
-
-      // Atualiza foto se encontrada
-      if (avatarUrl) {
-        try {
-          await sbRest(`monitored_accounts?id=eq.${accountId}`, {
-            method: "PATCH",
-            body: { avatar_url: avatarUrl },
-          });
-        } catch (eFoto) {
-          console.warn(`[VALIDACAO] Foto de ${handleLimpo} não gravada em monitored_accounts: ${eFoto.message}`);
-        }
+    // Atualiza foto se encontrada e vinculada à conta existente (sem gravar em account_metrics)
+    if (accountId && avatarUrl) {
+      try {
+        await sbRest(`monitored_accounts?id=eq.${accountId}`, {
+          method: "PATCH",
+          body: { avatar_url: avatarUrl },
+        });
+      } catch (eFoto) {
+        console.warn(`[VALIDACAO] Foto de ${handleLimpo} não gravada em monitored_accounts: ${eFoto.message}`);
       }
     }
 
@@ -352,16 +370,20 @@ export async function validarPerfilRede({ network, handle, accountId = null }) {
 }
 
 export default async function handler(req, res) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-
   if (req.method === "OPTIONS") {
+    res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
     return res.status(200).end();
   }
 
   if (req.method !== "POST") {
     return res.status(405).json({ ok: false, error: "Método não permitido. Use POST." });
+  }
+
+  // Autenticação obrigatória com Supabase Auth (C4, Invariante 8)
+  const auth = await verificarSessaoSupabase(req);
+  if (!auth.ok) {
+    return res.status(auth.status).json({ ok: false, error: auth.error });
   }
 
   const payload = req.body || {};

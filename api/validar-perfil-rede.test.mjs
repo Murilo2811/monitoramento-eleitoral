@@ -19,7 +19,20 @@ async function runTests() {
   // Teste 3: Normalização de handle
   const rHandle = await validarPerfilRede({ network: "invalida", handle: "  @MeuHandle_Teste  " });
   assert.equal(rHandle.handle, "meuhandle_teste");
-  console.log("✓ Teste 3: Normalização correta de @ e maiúsculas.");
+  // Teste 4: Rejeição de requisição sem token Bearer no handler
+  let statusRetornado = null;
+  let jsonRetornado = null;
+  const mockRes = {
+    status(s) { statusRetornado = s; return this; },
+    json(j) { jsonRetornado = j; return this; },
+    setHeader() {}
+  };
+
+  const handler = (await import("./validar-perfil-rede.js")).default;
+  await handler({ method: "POST", headers: {}, body: { network: "youtube", handle: "teste" } }, mockRes);
+  assert.equal(statusRetornado, 401, "Handler deve responder 401 sem token de autenticação");
+  assert.equal(jsonRetornado.ok, false);
+  console.log("✓ Teste 4: Handler rejeita com 401 requisições sem login.");
 
   console.log("✓ Todos os testes de api/validar-perfil-rede.js passaram com sucesso!");
 }

@@ -34,6 +34,95 @@ export function calcularSobAtaque(postsLatest, { minComentarios = 10, fator = 3 
     .sort((a, b) => b.razao - a.razao);
 }
 
+// Mínimo de posts medidos de um perfil (conta + rede) para existir "o normal dele".
+// Com três posts, a mediana é o do meio de três números — e "3x o normal" sobre
+// isso é uma frase precisa apoiada em quase nada.
+export const MIN_POSTS_PARA_REGUA_DE_ATAQUE = 4;
+
+/**
+ * "Sob ataque agora", separado entre nossa campanha e adversários.
+ *
+ * A diferença para `calcularSobAtaque` é a régua. Aquela compara cada post com a
+ * mediana do conjunto inteiro — YouTube com Instagram, nosso com adversário. Isso
+ * erra nos dois sentidos: a conta que sempre recebe muito comentário por curtida
+ * parece sob ataque o tempo todo, e a conta pequena que está de fato apanhando some
+ * dentro da mediana das grandes. Aqui cada post é comparado com o normal do PRÓPRIO
+ * perfil, na MESMA rede. É a invariante 12 aplicada ao alerta: régua só entre o que
+ * é comparável, e o que mais é comparável a um post é a própria conta.
+ *
+ * Nosso e adversário saem separados porque querem dizer o contrário: post nosso sob
+ * ataque é crise, post de adversário sob ataque é informação. Misturar os dois numa
+ * lista obriga quem lê a clicar para descobrir se tem de agir.
+ *
+ * Perfil sem régua (menos de MIN_POSTS_PARA_REGUA_DE_ATAQUE posts medidos) fica fora
+ * do cálculo e é CONTADO: a tela diz quantos ficaram de fora, em vez de deixar o
+ * leitor supor que foram avaliados e estão tranquilos (inv. 13).
+ */
+export function calcularSobAtaquePorConta(
+  posts,
+  contas,
+  { minComentarios = 10, fator = 3, minPosts = MIN_POSTS_PARA_REGUA_DE_ATAQUE } = {},
+) {
+  const papel = new Map((contas ?? []).map((c) => [c.id, c.role]));
+
+  // Post sem curtida medida ou sem comentário medido não tem razão: não entra nem na
+  // régua nem no alerta. Zero curtida também fica de fora — divisão por zero não é
+  // um ataque infinito, é um post que ainda não foi visto.
+  const porPerfil = new Map();
+  for (const p of posts ?? []) {
+    if (!papel.has(p.account_id)) continue;
+    if (p.likes === null || p.likes === undefined || !(Number(p.likes) > 0)) continue;
+    if (p.comments === null || p.comments === undefined) continue;
+    const chave = `${p.account_id}|${p.network}`;
+    if (!porPerfil.has(chave)) porPerfil.set(chave, []);
+    porPerfil.get(chave).push({ ...p, razao: Number(p.comments) / Number(p.likes) });
+  }
+
+  const nossos = [];
+  const adversarios = [];
+  let perfisSemRegua = 0;
+
+  for (const lista of porPerfil.values()) {
+    if (lista.length < minPosts) { perfisSemRegua += 1; continue; }
+
+    const r = lista.map((p) => p.razao).sort((a, b) => a - b);
+    const meio = Math.floor(r.length / 2);
+    const mediana = r.length % 2 ? r[meio] : (r[meio - 1] + r[meio]) / 2;
+    if (!(mediana > 0)) { perfisSemRegua += 1; continue; }
+
+    for (const p of lista) {
+      if (Number(p.comments) < minComentarios || p.razao < mediana * fator) continue;
+      const item = { ...p, medianaDoPerfil: mediana, vezesONormal: p.razao / mediana };
+      (papel.get(p.account_id) === "proprio" ? nossos : adversarios).push(item);
+    }
+  }
+
+  const maisGravePrimeiro = (a, b) => b.vezesONormal - a.vezesONormal;
+  return {
+    nossos: nossos.sort(maisGravePrimeiro),
+    adversarios: adversarios.sort(maisGravePrimeiro),
+    perfisSemRegua,
+    perfisAvaliados: porPerfil.size - perfisSemRegua,
+  };
+}
+
+/**
+ * "publicado há 3 dias". A seção não tem limite de idade (decisão do dono), então a
+ * idade tem de estar escrita: é o que impede um post de semanas atrás de passar por
+ * urgência embaixo de um título que diz "agora".
+ */
+export function idadeDoPost(iso, agora = Date.now()) {
+  if (!iso) return null;
+  const horas = (agora - new Date(iso).getTime()) / 3_600_000;
+  if (!Number.isFinite(horas) || horas < 0) return null;
+  if (horas < 1) return "há menos de 1 hora";
+  if (horas < 48) {
+    const h = Math.floor(horas);
+    return `há ${h} ${h === 1 ? "hora" : "horas"}`;
+  }
+  return `há ${Math.floor(horas / 24)} dias`;
+}
+
 // Qual das duas telas mostrar. Separada para poder ser testada sozinha: é a
 // decisão que faz a tela ser híbrida, e ela precisa ser previsível.
 export function modoDaTela(diasDeSerie, temRanking) {
@@ -564,3 +653,173 @@ export function calcularEficienciaFormato(formatos = [], network = "") {
     badge: "⚖️ Rendimento Equivalente"
   };
 }
+
+// ============================================================
+// DICIONÁRIO DE EXPLICAÇÕES E BOTÃO "SAIBA MAIS" (Linguagem Acessível)
+// ============================================================
+export const TEXTOS_SAIBA_MAIS = {
+  saude_coleta: {
+    titulo: "Saúde das Coletas",
+    oQueMostra: "Mostra se o sistema conseguiu buscar as informações mais recentes das redes sociais nas últimas horas.",
+    paraQueServe: "Garante que você está olhando para números atualizados da eleição hoje, e não para dados velhos."
+  },
+  vitrine_candidatos: {
+    titulo: "Candidatos Monitorados",
+    oQueMostra: "Um resumo rápido de cada candidato na disputa, com número de seguidores e volume de publicações.",
+    paraQueServe: "Permite comparar de imediato o tamanho da presença digital de cada candidato na eleição."
+  },
+  termometro_executivo: {
+    titulo: "Termômetro da Campanha",
+    oQueMostra: "Mostra a 'temperatura' da sua campanha (fria, morna ou fervendo) com base na reação do público aos seus posts.",
+    paraQueServe: "Serve para saber de bater o olho se as pessoas estão engajadas ou se a campanha precisa de novo fôlego."
+  },
+  sob_ataque: {
+    titulo: "Sob Ataque Agora",
+    oQueMostra: "Posts recebendo muito mais comentário por curtida do que o normal da própria conta, na mesma rede — o sinal mais rápido de que um post virou alvo. Os nossos aparecem primeiro, separados dos adversários. Mede volume de comentário, não se ele é contra: o sentimento vem logo abaixo de cada post.",
+    paraQueServe: "No nosso post é crise: abra os comentários originais e decida se esclarece, aciona o jurídico ou deixa esfriar. No do adversário é informação: mostra o tema em que ele está apanhando, para a campanha propor sobre ele — nunca para repetir a acusação. É indício, não veredito."
+  },
+  taxas_mobilizacao_vaidade: {
+    titulo: "Mobilização vs. Vaidade",
+    oQueMostra: "Separa comentários e compartilhamentos reais (mobilização) de curtidas automáticas e superficiais (vaidade).",
+    paraQueServe: "Evita que a equipe seja enganada por números inflados. Mostra quem realmente tem eleitores engajados."
+  },
+  top_comentarios: {
+    titulo: "O que o Povo está Falando",
+    oQueMostra: "A inteligência artificial lê os comentários nos vídeos e resume se o público está elogiando, criticando ou cobrando.",
+    paraQueServe: "Ajuda você a entender o sentimento do eleitor sem precisar ler manualmente centenas de mensagens."
+  },
+  confronto_desempenho: {
+    titulo: "Confronto Direto",
+    oQueMostra: "Coloca a sua campanha lado a lado com qualquer adversário para comparar seguidores, posts e engajamento.",
+    paraQueServe: "Mostra exatamente onde o concorrente está crescendo e onde a sua campanha tem vantagem para explorar."
+  },
+  share_of_voice: {
+    titulo: "Fatia da Conversa (Share of Voice)",
+    oQueMostra: "Gráfico que mostra qual candidato está dominando os assuntos e atraindo mais atenção na internet.",
+    paraQueServe: "Quem tem a maior fatia dita a pauta da eleição. Se a sua fatia estiver baixa, é hora de lançar pautas mais fortes."
+  },
+  rendimento_formato: {
+    titulo: "Rendimento por Formato",
+    oQueMostra: "Mostra qual tipo de conteúdo dá mais engajamento: vídeos curtos (Reels/Shorts), fotos ou vídeos longos.",
+    paraQueServe: "Orienta a equipe de mídia a produzir o formato que mais traz eleitores, economizando tempo e dinheiro."
+  },
+  analise_regional: {
+    titulo: "Força nas Regiões / Cidades",
+    oQueMostra: "Mapeia em quais bairros ou cidades a sua campanha tem mais apoio e onde a oposição está mais presente.",
+    paraQueServe: "Ajuda a planejar visitas de rua, caminhadas, comícios e onde focar os anúncios de internet."
+  },
+  diretrizes_taticas: {
+    titulo: "Recomendações Táticas da IA",
+    oQueMostra: "A inteligência artificial analisa os dados do dia e sugere temas e tom de voz para os próximos discursos.",
+    paraQueServe: "Funciona como um consultor 24h, dando ideias práticas para responder aos adversários e atrair eleitores."
+  },
+  desempenho_conteudo: {
+    titulo: "Mapa de Sucesso dos Posts",
+    oQueMostra: "Gráfico onde cada ponto é um post. Pontos mais altos ou destacados são os que explodiram em engajamento.",
+    paraQueServe: "Ajuda a identificar os posts que deram muito certo para repetir a fórmula nos próximos dias."
+  },
+  galeria_publicacoes: {
+    titulo: "Últimos Posts e Sentimento",
+    oQueMostra: "Lista das publicações mais recentes com a reação do público indicada por cores (positivo, neutro ou negativo).",
+    paraQueServe: "Permite vigiar o que os adversários estão postando em tempo real e acompanhar a reação aos seus vídeos."
+  },
+  relatorio_resumo_executivo: {
+    titulo: "Resumo Executivo do Período",
+    oQueMostra: "Síntese dos números e destaques mais importantes da campanha para a liderança.",
+    paraQueServe: "Permite tomar decisões estratégicas rápidas durante reuniões de alinhamento com a equipe."
+  },
+  relatorio_posicao_disputa: {
+    titulo: "Posição e Equilíbrio da Disputa",
+    oQueMostra: "Comparativo consolidado do alcance e da força de cada candidato perante o páreo.",
+    paraQueServe: "Mede se as ações da semana passada aumentaram a distância contra os concorrentes."
+  },
+  relatorio_conteudos: {
+    titulo: "O que Rendeu e o que Não Rendeu",
+    oQueMostra: "Lista os melhores e piores conteúdos medidos comparados com a média normal da conta.",
+    paraQueServe: "Entender quais temas conectaram com o público e quais postagens floparam e devem ser evitadas."
+  },
+  relatorio_fatia: {
+    titulo: "Fatia da Conversa Consolidada",
+    oQueMostra: "Distribuição percentual da atenção do eleitorado entre todos os concorrentes medidos.",
+    paraQueServe: "Saber quem teve maior presença nas redes no período e se nossa campanha está ganhando espaço."
+  },
+  relatorio_formato: {
+    titulo: "Eficiência dos Formatos",
+    oQueMostra: "Comparação de rendimento entre formatos (vídeos curtos, fotos, carrosséis) no período.",
+    paraQueServe: "Definir a meta de produção audiovisual da semana com base no formato campeão."
+  },
+  relatorio_clima_opiniao: {
+    titulo: "Sentimento Geral do Eleitorado",
+    oQueMostra: "Divisão geral entre elogios, neutralidade e críticas recebidas nas redes.",
+    paraQueServe: "Detecta desgaste de imagem e rejeição antes que apareçam em pesquisas eleitorais."
+  },
+  relatorio_saude: {
+    titulo: "Registro de Confiabilidade da Coleta",
+    oQueMostra: "Histórico de estabilidade das coletas de dados durante a geração deste relatório.",
+    paraQueServe: "Garante transparência sobre a precisão e integridade dos números apurados."
+  },
+  cadastro_campanha: {
+    titulo: "A Sua Campanha",
+    oQueMostra: "Identificação oficial do candidato titular contratante e suas informações eleitorais.",
+    paraQueServe: "Define o ponto de referência principal da plataforma para todas as comparações e gráficos."
+  },
+  cadastro_concorrentes: {
+    titulo: "Cadastro de Concorrentes",
+    oQueMostra: "Perfis das redes sociais dos adversários que devem ser vigiados pelo sistema.",
+    paraQueServe: "Alimenta os robôs de coleta com as contas que precisam ser monitoradas diariamente."
+  },
+  cadastro_arquivados: {
+    titulo: "Candidatos Arquivados",
+    oQueMostra: "Candidatos que desistiram ou saíram da eleição e foram pausados do monitoramento.",
+    paraQueServe: "Guarda o histórico sem poluir os gráficos atuais nem gastar recursos de coleta."
+  },
+  cadastro_ia_diretrizes: {
+    titulo: "Diretrizes e Tom de Voz da IA",
+    oQueMostra: "Informações sobre os valores, propostas e estilo de comunicação do candidato.",
+    paraQueServe: "Ensina a IA a gerar orientações táticas que combinem perfeitamente com a personalidade da campanha."
+  }
+};
+
+/**
+ * Renderiza um botão de "Saiba mais" discreto com Popover explicativo em 2 partes
+ * ("O que mostra" + "Para que serve") em linguagem acessível.
+ */
+export function renderizarBotaoSaibaMais(chave, customTitle = null, inlineStyle = "") {
+  const info = TEXTOS_SAIBA_MAIS[chave] || {
+    titulo: customTitle || "Saiba mais",
+    oQueMostra: "Informação detalhada sobre esta seção ou gráfico da plataforma.",
+    paraQueServe: "Ajuda na tomada de decisões e acompanhamento da campanha."
+  };
+
+  const id = "sm-" + Math.random().toString(36).slice(2, 9);
+  const tituloExibido = customTitle || info.titulo;
+
+  return `
+    <span class="saiba-mais-wrapper" style="${inlineStyle}">
+      <button type="button" class="btn-saiba-mais" data-saiba-mais-target="${id}" title="Saiba mais sobre ${esc(tituloExibido)}" aria-label="Saiba mais sobre ${esc(tituloExibido)}" aria-expanded="false">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+        <span class="saiba-mais-label">Saiba mais</span>
+      </button>
+      <div id="${id}" class="saiba-mais-popover" role="tooltip" aria-hidden="true">
+        <div class="saiba-mais-header">
+          <span class="saiba-mais-title">ℹ️ ${esc(tituloExibido)}</span>
+          <button type="button" class="saiba-mais-close" aria-label="Fechar explicação" title="Fechar">&times;</button>
+        </div>
+        <div class="saiba-mais-body">
+          <div class="saiba-mais-item">
+            <span class="saiba-mais-tag tag-mostra">💡 O que mostra</span>
+            <p class="saiba-mais-text">${esc(info.oQueMostra)}</p>
+          </div>
+          <div class="saiba-mais-item">
+            <span class="saiba-mais-tag tag-serve">🎯 Para que serve</span>
+            <p class="saiba-mais-text">${esc(info.paraQueServe)}</p>
+          </div>
+        </div>
+        <div class="saiba-mais-footer">
+          <button type="button" class="saiba-mais-btn-ok">Entendi</button>
+        </div>
+      </div>
+    </span>
+  `;
+}
+

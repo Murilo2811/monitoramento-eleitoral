@@ -18,7 +18,8 @@
 <script type="module">
 import {
   db, esc, num, taxa, horaSP, estaVelho,
-  ICONS, networkIcon, calcularTermometroExecutivo, exigirLogin, carregarDiasDeSerie, calcularSobAtaque,
+  ICONS, networkIcon, calcularTermometroExecutivo, exigirLogin, carregarDiasDeSerie,
+  calcularSobAtaquePorConta, idadeDoPost, horasAtras, MIN_POSTS_PARA_REGUA_DE_ATAQUE,
   organizarPorRede,
   QUADRANTE_CONFIG, pctTerritorio, carregarDadosRegionais, carregarMunicipiosRegiao,
   resumirSentimento, compararArranque,
@@ -27,8 +28,10 @@ import {
   AI_PROVIDERS,
   analisarTop5Comentarios, carregarConfigIA, mostrarToast,
   carregarShareOfVoice, carregarRendimentoPorFormato, fraseDoDenominador,
-  rotuloFormatadoFormato, calcularEficienciaFormato
-} from "./shared.js?v=3.7";
+  rotuloFormatadoFormato, calcularEficienciaFormato,
+  renderizarBotaoSaibaMais, configurarSaibaMaisGlobal,
+  obterHeadersAutenticados
+} from "./shared.js?v=3.8";
 import { graficoBarras, graficoColunas, corDeCalor, fmtTaxa, fmtInteiro } from "./graficos.js?v=1.1";
 
 exigirLogin(async (alvo) => {
@@ -136,7 +139,7 @@ exigirLogin(async (alvo) => {
   alvo.innerHTML = `
     ${renderizarAlertaSaude(saude.data, contas)}
     ${renderizarVitrineCandidatos(contas, rankingNorm, campanhaData)}
-    ${renderizarTermometroExecutivo(rankingNorm, contas, saude.data, diasDeSerie, posts.data)}
+    ${renderizarTermometroExecutivo(rankingNorm, contas, saude.data, diasDeSerie, posts.data, legendas, sentimentos, comentariosPorPost)}
     ${renderizarSecaoTop5Comentarios()}
     ${renderizarSeletorConfronto(rankingNorm, contas)}
     ${renderizarShareOfVoice(blocosSovFiltrados)}
@@ -201,7 +204,7 @@ function renderizarShareOfVoice(blocos) {
   return `
     <section>
       <div class="section-head">
-        <h3 class="section-title">${ICONS.barChart} Fatia da Conversa</h3>
+        <h3 class="section-title">${ICONS.barChart} Fatia da Conversa ${renderizarBotaoSaibaMais("share_of_voice")}</h3>
       </div>
       ${corpo || `<p style="color:var(--text-muted); font-size:0.85rem;">
           Nenhuma rede tem duas contas medidas no mesmo porte — sem isso nao existe fatia para calcular.
@@ -232,7 +235,7 @@ function renderizarRendimentoPorFormato(blocos, contas = [], ranking = []) {
     return `
       <section>
         <div class="section-head">
-          <h3 class="section-title">${ICONS.barChart} Rendimento por Formato</h3>
+          <h3 class="section-title">${ICONS.barChart} Rendimento por Formato ${renderizarBotaoSaibaMais("rendimento_formato")}</h3>
         </div>
         <div class="account-card" style="padding:1.5rem; text-align:center; color:var(--text-muted); font-size:0.85rem;">
           <p style="margin:0 0 0.5rem; color:var(--text-secondary); font-weight:600;">
@@ -309,7 +312,7 @@ function renderizarRendimentoPorFormato(blocos, contas = [], ranking = []) {
   return `
     <section>
       <div class="section-head">
-        <h3 class="section-title">${ICONS.barChart} Rendimento por Formato</h3>
+        <h3 class="section-title">${ICONS.barChart} Rendimento por Formato ${renderizarBotaoSaibaMais("rendimento_formato")}</h3>
       </div>
       <p style="color:var(--text-muted); font-size:0.8rem; margin:-0.25rem 0 0.85rem;">
         Mediana de interações (curtidas + comentários) por post nos últimos 90 dias. Comparável
@@ -334,6 +337,7 @@ function renderizarAlertaSaude(saude, contas) {
       <div class="health-alert-content">
         <span style="color:var(--status-danger); display:flex;">${ICONS.alert}</span>
         <span>Atenção: Coleta com falha consecutiva em <strong>${esc(quebradas.map((q) => q.network).join(", "))}</strong>. Dados podem estar desatualizados há mais de um ciclo.</span>
+        ${renderizarBotaoSaibaMais("saude_coleta")}
       </div>
       <a href="./cadastro.html" class="btn-ghost" style="text-decoration:none; color:var(--status-danger); border-color:rgba(239,68,68,0.4);">
         Verificar
@@ -343,11 +347,10 @@ function renderizarAlertaSaude(saude, contas) {
 }
 
 // ---------------------------------------------------------------- Termômetro Executivo (Primeiros 30s)
-function renderizarTermometroExecutivo(ranking, contas, saude, diasDeSerie, postsLatest) {
+function renderizarTermometroExecutivo(ranking, contas, saude, diasDeSerie, postsLatest, legendas, sentimentos, comentariosPorPost) {
   const termometro = calcularTermometroExecutivo(ranking, { diasDeSerie });
   const proprio = termometro.proprio;
   const retaFinal = termometro.modo === "reta_final";
-  const sobAtaque = retaFinal ? calcularSobAtaque(postsLatest) : [];
   const redesAtivas = new Set((contas ?? []).filter((c) => c.active).map((c) => c.network));
   const redesQuebradas = (saude ?? [])
     .filter((s) => redesAtivas.has(s.network) && s.consecutive_failures >= 2).length;
@@ -366,7 +369,7 @@ function renderizarTermometroExecutivo(ranking, contas, saude, diasDeSerie, post
       <div class="brief-header">
         <div class="brief-meta">
           <span class="brief-tag">${retaFinal ? "MONITORAMENTO DE RETA FINAL" : "SÍNTESE EXECUTIVA DA SEMANA"}</span>
-          <h2 class="brief-headline">${esc(termometro.headline)}</h2>
+          <h2 class="brief-headline">${esc(termometro.headline)} ${renderizarBotaoSaibaMais("termometro_executivo")}</h2>
           <p class="brief-narrative">${esc(termometro.narrativa)}</p>
         </div>
         <div class="brief-stamp">
@@ -377,7 +380,7 @@ function renderizarTermometroExecutivo(ranking, contas, saude, diasDeSerie, post
       <div class="kpi-grid">
         <div class="kpi-card">
           <div class="kpi-header">
-            <span class="kpi-title">Mobilização (Nossa Campanha)</span>
+            <span class="kpi-title">Mobilização (Nossa Campanha) ${renderizarBotaoSaibaMais("taxas_mobilizacao_vaidade", "Taxa de Mobilização")}</span>
             <span class="kpi-icon">${ICONS.flame}</span>
           </div>
           <div class="kpi-value-block">
@@ -389,7 +392,7 @@ function renderizarTermometroExecutivo(ranking, contas, saude, diasDeSerie, post
 
         <div class="kpi-card">
           <div class="kpi-header">
-            <span class="kpi-title">Taxa de Vaidade (Nossa Campanha)</span>
+            <span class="kpi-title">Taxa de Vaidade (Nossa Campanha) ${renderizarBotaoSaibaMais("taxas_mobilizacao_vaidade", "Taxa de Vaidade")}</span>
             <span class="kpi-icon">${ICONS.barChart}</span>
           </div>
           <div class="kpi-value-block">
@@ -427,37 +430,128 @@ function renderizarTermometroExecutivo(ranking, contas, saude, diasDeSerie, post
         </div>
       </div>
 
-      ${!retaFinal ? "" : `
-      <div class="reta-final-bloco">
-        <h3 class="section-title" style="margin-top:1.25rem;">${ICONS.flame} Sob ataque agora</h3>
-        ${sobAtaque.length === 0 ? `
-          <p class="brief-narrative">
-            Nenhum post com proporção de comentários por curtida acima do normal.
-            ${(postsLatest ?? []).length < 4
-              ? "Ainda há poucas publicações medidas para calcular o que é normal nesta conta."
-              : "Isso é uma leitura, não ausência de dado."}
-          </p>
-        ` : `
-          <p class="brief-narrative">
-            ${sobAtaque.length} ${sobAtaque.length === 1 ? "publicação está recebendo" : "publicações estão recebendo"}
-            proporcionalmente muito mais comentário do que curtida — a assinatura de post sob ataque.
-            É indício, não veredito: abra o original antes de agir.
-          </p>
-          <ul class="reta-final-lista">
-            ${sobAtaque.slice(0, 5).map((p) => `
-              <li>
-                <a href="${esc(p.url ?? "#")}" target="_blank" rel="noopener noreferrer">
-                  ${networkIcon(p.network)} ${esc(horaSP(p.published_at) ?? "sem data")}
-                </a>
-                <span>${num(p.comments)} comentários / ${num(p.likes)} curtidas</span>
-              </li>
-            `).join("")}
-          </ul>
-        `}
-      </div>
-      `}
+      ${renderizarSobAtaque(postsLatest, contas, legendas, sentimentos, comentariosPorPost)}
     </section>
   `;
+}
+
+// ---------------------------------------------------------------- Sob ataque agora
+//
+// Sempre visível, nos dois modos. A seção nasceu para ocupar o lugar do veredito
+// enquanto a série era curta, e sumia quando ela amadurecia — ou seja, nos últimos
+// dias antes da eleição. Mas ataque não é tapa-buraco: é o sinal mais rápido que o
+// sistema produz. Aparece em horas; o veredito leva uma semana.
+//
+// Dois blocos, porque querem dizer o contrário: post nosso sob ataque é crise, post
+// de adversário sob ataque é informação. A régua de cada post é o normal da própria
+// conta na mesma rede (calcularSobAtaquePorConta), nunca a mediana de todo mundo.
+const MAX_POR_BLOCO_SOB_ATAQUE = 5;
+const HORAS_PARA_IDADE_EM_ALERTA = 72;
+
+function renderizarSobAtaque(postsLatest, contas, legendas, sentimentos, comentariosPorPost) {
+  const r = calcularSobAtaquePorConta(postsLatest, contas);
+  const mapContas = new Map((contas ?? []).map((c) => [c.id, c]));
+  const total = r.nossos.length + r.adversarios.length;
+
+  // Perfil sem régua é dito, nunca escondido. Sem esta nota, "nenhum post sob ataque"
+  // soaria como "todos avaliados e tranquilos" quando parte nem pôde ser avaliada.
+  const notaSemRegua = r.perfisSemRegua > 0 ? `
+    <p class="sob-ataque-nota">
+      ${r.perfisSemRegua} ${r.perfisSemRegua === 1 ? "perfil ficou" : "perfis ficaram"} fora desta
+      leitura por ainda não ter ${MIN_POSTS_PARA_REGUA_DE_ATAQUE} posts medidos na rede — sem isso
+      não existe um "normal" da conta contra o qual comparar.
+    </p>` : "";
+
+  let corpo;
+  if (r.perfisAvaliados === 0 && r.perfisSemRegua === 0) {
+    // Nenhum post medido é ausência de dado, não "nenhum ataque" (inv. 7).
+    corpo = `<p class="brief-narrative">Ainda não há posts medidos para esta leitura.</p>`;
+  } else if (total === 0) {
+    corpo = `
+      <p class="brief-narrative">
+        Nenhum post sob ataque agora${r.perfisAvaliados > 0
+          ? ` — ${r.perfisAvaliados} ${r.perfisAvaliados === 1 ? "perfil comparado" : "perfis comparados"}
+             com o próprio normal.` : "."}
+      </p>`;
+  } else {
+    const bloco = (tipo, lista) => {
+      if (lista.length === 0) return "";
+      const nosso = tipo === "nosso";
+      const excedente = lista.length - MAX_POR_BLOCO_SOB_ATAQUE;
+      return `
+        <div class="sob-ataque-grupo ${tipo}">
+          <p class="sob-ataque-grupo-titulo">
+            ${nosso ? ICONS.flame : ""} ${nosso ? "Nossa campanha" : "Adversários"} · ${lista.length}
+          </p>
+          <ul class="sob-ataque-lista">
+            ${lista.slice(0, MAX_POR_BLOCO_SOB_ATAQUE)
+              .map((p) => renderizarItemSobAtaque(p, tipo, legendas, mapContas, sentimentos, comentariosPorPost))
+              .join("")}
+          </ul>
+          ${excedente > 0 ? `<p class="sob-ataque-nota">E mais ${excedente}
+            ${excedente === 1 ? "post, menos grave, não exibido" : "posts, menos graves, não exibidos"} aqui.</p>` : ""}
+        </div>`;
+    };
+    corpo = `
+      <p class="brief-narrative">
+        Posts recebendo muito mais comentário por curtida do que o normal da própria conta —
+        a assinatura de post sob ataque. É indício, não veredito: abra os originais antes de agir.
+      </p>
+      ${bloco("nosso", r.nossos)}
+      ${bloco("adversario", r.adversarios)}`;
+  }
+
+  return `
+    <div class="reta-final-bloco">
+      <h3 class="section-title" style="margin-top:1.25rem;">${ICONS.flame} Sob ataque agora ${renderizarBotaoSaibaMais("sob_ataque")}</h3>
+      ${corpo}
+      ${notaSemRegua}
+    </div>`;
+}
+
+// A linha tem de responder, sem clique: de quem é, o que é, por que está aqui, se é
+// ataque de verdade e se o dado é de agora. Idade em destaque porque a seção não tem
+// limite de idade (decisão do dono) — é ela que impede um post de semanas atrás de
+// passar por urgência embaixo de um título que diz "agora".
+function renderizarItemSobAtaque(p, tipo, legendas, mapContas, sentimentos, comentariosPorPost) {
+  const leg = legendas?.get(p.post_id) || {};
+  const conta = mapContas.get(p.account_id) || {};
+  const adversario = tipo === "adversario";
+  const idade = idadeDoPost(p.published_at);
+  const antigo = horasAtras(p.published_at) > HORAS_PARA_IDADE_EM_ALERTA;
+  const vezes = p.vezesONormal.toFixed(1).replace(".", ",");
+  const velho = estaVelho(p.collected_at);
+
+  return `
+    <li class="sob-ataque-item">
+      <div class="sob-ataque-meta">
+        ${networkIcon(p.network)}
+        <strong>${esc(conta.display_name || conta.handle || "Perfil")}</strong>
+        ${leg.format ? `<span class="format-pill ${leg.format === "short" ? "shorts" : ""}">${esc(leg.format)}</span>` : ""}
+        <span>publicado ${esc(horaSP(p.published_at) ?? "sem data")}</span>
+        ${idade ? `<span class="sob-ataque-idade ${antigo ? "antigo" : ""}">${esc(idade)}</span>` : ""}
+      </div>
+
+      <p class="sob-ataque-titulo">
+        <a href="${esc(leg.url || p.url || "#")}" target="_blank" rel="noopener noreferrer">${esc(leg.caption || "Sem título disponível")}</a>
+      </p>
+
+      <p class="sob-ataque-motivo">${vezes}× mais comentário por curtida que o normal desta conta</p>
+      <span class="sob-ataque-numeros">${num(p.comments)} comentários · ${num(p.likes)} curtidas</span>
+
+      ${renderizarFaixaSentimento(p.post_id, sentimentos, comentariosPorPost)}
+
+      <div class="sob-ataque-rodape">
+        <span class="${velho ? "stale-warning" : ""}">coletado ${esc(horaSP(p.collected_at) ?? "sem horário")}${velho ? " — mais de 26h" : ""}</span>
+        <button type="button" class="btn-ia-post" data-post-id="${esc(p.post_id || "")}"${adversario ? ' data-modo="ataque"' : ""}
+                title="${adversario
+                  ? "Qual tema está machucando o adversário e o que nossa campanha pode propor sobre ele"
+                  : "Análise dos comentários e o que fazer com este post"}">
+          ${ICONS.sparkles || "✨"} ${adversario ? "O que esse ataque revela" : "Análise tática & como agir"}
+        </button>
+      </div>
+      <div class="painel-ia-post-drawer" style="display:none;"></div>
+    </li>`;
 }
 
 // ---------------------------------------------------------------- Top 5 Comentários Estratégicos
@@ -482,6 +576,7 @@ function renderizarSecaoTop5Comentarios() {
           <h3>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
             Top 5 Comentários Mais Relevantes do Candidato
+            ${renderizarBotaoSaibaMais("top_comentarios")}
           </h3>
           <p>
             Síntese executiva dos comentários mais críticos, dúvidas e oportunidades da base e da oposição, sem retenção de dados pessoais (LGPD/Invariante 10).
@@ -584,7 +679,7 @@ function renderizarSeletorConfronto(ranking, contas) {
     <section>
       <div class="section-head">
         <h3 class="section-title">
-          ${ICONS.barChart} Confronto Direto de Candidaturas
+          ${ICONS.barChart} Confronto Direto de Candidaturas ${renderizarBotaoSaibaMais("confronto_desempenho")}
         </h3>
         <div class="section-actions">
           <div class="view-toggle">
@@ -957,7 +1052,7 @@ function renderizarGaleriaConteudos(posts, legendas, contas, sentimentos, coment
     <section>
       <div class="section-head">
         <h3 class="section-title">
-          ${ICONS.arrowUpRight} Desempenho de Conteúdos Recentes
+          ${ICONS.arrowUpRight} Desempenho de Conteúdos Recentes ${renderizarBotaoSaibaMais("galeria_publicacoes")}
         </h3>
         <div class="filter-bar">
           <span class="filter-rotulo">Destacar por</span>
@@ -1491,9 +1586,10 @@ async function configurarBriefingIA(alvo) {
     redeAtivaBriefing = primeiraSecaoRede.dataset.rede || "youtube";
   }
 
-  // 2. Carrega cache inicial
+  // 2. Carrega cache inicial com autenticação
   try {
-    const res = await fetch("/api/analisar-comentarios-ia");
+    const headersAuth = await obterHeadersAutenticados();
+    const res = await fetch("/api/analisar-comentarios-ia", { headers: headersAuth });
     if (res.ok) {
       const data = await res.json();
       cacheAnaliseIAGlobal = data.cache || {};
@@ -1518,9 +1614,10 @@ async function configurarBriefingIA(alvo) {
       container.innerHTML = renderizarBriefingIAWarRoom(null, rede, true, labelMotor);
 
       try {
+        const headersAuth = await obterHeadersAutenticados();
         const res = await fetch("/api/analisar-comentarios-ia", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: headersAuth,
           body: JSON.stringify({
             rede,
             forcar: true,
@@ -1566,7 +1663,11 @@ async function configurarBriefingIA(alvo) {
     if (btnPostIA) {
       const pid = btnPostIA.dataset.postId;
       if (!pid) return;
-      const drawer = alvo.querySelector(`#ia-drawer-${pid}`);
+      // A gaveta é procurada DENTRO do card do botão, não por id: o mesmo post pode
+      // aparecer em "Sob ataque agora" e na galeria, e com id repetido o clique num
+      // abria a gaveta do outro.
+      const drawer = btnPostIA.closest(".sob-ataque-item, article, .destaque-wrapper")
+        ?.querySelector(".painel-ia-post-drawer");
       if (!drawer) return;
 
       if (drawer.style.display === "block") {
@@ -1575,7 +1676,10 @@ async function configurarBriefingIA(alvo) {
       }
 
       drawer.style.display = "block";
-      const chavePost = `post:${pid}`;
+      // "ataque" só vem do botão do bloco de adversários em "Sob ataque agora". Cache
+      // próprio: senão a análise geral do mesmo post seria reaproveitada no lugar.
+      const modo = btnPostIA.dataset.modo === "ataque" ? "ataque" : null;
+      const chavePost = `${modo ?? "post"}:${pid}`;
 
       const cfg = carregarConfigIA();
       const userKey = cfg.userKeys?.[cfg.provider] || "";
@@ -1589,11 +1693,13 @@ async function configurarBriefingIA(alvo) {
       drawer.innerHTML = renderizarConteudoDrawerPost(null, true, labelMotor);
 
       try {
+        const headersAuth = await obterHeadersAutenticados();
         const res = await fetch("/api/analisar-comentarios-ia", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: headersAuth,
           body: JSON.stringify({
             postId: pid,
+            modo,
             forcar: false,
             provider: cfg.provider,
             model: cfg.model,
@@ -1638,6 +1744,8 @@ async function configurarBriefingIA(alvo) {
 
 // ---------------------------------------------------------------- Interações
 function configurarInteracoes(alvo, ranking, contas, posts, legendas, sentimentos, comentariosPorPost, arranques, medianasArranque) {
+  configurarSaibaMaisGlobal(alvo);
+
   const containerConfronto = document.getElementById("confronto-container");
   const btnCards = document.getElementById("view-cards-btn");
   const btnTable = document.getElementById("view-table-btn");
@@ -1709,11 +1817,18 @@ function configurarSecaoTop5Comentarios(alvo) {
     mostrarToast("Buscando comentários na fila e acionando Motor de I.A...", "info", 3000);
 
     try {
-      // 1. Busca comentários da fila local
-      const resFila = await fetch("/api/comentarios-fila");
-      const dataFila = await resFila.json();
+      // 1. Busca comentários da fila do banco autenticado (com RLS)
+      const { data: comentariosFila, error: errFila } = await db
+        .from("comment_queue")
+        .select("id, comment_id, text, author_display_name, created_time, sentiment_score, classification_source, classification_notes")
+        .order("enqueued_at", { ascending: false })
+        .limit(20);
 
-      if (!dataFila.ok || !dataFila.comentarios?.length) {
+      if (errFila) {
+        throw new Error(`Falha ao consultar fila de comentários: ${errFila.message}`);
+      }
+
+      if (!comentariosFila || !comentariosFila.length) {
         throw new Error("Nenhum comentário na fila. Clique em 'Coletar Comentários' primeiro.");
       }
 
@@ -1721,7 +1836,7 @@ function configurarSecaoTop5Comentarios(alvo) {
       const configIA = carregarConfigIA();
 
       // 3. Executa a análise com o modelo
-      const analise = await analisarTop5Comentarios(dataFila.comentarios, configIA);
+      const analise = await analisarTop5Comentarios(comentariosFila, configIA);
 
       // 4. Salva no cache local para persistir no War Room
       localStorage.setItem("warroom_top5_analise", JSON.stringify(analise));
@@ -1755,8 +1870,8 @@ function renderizarSecaoDemonstracaoIA() {
             <span style="color:var(--accent-violeta); display:flex;">${ICONS.cpu}</span>
             <span style="font-family:var(--font-mono); font-size:0.7rem; font-weight:700; color:var(--accent-violeta); text-transform:uppercase; letter-spacing:0.06em;">INTELIGÊNCIA QUALITATIVA ELEITORAL</span>
           </div>
-          <h3 style="font-size:1.15rem; font-weight:700; color:var(--text-primary); margin-top:0.25rem;">
-            Análise Semântica de Comentários & Sinal Geográfico
+          <h3 style="font-size:1.15rem; font-weight:700; color:var(--text-primary); margin-top:0.25rem; display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
+            Análise Semântica de Comentários & Sinal Geográfico ${renderizarBotaoSaibaMais("diretrizes_taticas")}
           </h3>
           <p style="font-size:0.85rem; color:var(--text-secondary); max-width:800px; margin-top:0.2rem;">
             Demonstração da rubrica política em tempo real: classifica apoio, oposição, ironia e extrai pistas de localização da audiência sem persistir texto bruto (LGPD).
@@ -2026,9 +2141,9 @@ function renderizarSecaoRegional(dados) {
     <section class="regional-dashboard" id="secao-regional">
       <div class="regional-header">
         <div class="regional-title-wrap">
-          <div style="display:flex; align-items:center; gap:0.6rem;">
-            <h2 style="font-size:1.25rem; font-weight:700; color:var(--text-primary); margin:0;">
-              Desempenho Regional & Vazios Eleitorais
+          <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+            <h2 style="font-size:1.25rem; font-weight:700; color:var(--text-primary); margin:0; display:flex; align-items:center;">
+              Desempenho Regional & Vazios Eleitorais ${renderizarBotaoSaibaMais("analise_regional")}
             </h2>
             <span class="regional-badge-uf">
               <span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#3b82f6;"></span>
@@ -2332,9 +2447,10 @@ function configurarAbasEMapa(alvo) {
       `;
 
       try {
+        const headersAuth = await obterHeadersAutenticados();
         const res = await fetch("/api/analisar-comentarios-ia", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: headersAuth,
           body: JSON.stringify({
             accountId,
             network,
@@ -2418,7 +2534,7 @@ function renderizarDesempenhoConteudo(posts, contas) {
   if (resumo.total === 0) {
     return `
       <section>
-        <div class="section-head"><h3 class="section-title">${ICONS.barChart} O que funciona</h3></div>
+        <div class="section-head"><h3 class="section-title">${ICONS.barChart} O que funciona ${renderizarBotaoSaibaMais("desempenho_conteudo")}</h3></div>
         <div class="aguardando">
           <span class="aguardando-titulo">Desempenho de conteúdo próprio</span>
           <p>Nenhum post das contas próprias tem curtidas medidas ainda.</p>
@@ -2441,7 +2557,7 @@ function renderizarDesempenhoConteudo(posts, contas) {
   return `
     <section>
       <div class="section-head">
-        <h3 class="section-title">${ICONS.barChart} O que funciona</h3>
+        <h3 class="section-title">${ICONS.barChart} O que funciona ${renderizarBotaoSaibaMais("desempenho_conteudo")}</h3>
         <span class="grupo-rede-contagem">${resumo.total} posts próprios medidos</span>
       </div>
       <div class="grupo-rede">
@@ -2573,7 +2689,10 @@ function renderizarVitrineCandidatos(contas, ranking, campanhaData) {
       <div class="vitrine-titular">
         ${renderizarRetrato(titular, { tamanho: 132, destaque: true })}
         <div class="vitrine-titular-texto">
-          <span class="vitrine-etiqueta">Campanha monitorada</span>
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.4rem;">
+            <span class="vitrine-etiqueta">Campanha monitorada</span>
+            ${renderizarBotaoSaibaMais("vitrine_candidatos")}
+          </div>
           <h2 class="vitrine-nome">${esc(titular.display_name || titular.handle)}</h2>
           <div class="vitrine-badges-oficiais">
             ${titular.partido ? `<span class="badge-partido">${esc(titular.partido)}</span>` : ""}

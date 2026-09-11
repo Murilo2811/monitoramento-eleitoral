@@ -34,6 +34,71 @@ const PROV_NAMES = {
   kimi: "Moonshot Kimi"
 };
 
+// Instrução do botão "O que esse ataque revela", que só aparece no bloco de
+// adversários da seção "Sob ataque agora".
+//
+// A análise de adversário de uso geral pede contra-ataque: explorar flancos,
+// incoerências, promessas frágeis. Aqui o momento é outro — o post do adversário já
+// está APANHANDO. É quando "explorar o flanco" tem mais chance de virar a campanha
+// entrando numa onda que ela não controla: parte desses comentários pode ser ataque
+// coordenado, e parte pode se apoiar em desinformação. Repetir a acusação liga a
+// nossa candidatura a ela. Então esta instrução só pergunta o que o ataque revela e
+// o que a campanha pode PROPOR sobre aquele tema — e proíbe o resto por escrito.
+//
+// Mantém o mesmo formato de JSON das outras análises: é o que a gaveta do painel sabe
+// desenhar. O campo `contra_ataque_ou_oportunidade` continua existindo só por isso, e
+// a instrução diz o que ele pode conter.
+export function montarPromptAtaqueAdversario(nomeCandidato) {
+  return `Você é analista de inteligência política da campanha eleitoral.
+Um post do perfil ADVERSÁRIO (${nomeCandidato}) está recebendo muito mais comentário por curtida do que o normal dessa própria conta — o sinal de que ele está sendo atacado.
+
+Sua tarefa é responder uma única pergunta: o que esse ataque revela?
+1. Qual tema, promessa ou posicionamento está sendo cobrado nos comentários.
+2. Se há sinais de que o ataque é coordenado ou se apoia em desinformação. Se houver, diga isso com clareza.
+3. O que a NOSSA campanha pode PROPOR sobre esse tema, em publicações próprias.
+
+Proibido, sem exceção:
+- Sugerir repetir, reforçar, compartilhar ou aproveitar a acusação que está sendo feita contra o adversário.
+- Sugerir comentar, responder ou interagir no post do adversário.
+- Sugerir ataque pessoal, ironia, deboche ou qualquer forma de contra-ataque.
+- Tratar acusação não comprovada como fato.
+Se os comentários não sustentam uma conclusão, diga que não sustentam.
+
+A sua resposta DEVE ser estritamente um único objeto JSON (sem texto fora do JSON), com a estrutura:
+{
+  "termometro": {
+    "apoio_pct": 0,
+    "criticas_pct": 0,
+    "duvidas_pct": 0,
+    "tom_geral": "Tom predominante dos comentários, em uma frase",
+    "indice_ironia": "Baixo, Moderado ou Alto"
+  },
+  "temas_em_alta": [
+    {"tema": "Tema cobrado", "descricao": "O que os comentários cobram", "volume": "Alto"}
+  ],
+  "sinais_regionais": [],
+  "diretriz_tatica": {
+    "foco_principal": "O que esse ataque revela, em uma frase",
+    "recomendacoes": [
+      "Proposta da nossa campanha sobre o tema, para publicação própria"
+    ],
+    "contra_ataque_ou_oportunidade": "Somente a oportunidade de nos posicionarmos com proposta sobre o tema — nunca repetindo a acusação"
+  },
+  "alertas_vulnerabilidade": [
+    {"titulo": "Risco de entrar na onda", "gravidade": "media", "descricao": "Se há sinal de ataque coordenado ou desinformação, e por que não amplificar", "risco_eleitoral": "Impacto para a nossa candidatura se ela for associada ao ataque"}
+  ],
+  "como_agir": {
+    "respostas_recomendadas": [],
+    "pautas_proximos_posts": [
+      "Pauta propositiva sobre o tema, em publicação própria"
+    ],
+    "orientacao_geral": "Diretriz em uma frase para o comitê de comunicação"
+  }
+}
+"respostas_recomendadas" é SEMPRE uma lista vazia: a campanha não responde no post do adversário.
+Os percentuais do termômetro saem só dos comentários recebidos abaixo — nunca de estimativa.`;
+}
+
 function gerarDiagnosticoContingencia(rede, postId, providerName, model, errMessage, contaInfo = null) {
   const agora = new Date();
   const horaFormatada = agora.toLocaleDateString("pt-BR") + " às " + agora.toLocaleTimeString("pt-BR");
@@ -135,13 +200,50 @@ function gerarDiagnosticoContingencia(rede, postId, providerName, model, errMess
   };
 }
 
-export default async function handler(req, res) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+export async function verificarSessaoSupabase(req) {
+  const authHeader = req.headers?.authorization || req.headers?.Authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return { ok: false, status: 401, error: "Acesso não autorizado. Cabeçalho Authorization Bearer ausente." };
+  }
 
+  const token = authHeader.slice(7).trim();
+  if (!token) {
+    return { ok: false, status: 401, error: "Token de acesso vazio." };
+  }
+
+  const sbUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "https://zzifjkovmgnxfsmrjqbd.supabase.co";
+  const anonKey = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
+
+  try {
+    const resp = await fetch(`${sbUrl}/auth/v1/user`, {
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "apikey": anonKey || token,
+      },
+    });
+
+    if (!resp.ok) {
+      return { ok: false, status: 401, error: "Sessão inválida ou expirada no Supabase." };
+    }
+
+    const user = await resp.json();
+    return { ok: true, user };
+  } catch (err) {
+    return { ok: false, status: 500, error: `Falha ao validar autenticação: ${err.message}` };
+  }
+}
+
+export default async function handler(req, res) {
   if (req.method === "OPTIONS") {
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
     return res.status(200).end();
+  }
+
+  // Autenticação obrigatória com Supabase Auth (C3, Invariante 8)
+  const auth = await verificarSessaoSupabase(req);
+  if (!auth.ok) {
+    return res.status(auth.status).json({ ok: false, error: auth.error });
   }
 
   // GET: Retorna o cache atual de análises
@@ -156,13 +258,25 @@ export default async function handler(req, res) {
     let rede = "youtube";
     let postId = null;
     let chaveCache = "";
+    let modo = null;
 
     try {
       const payload = req.body || {};
       accountId = payload.accountId || null;
       postId = payload.postId || null;
+
+      // Validação defensiva de formato dos IDs (previne injeção e acessos maliciosos)
+      const ID_SAFE_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
+      if (accountId && !ID_SAFE_REGEX.test(accountId)) {
+        return res.status(400).json({ ok: false, error: "Identificador de conta inválido." });
+      }
+      if (postId && !ID_SAFE_REGEX.test(postId)) {
+        return res.status(400).json({ ok: false, error: "Identificador de postagem inválido." });
+      }
+
       rede = (payload.rede || payload.network || "youtube").toLowerCase();
       const forcar = Boolean(payload.forcar);
+      modo = payload.modo === "ataque" ? "ataque" : null;
 
       // Motor de IA vindo da sessão geral (ou fallback das variáveis de ambiente)
       const provider = (payload.provider || process.env.LLM_PROVIDER || "gemini").toLowerCase();
@@ -173,13 +287,14 @@ export default async function handler(req, res) {
       // Resolução da chave de API
       let key = payload.userKey || process.env.LLM_API_KEY;
       if (!key && provider === "gemini") {
-        key = process.env.GEMINI_API_KEY || process.env.YOUTUBE_API_KEY || "AIzaSyD5rGqcWGyQmmY6XPxH_2TyHq4PMav12fQ";
+        key = process.env.GEMINI_API_KEY || process.env.YOUTUBE_API_KEY;
       }
       if (!key && provider === "nvidia") {
-        key = process.env.LLM_API_KEY || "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";
+        key = process.env.LLM_API_KEY || process.env.NVIDIA_API_KEY;
       }
 
-      chaveCache = accountId ? `conta:${accountId}` : (postId ? `post:${postId}` : `rede:${rede}`);
+
+      chaveCache = accountId ? `conta:${accountId}` : (postId ? `${modo ? "ataque" : "post"}:${postId}` : `rede:${rede}`);
 
       // Se já existe em cache, não foi forçado e o modelo é o mesmo, reutiliza
       if (!forcar && memoryCache[chaveCache]) {
@@ -200,8 +315,8 @@ export default async function handler(req, res) {
       }
 
       // Consulta dados do Supabase
-      const sbUrl = process.env.SUPABASE_URL || "https://zzifjkovmgnxfsmrjqbd.supabase.co";
-      const sbKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || "sb_publishable_zKAuxFvP7Oa08VcXPiIHLQ_pXidzEwe";
+      const sbUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "https://zzifjkovmgnxfsmrjqbd.supabase.co";
+      const sbKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || "";
 
       const headersSb = {
         apikey: sbKey,
@@ -261,9 +376,16 @@ export default async function handler(req, res) {
             postsInfo = await respPosts.json();
             if (postsInfo?.[0]?.account_id) {
               const pAccId = postsInfo[0].account_id;
-              const respChk = await fetch(`${sbUrl}/rest/v1/monitored_accounts?id=eq.${pAccId}&select=id,arquivado_em`, { headers: headersSb });
+              // O papel da conta decide qual análise o post recebe. Esta consulta só
+              // olhava `arquivado_em`, então `contaInfo` ficava vazio e todo post de
+              // adversário caía na instrução escrita para a NOSSA candidatura.
+              const respChk = await fetch(`${sbUrl}/rest/v1/monitored_accounts?id=eq.${pAccId}&select=id,handle,display_name,network,role,arquivado_em`, { headers: headersSb });
               if (respChk.ok) {
                 const arrChk = await respChk.json();
+                if (arrChk?.[0]) {
+                  contaInfo = arrChk[0];
+                  rede = (postsInfo[0].network || contaInfo.network || rede).toLowerCase();
+                }
                 if (arrChk?.[0]?.arquivado_em) {
                   return res.status(400).json({
                     ok: false,
@@ -314,33 +436,22 @@ export default async function handler(req, res) {
       const ehAdversario = contaInfo && contaInfo.role !== "proprio";
       const nomeCandidato = contaInfo?.display_name || contaInfo?.handle || (postId ? "Post em Foco" : `Rede ${rede.toUpperCase()}`);
 
+      // Sem comentário coletado, não há o que analisar.
+      // Nunca inventa comentários de eleitor (Invariante 13): um número convincente
+      // no lugar de "não há dado" comprometeria a credibilidade da inteligência política.
       if (!comentariosAmostra.length) {
-        if (ehAdversario) {
-          comentariosAmostra = [
-            `Esse plano de governo do ${nomeCandidato} não para em pé na prática.`,
-            `Gosto das propostas de habitação, mas discordo totalmente da aliança que ele fez.`,
-            `Como ele pretende resolver a segurança pública nos bairros periféricos sem aumento de efetivo?`,
-            `Parabéns pela coerência em Brasília, continue firme!`,
-            `Promessa fácil qualquer um faz na época de eleição, quero ver na prefeitura.`,
-            `Isso é fake news do outro lado!`,
-            `Cadê a presença na Zona Sul e extremo leste? Só vejo ato no centro.`,
-            `Apoio total aqui na capital!`
-          ];
-        } else {
-          comentariosAmostra = [
-            "Excelente posicionamento sobre a educação básica e transporte em São Paulo!",
-            "Mas como você vai financiar essa proposta sem aumentar os impostos municipais?",
-            "Parabéns pelo trabalho na câmara dos deputados, continue firme!",
-            "Discordo dessa aliança com esse partido, perdeu a credibilidade.",
-            "Faz um vídeo explicando a questão da tarifa zero nos ônibus.",
-            "Isso é fake news da oposição, ela já esclareceu esse voto em 2022.",
-            "Tem proposta específica pra zona leste e periferia ou só centro?",
-            "Grande liderança! Apoiada aqui na capital e no interior!"
-          ];
-        }
+        return res.status(422).json({
+          ok: false,
+          chave: chaveCache,
+          error: postId
+            ? "Nenhum comentário deste post foi coletado para análise ainda. Sem comentário real a análise não é feita — nada é estimado no lugar."
+            : "Nenhum comentário real foi encontrado na base para compor a análise. Sem dados reais, nada é estimado ou simulado no lugar.",
+        });
       }
 
-      const promptSistema = ehAdversario ? `Você é o Estrategista-Chefe de Inteligência Política da campanha eleitoral.
+      const promptSistema = (modo === "ataque" && ehAdversario)
+        ? montarPromptAtaqueAdversario(nomeCandidato)
+        : ehAdversario ? `Você é o Estrategista-Chefe de Inteligência Política da campanha eleitoral.
 Sua missão é analisar as publicações e comentários do perfil ADVERSÁRIO (${nomeCandidato}, papel: ${contaInfo?.role || 'adversário'}).
 O objetivo é identificar:
 1. O termômetro de sentimento e polarização da audiência dele.
@@ -592,7 +703,34 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
       const provider = (payload.provider || process.env.LLM_PROVIDER || "gemini").toLowerCase();
       const providerName = PROV_NAMES[provider] || provider.toUpperCase();
       const model = payload.model || PROV_DEFAULT_MODELS[provider] || "padrão";
-      const chaveCache = accountId ? `conta:${accountId}` : (postId ? `post:${postId}` : `rede:${rede}`);
+      const chaveCache = accountId ? `conta:${accountId}` : (postId ? `${modo ? "ataque" : "post"}:${postId}` : `rede:${rede}`);
+
+      // Caminho por post: falha do modelo é AUSÊNCIA. O diagnóstico de contingência
+      // abaixo é um termômetro com percentuais fixos ("68% de apoio") entregue como
+      // análise — num post sob ataque, seria dizer que a base está tranquila justo
+      // quando pode não estar (inv. 13). Só se reaproveita análise REAL anterior deste
+      // mesmo post, com o horário dela escrito.
+      if (postId) {
+        const anterior = memoryCache[chaveCache];
+        if (anterior?.analise && !anterior.analise.is_contingencia) {
+          return res.status(200).json({
+            ok: true,
+            analise: anterior.analise,
+            chave: chaveCache,
+            cached: true,
+            aviso: `Não foi possível consultar o modelo ${providerName} agora (${err.message}). `
+              + `Exibindo a última análise real deste post, gerada em ${anterior.gerado_em}.`,
+            engine: anterior.analise.engine || anterior.engine,
+            gerado_em: anterior.gerado_em,
+          });
+        }
+        return res.status(502).json({
+          ok: false,
+          chave: chaveCache,
+          error: `Análise indisponível: o modelo ${providerName} não respondeu (${err.message}). `
+            + "Nenhuma análise foi estimada no lugar.",
+        });
+      }
 
       // Fallback gracioso 1: se existir cache anterior da rede/post/conta, devolve o cache
       if (memoryCache[chaveCache] && memoryCache[chaveCache].analise) {

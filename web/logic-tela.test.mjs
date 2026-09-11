@@ -42,6 +42,98 @@ assert.deepEqual(calcularSobAtaque(comNulos), []);
 
 console.log("logic-tela: todos os testes passaram");
 
+// ---------------------------------------------------------------- sob ataque por conta
+//
+// A régua passou a ser a da própria conta, na mesma rede. Estes casos existem para
+// provar as duas mentiras que a régua global contava: audiência falante tratada como
+// ataque, e conta pequena apanhando escondida dentro da mediana das grandes.
+{
+  const { calcularSobAtaquePorConta, idadeDoPost } = await import("./logic-tela.js");
+
+  const contas = [
+    { id: "nossa", role: "proprio" },
+    { id: "rival", role: "par" },
+    { id: "falante", role: "lider" },
+    { id: "nova", role: "par" },
+  ];
+  const serie = (account_id, network, razoes, likes = 1000) => razoes.map((r, i) => ({
+    post_id: `${account_id}-${network}-${i}`, account_id, network,
+    likes, comments: Math.round(r * likes),
+  }));
+
+  // "falante": 0,30 comentário por curtida em TODO post — é o jeito da audiência dela.
+  // "nossa": normal 0,02; um post a 0,20 (10x o normal).
+  // "rival": normal 0,02; um post a 0,10 (5x o normal).
+  // "nova": só 2 posts medidos — sem régua.
+  const posts = [
+    ...serie("falante", "youtube", [0.30, 0.31, 0.29, 0.30, 0.32]),
+    ...serie("nossa", "youtube", [0.02, 0.021, 0.019, 0.02, 0.20]),
+    ...serie("rival", "instagram", [0.02, 0.02, 0.022, 0.018, 0.10]),
+    ...serie("nova", "instagram", [0.02, 0.5]),
+  ];
+
+  // Registro do defeito que motivou a troca: a régua global aponta a conta falante.
+  assert.ok(calcularSobAtaque(posts).some((p) => p.account_id === "falante"),
+    "a régua global deveria mostrar o defeito que motivou a régua por conta");
+
+  const r = calcularSobAtaquePorConta(posts, contas);
+  assert.deepEqual(r.nossos.map((p) => p.post_id), ["nossa-youtube-4"],
+    "o post nosso a 10x o normal da nossa conta tem de ir para o bloco da campanha");
+  assert.deepEqual(r.adversarios.map((p) => p.post_id), ["rival-instagram-4"],
+    "o post do rival vai para o bloco de adversários, nunca para o nosso");
+  assert.ok(!r.adversarios.some((p) => p.account_id === "falante"),
+    "audiência que sempre comenta muito não está sob ataque — está no normal dela");
+  assert.ok(Math.abs(r.nossos[0].vezesONormal - 10) < 0.01, "0,20 sobre um normal de 0,02 é 10x");
+  assert.ok(Math.abs(r.adversarios[0].vezesONormal - 5) < 0.01);
+  assert.equal(r.perfisSemRegua, 1, "a conta com 2 posts fica fora e é CONTADA");
+  assert.equal(r.perfisAvaliados, 3);
+
+  // Piso de comentários continua valendo: 5 comentários a 25x o normal é ruído.
+  const pequeno = calcularSobAtaquePorConta([
+    ...serie("rival", "instagram", [0.02, 0.02, 0.02, 0.02]),
+    { post_id: "p", account_id: "rival", network: "instagram", likes: 10, comments: 5 },
+  ], contas);
+  assert.equal(pequeno.adversarios.length, 0, "5 comentários não é ataque, mesmo a 25x");
+
+  // A mesma conta em outra rede tem outra régua: normal do YouTube não serve de régua
+  // para o Instagram.
+  const duasRedes = calcularSobAtaquePorConta([
+    ...serie("nossa", "youtube", [0.02, 0.02, 0.02, 0.02]),
+    { post_id: "ig", account_id: "nossa", network: "instagram", likes: 1000, comments: 200 },
+  ], contas);
+  assert.equal(duasRedes.nossos.length, 0, "post de Instagram medido contra a régua do YouTube");
+  assert.equal(duasRedes.perfisSemRegua, 1, "o Instagram da conta, sem régua própria, é contado");
+
+  // Ausência nunca vira zero: sem medição o post não entra nem na régua.
+  const comNulosPorConta = calcularSobAtaquePorConta([
+    ...serie("nossa", "youtube", [0.02, 0.02, 0.02]),
+    { post_id: "n1", account_id: "nossa", network: "youtube", likes: null, comments: 90 },
+    { post_id: "n2", account_id: "nossa", network: "youtube", likes: 1000, comments: null },
+  ], contas);
+  assert.equal(comNulosPorConta.perfisSemRegua, 1,
+    "post sem medição contou como post medido e completou a régua");
+
+  // Conta arquivada (fora da lista de contas vivas) não aparece em bloco nenhum.
+  const arquivada = calcularSobAtaquePorConta(
+    serie("sumida", "youtube", [0.02, 0.02, 0.02, 0.02, 0.5]), contas);
+  assert.equal(arquivada.nossos.length + arquivada.adversarios.length, 0);
+  assert.equal(arquivada.perfisAvaliados, 0);
+
+  assert.deepEqual(calcularSobAtaquePorConta(null, null),
+    { nossos: [], adversarios: [], perfisSemRegua: 0, perfisAvaliados: 0 });
+
+  // Idade escrita: a seção não tem limite de idade, então a idade precisa aparecer.
+  const agora = Date.parse("2026-09-11T12:00:00Z");
+  assert.equal(idadeDoPost("2026-09-11T11:30:00Z", agora), "há menos de 1 hora");
+  assert.equal(idadeDoPost("2026-09-11T11:00:00Z", agora), "há 1 hora");
+  assert.equal(idadeDoPost("2026-09-10T02:00:00Z", agora), "há 34 horas");
+  assert.equal(idadeDoPost("2026-09-02T12:00:00Z", agora), "há 9 dias");
+  assert.equal(idadeDoPost(null, agora), null, "sem data não vira 'há 0 horas'");
+  assert.equal(idadeDoPost("2026-09-12T12:00:00Z", agora), null, "data futura não vira idade negativa");
+
+  console.log("sob ataque por conta: régua própria, separação e idade ok");
+}
+
 // ---------------------------------------------------------------- sentimento
 {
   const { resumirSentimento, PISO_SENTIMENTO } = await import("./logic-tela.js");
@@ -349,4 +441,30 @@ import {
   assert.equal(calcularEficienciaFormato([{ format: "video", mediana_interacoes: 50 }]).temComparacao, false);
 }
 
-console.log("share of voice + formato: todos os casos passaram.");
+// ---------------------------------------------------------------- Sistema Saiba Mais
+{
+  const { renderizarBotaoSaibaMais, TEXTOS_SAIBA_MAIS } = await import("./logic-tela.js");
+
+  assert.ok(TEXTOS_SAIBA_MAIS.saude_coleta, "chave saude_coleta deve existir");
+  assert.ok(TEXTOS_SAIBA_MAIS.termometro_executivo, "chave termometro_executivo deve existir");
+  assert.ok(TEXTOS_SAIBA_MAIS.confronto_desempenho, "chave confronto_desempenho deve existir");
+  assert.ok(TEXTOS_SAIBA_MAIS.share_of_voice, "chave share_of_voice deve existir");
+  assert.ok(TEXTOS_SAIBA_MAIS.rendimento_formato, "chave rendimento_formato deve existir");
+  assert.ok(TEXTOS_SAIBA_MAIS.analise_regional, "chave analise_regional deve existir");
+
+  for (const [k, v] of Object.entries(TEXTOS_SAIBA_MAIS)) {
+    assert.ok(v.titulo && v.titulo.length > 0, `chave ${k} deve ter título`);
+    assert.ok(v.oQueMostra && v.oQueMostra.length > 0, `chave ${k} deve ter texto 'O que mostra'`);
+    assert.ok(v.paraQueServe && v.paraQueServe.length > 0, `chave ${k} deve ter texto 'Para que serve'`);
+  }
+
+  const html = renderizarBotaoSaibaMais("share_of_voice");
+  assert.ok(html.includes('class="btn-saiba-mais"'), "deve renderizar o botão saiba mais");
+  assert.ok(html.includes('class="saiba-mais-popover"'), "deve renderizar o popover");
+  assert.ok(html.includes("💡 O que mostra"), "deve conter a tag 'O que mostra'");
+  assert.ok(html.includes("🎯 Para que serve"), "deve conter a tag 'Para que serve'");
+  assert.ok(html.includes("Fatia da Conversa"), "deve conter o título correto");
+}
+
+console.log("share of voice + formato + saiba mais: todos os casos passaram.");
+
