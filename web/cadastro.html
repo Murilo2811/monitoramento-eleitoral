@@ -503,7 +503,7 @@ function ligarEventos() {
   }
   for (const b of document.querySelectorAll("button[data-desarquivar]")) {
     b.addEventListener("click", async () => {
-      await db.from("monitored_accounts").update({ arquivado_em: null }).eq("id", b.dataset.desarquivar);
+      await db.from("monitored_accounts").update({ arquivado_em: null, active: true }).eq("id", b.dataset.desarquivar);
       await recarregar();
     });
   }

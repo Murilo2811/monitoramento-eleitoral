@@ -370,14 +370,15 @@ async function executar() {
   console.log("=== Iniciando Coleta Apify Multi-Redes (Instagram, TikTok, X) ===");
   const collectedAt = hourBucket(new Date());
 
-  // Consulta todas as contas ativas do Supabase
-  const contas = await sbRest("monitored_accounts?active=eq.true&select=id,network,handle,role");
+  // Consulta todas as contas ativas e vigentes (não arquivadas) do Supabase
+  const contas = await sbRest("monitored_accounts?active=eq.true&arquivado_em=is.null&select=id,network,handle,role");
   if (!contas || contas.length === 0) {
     console.log("Nenhuma conta ativa encontrada em monitored_accounts.");
     return;
   }
 
-  const redes = ["instagram", "tiktok", "x"];
+  const redeArg = process.argv[2]?.toLowerCase();
+  const redes = redeArg && ["instagram", "tiktok", "x"].includes(redeArg) ? [redeArg] : ["instagram", "tiktok", "x"];
 
   for (const rede of redes) {
     const contasRede = contas.filter((c) => c.network === rede);

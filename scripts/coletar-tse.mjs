@@ -312,14 +312,20 @@ async function coletarTSE() {
           body: JSON.stringify(payload)
         });
       } catch (errPatch) {
-        // Se alguma coluna ainda não foi criada no banco, tenta atualizar apenas o que for possível
-        if (errPatch.message.includes("column") && avatarUrlLocal) {
+        // Se a coluna avatar_url ainda não existir no banco remoto, salva os metadados eleitorais sem ela
+        if (errPatch.message.includes("avatar_url")) {
+          delete payload.avatar_url;
           try {
             await supabaseRequest(`monitored_accounts?id=eq.${c.id}`, {
               method: "PATCH",
-              body: JSON.stringify({ avatar_url: avatarUrlLocal })
+              headers: { Prefer: "return=representation" },
+              body: JSON.stringify(payload)
             });
-          } catch (_) {}
+          } catch (eRepete) {
+            console.warn(`     Aviso ao salvar metadados eleitorais da conta ${c.id}: ${eRepete.message}`);
+          }
+        } else {
+          console.warn(`     Aviso ao salvar dados da conta ${c.id}: ${errPatch.message}`);
         }
       }
     }

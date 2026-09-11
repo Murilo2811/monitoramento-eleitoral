@@ -68,16 +68,22 @@ async function sbFetch(path, options = {}) {
 }
 
 export async function coletarComentariosCandidato() {
-  console.log("Iniciando coleta de comentários dos posts do candidato titular...");
+  const targetId = process.argv.find((a) => a.startsWith("--account="))?.split("=")[1];
 
-  // 1. Busca contas próprias
-  const contasProprias = await sbFetch("monitored_accounts?role=eq.proprio&select=id,handle,display_name,network");
-  if (!contasProprias?.length) {
-    console.log("Nenhuma conta própria cadastrada.");
+  let queryConta = "role=eq.proprio&active=eq.true&arquivado_em=is.null";
+  if (targetId) {
+    queryConta = `id=eq.${targetId}&active=eq.true&arquivado_em=is.null`;
+  }
+
+  // 1. Busca contas vigentes (ativas e não arquivadas)
+  const contasAlvo = await sbFetch(`monitored_accounts?${queryConta}&select=id,handle,display_name,network`);
+  if (!contasAlvo?.length) {
+    console.log("Nenhuma conta encontrada com o critério informado.");
     return { ok: true, total: 0, coletados: 0 };
   }
 
-  const idsContas = contasProprias.map((c) => c.id).join(",");
+  console.log(`Iniciando coleta de comentários para: ${contasAlvo.map(c => c.display_name || c.handle).join(", ")}...`);
+  const idsContas = contasAlvo.map((c) => c.id).join(",");
   
   // 2. Busca posts mais recentes dessas contas
   const posts = await sbFetch(

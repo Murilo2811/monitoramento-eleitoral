@@ -117,7 +117,22 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
                 self._send_json(500, {"ok": False, "error": "Credenciais do Supabase nao configuradas"})
                 return
 
-            req_url = f"{sb_url}/rest/v1/comment_queue?select=id,comment_id,text,comments(id,url,post_id,posts(caption,network))&limit=25"
+            # 1. Busca contas vigentes (não arquivadas)
+            req_contas_url = f"{sb_url}/rest/v1/monitored_accounts?arquivado_em=is.null&select=id"
+            req_contas = urllib.request.Request(req_contas_url, headers={
+                "apikey": sb_key,
+                "Authorization": f"Bearer {sb_key}",
+                "Content-Type": "application/json"
+            })
+            ids_vivos = set()
+            try:
+                with urllib.request.urlopen(req_contas, timeout=10) as resp_c:
+                    contas_vivas = json.loads(resp_c.read().decode('utf-8'))
+                    ids_vivos = {c.get("id") for c in contas_vivas if c.get("id")}
+            except Exception:
+                pass
+
+            req_url = f"{sb_url}/rest/v1/comment_queue?select=id,comment_id,text,comments(id,url,post_id,posts(account_id,caption,network))&limit=50"
             req = urllib.request.Request(req_url, headers={
                 "apikey": sb_key,
                 "Authorization": f"Bearer {sb_key}",
@@ -130,6 +145,9 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
             for item in data:
                 c = item.get("comments") or {}
                 p = c.get("posts") or {}
+                acc_id = p.get("account_id")
+                if acc_id and ids_vivos and acc_id not in ids_vivos:
+                    continue
                 formatados.append({
                     "id": item.get("id"),
                     "comment_id": item.get("comment_id"),
@@ -138,6 +156,8 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
                     "post_caption": p.get("caption") or "Publicacao do Candidato",
                     "network": p.get("network") or "youtube"
                 })
+                if len(formatados) >= 25:
+                    break
 
             self._send_json(200, {"ok": True, "comentarios": formatados, "total": len(formatados)})
         except Exception as e:
@@ -304,13 +324,19 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
 
             # Coleta dados do Supabase
             if account_id:
-                u_conta = f"{sb_url}/rest/v1/monitored_accounts?id=eq.{account_id}&select=id,handle,display_name,network,role"
+                u_conta = f"{sb_url}/rest/v1/monitored_accounts?id=eq.{account_id}&select=id,handle,display_name,network,role,arquivado_em"
                 try:
                     req_acc = urllib.request.Request(u_conta, headers=headers_sb)
                     with urllib.request.urlopen(req_acc, timeout=8) as resp_acc:
                         arr_acc = json.loads(resp_acc.read().decode('utf-8'))
                         if arr_acc:
                             conta_info = arr_acc[0]
+                            if conta_info.get("arquivado_em"):
+                                self._send_json(400, {
+                                    "ok": False,
+                                    "error": "Esta candidatura está arquivada e não participa de análises ativas."
+                                })
+                                return
                             rede = (conta_info.get("network") or rede).lower()
                 except Exception as eAcc:
                     print(f"[IA-WAR-ROOM] Aviso conta: {eAcc}")
@@ -346,11 +372,23 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
                         pass
 
             elif post_id:
-                u = f"{sb_url}/rest/v1/posts?id=eq.{post_id}&select=id,caption,url,network,format,published_at"
+                u = f"{sb_url}/rest/v1/posts?id=eq.{post_id}&select=id,caption,url,network,format,published_at,account_id"
                 req = urllib.request.Request(u, headers=headers_sb)
                 try:
                     with urllib.request.urlopen(req, timeout=8) as resp:
                         posts_info = json.loads(resp.read().decode('utf-8'))
+                        if posts_info and posts_info[0].get("account_id"):
+                            p_acc_id = posts_info[0].get("account_id")
+                            u_chk = f"{sb_url}/rest/v1/monitored_accounts?id=eq.{p_acc_id}&select=id,arquivado_em"
+                            req_chk = urllib.request.Request(u_chk, headers=headers_sb)
+                            with urllib.request.urlopen(req_chk, timeout=8) as resp_chk:
+                                arr_chk = json.loads(resp_chk.read().decode('utf-8'))
+                                if arr_chk and arr_chk[0].get("arquivado_em"):
+                                    self._send_json(400, {
+                                        "ok": False,
+                                        "error": "Esta publicação pertence a um candidato arquivado e não participa de análises ativas."
+                                    })
+                                    return
                 except Exception:
                     pass
 
@@ -363,9 +401,24 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
                 except Exception:
                     pass
             else:
-                # Pega posts recentes da rede
+                # Pega posts recentes apenas de contas vigentes da rede
                 rede_filtro = rede if rede in ("youtube", "tiktok", "instagram", "x") else "youtube"
-                u = f"{sb_url}/rest/v1/posts?network=eq.{rede_filtro}&order=published_at.desc&limit=6&select=id,caption,url,network,format,published_at"
+                ids_vivos_rede = []
+                try:
+                    u_vivas = f"{sb_url}/rest/v1/monitored_accounts?network=eq.{rede_filtro}&arquivado_em=is.null&select=id"
+                    req_v = urllib.request.Request(u_vivas, headers=headers_sb)
+                    with urllib.request.urlopen(req_v, timeout=8) as resp_v:
+                        arr_v = json.loads(resp_v.read().decode('utf-8'))
+                        ids_vivos_rede = [c.get("id") for c in arr_v if c.get("id")]
+                except Exception:
+                    pass
+
+                if ids_vivos_rede:
+                    ids_str_rede = ",".join(ids_vivos_rede[:20])
+                    u = f"{sb_url}/rest/v1/posts?account_id=in.({ids_str_rede})&order=published_at.desc&limit=6&select=id,caption,url,network,format,published_at"
+                else:
+                    u = f"{sb_url}/rest/v1/posts?network=eq.{rede_filtro}&order=published_at.desc&limit=6&select=id,caption,url,network,format,published_at"
+
                 req = urllib.request.Request(u, headers=headers_sb)
                 try:
                     with urllib.request.urlopen(req, timeout=8) as resp:

@@ -47,30 +47,31 @@ exigirLogin(async (alvo) => {
     db.from("account_tactical_guidance").select("*").then(r => r).catch(() => ({ data: [] }))
   ]);
 
+  const contas = (contasRes.data ?? []).filter((c) => !c.arquivado_em);
+  const idsContasVivas = new Set(contas.map((c) => c.id));
+  const campanhaData = campanhaRes?.data || null;
+
   window.diretrizesTaticasContas = {};
   for (const item of (diretrizesRes?.data ?? [])) {
-    if (item?.account_id) {
+    if (item?.account_id && idsContasVivas.has(item.account_id)) {
       window.diretrizesTaticasContas[item.account_id] = item;
     }
   }
 
-  const contas = (contasRes.data ?? []).filter((c) => !c.arquivado_em);
-  const campanhaData = campanhaRes?.data || null;
+  // Candidatos arquivados não aparecem em rankings nem no termômetro executivo
+  const rankingNorm = (ranking.data ?? [])
+    .filter((r) => idsContasVivas.has(r.account_id))
+    .map((r) => ({
+      ...r,
+      mobilizacao_pct: r.taxa_de_mobilizacao ?? r.taxa_de_mobilizacao_aprox ?? null,
+      vaidade_pct: r.taxa_de_vaidade ?? null,
+      posts_7d: r.posts ?? 0,
+    }));
 
-  // A view devolve `taxa_de_mobilizacao` / `taxa_de_vaidade` / `posts`; a tela
-  // lia `mobilizacao_pct` / `vaidade_pct` / `posts_7d`, que nunca existiram.
-  // O resultado era undefined em toda parte: diferença calculada como zero e o
-  // veredito preso em "Disputa Emparelhada" para qualquer dado.
-  //
-  // `taxa_de_mobilizacao_aprox` entra como alternativa porque Instagram e
-  // YouTube não expõem compartilhamento público — lá a mobilização é aproximada
-  // por comentário, e `mobilizacao_e_completa` diz na tela qual das duas é.
-  const rankingNorm = (ranking.data ?? []).map((r) => ({
-    ...r,
-    mobilizacao_pct: r.taxa_de_mobilizacao ?? r.taxa_de_mobilizacao_aprox ?? null,
-    vaidade_pct: r.taxa_de_vaidade ?? null,
-    posts_7d: r.posts ?? 0,
-  }));
+  // Candidatos arquivados não aparecem na galeria, dispersão de postagens ou métricas qualitativas
+  if (posts?.data) {
+    posts.data = posts.data.filter((p) => idsContasVivas.has(p.account_id));
+  }
 
   const legendas = new Map();
   const sentimentos = new Map();
@@ -116,13 +117,21 @@ exigirLogin(async (alvo) => {
     carregarRendimentoPorFormato(),
   ]);
 
-  // Ordenamos os blocos de formato priorizando a própria campanha primeiro, seguida dos adversários
-  const blocosFormato = [...blocosFormatoTodos].sort((a, b) => {
-    const ehProprioA = idsProprios.has(a.account_id) ? 1 : 0;
-    const ehProprioB = idsProprios.has(b.account_id) ? 1 : 0;
-    if (ehProprioA !== ehProprioB) return ehProprioB - ehProprioA;
-    return (b.posts_na_rede || 0) - (a.posts_na_rede || 0);
-  });
+  // Contas arquivadas não entram no share of voice nem no rendimento por formato
+  const blocosSovFiltrados = (blocosSov ?? []).map((b) => ({
+    ...b,
+    linhas: (b.linhas ?? []).filter((l) => idsContasVivas.has(l.account_id)),
+  })).filter((b) => b.linhas.length > 0);
+
+  // Ordenamos os blocos de formato priorizando a própria campanha primeiro, seguida dos adversários ativos
+  const blocosFormato = [...blocosFormatoTodos]
+    .filter((b) => idsContasVivas.has(b.account_id))
+    .sort((a, b) => {
+      const ehProprioA = idsProprios.has(a.account_id) ? 1 : 0;
+      const ehProprioB = idsProprios.has(b.account_id) ? 1 : 0;
+      if (ehProprioA !== ehProprioB) return ehProprioB - ehProprioA;
+      return (b.posts_na_rede || 0) - (a.posts_na_rede || 0);
+    });
 
   alvo.innerHTML = `
     ${renderizarAlertaSaude(saude.data, contas)}
@@ -130,7 +139,7 @@ exigirLogin(async (alvo) => {
     ${renderizarTermometroExecutivo(rankingNorm, contas, saude.data, diasDeSerie, posts.data)}
     ${renderizarSecaoTop5Comentarios()}
     ${renderizarSeletorConfronto(rankingNorm, contas)}
-    ${renderizarShareOfVoice(blocosSov)}
+    ${renderizarShareOfVoice(blocosSovFiltrados)}
     ${renderizarRendimentoPorFormato(blocosFormato, contas, rankingNorm)}
     ${renderizarSecaoRegional(dadosRegionais)}
     ${renderizarSecaoDemonstracaoIA()}

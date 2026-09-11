@@ -215,11 +215,17 @@ export default async function handler(req, res) {
       try {
         if (accountId) {
           // Busca informações da conta
-          const respConta = await fetch(`${sbUrl}/rest/v1/monitored_accounts?id=eq.${accountId}&select=id,handle,display_name,network,role`, { headers: headersSb });
+          const respConta = await fetch(`${sbUrl}/rest/v1/monitored_accounts?id=eq.${accountId}&select=id,handle,display_name,network,role,arquivado_em`, { headers: headersSb });
           if (respConta.ok) {
             const arr = await respConta.json();
             if (arr?.length) {
               contaInfo = arr[0];
+              if (contaInfo.arquivado_em) {
+                return res.status(400).json({
+                  ok: false,
+                  error: "Esta candidatura está arquivada e não participa de análises ativas."
+                });
+              }
               rede = (contaInfo.network || rede).toLowerCase();
             }
           }
@@ -251,7 +257,22 @@ export default async function handler(req, res) {
           }
         } else if (postId) {
           const respPosts = await fetch(`${sbUrl}/rest/v1/posts?id=eq.${postId}&select=id,caption,url,network,format,published_at,account_id`, { headers: headersSb });
-          if (respPosts.ok) postsInfo = await respPosts.json();
+          if (respPosts.ok) {
+            postsInfo = await respPosts.json();
+            if (postsInfo?.[0]?.account_id) {
+              const pAccId = postsInfo[0].account_id;
+              const respChk = await fetch(`${sbUrl}/rest/v1/monitored_accounts?id=eq.${pAccId}&select=id,arquivado_em`, { headers: headersSb });
+              if (respChk.ok) {
+                const arrChk = await respChk.json();
+                if (arrChk?.[0]?.arquivado_em) {
+                  return res.status(400).json({
+                    ok: false,
+                    error: "Esta publicação pertence a um candidato arquivado e não participa de análises ativas."
+                  });
+                }
+              }
+            }
+          }
 
           const respComm = await fetch(`${sbUrl}/rest/v1/comment_queue?select=text,comments!inner(post_id)&comments.post_id=eq.${postId}&limit=30`, { headers: headersSb });
           if (respComm.ok) {
@@ -260,7 +281,19 @@ export default async function handler(req, res) {
           }
         } else {
           const redeFiltro = ["youtube", "tiktok", "instagram", "x"].includes(rede) ? rede : "youtube";
-          const respPosts = await fetch(`${sbUrl}/rest/v1/posts?network=eq.${redeFiltro}&order=published_at.desc&limit=6&select=id,caption,url,network,format,published_at`, { headers: headersSb });
+          let idsVivosRede = [];
+          const respVivas = await fetch(`${sbUrl}/rest/v1/monitored_accounts?network=eq.${redeFiltro}&arquivado_em=is.null&select=id`, { headers: headersSb });
+          if (respVivas.ok) {
+            const arrV = await respVivas.json();
+            idsVivosRede = (arrV || []).map((c) => c.id).filter(Boolean);
+          }
+
+          let urlPosts = `${sbUrl}/rest/v1/posts?network=eq.${redeFiltro}&order=published_at.desc&limit=6&select=id,caption,url,network,format,published_at`;
+          if (idsVivosRede.length) {
+            urlPosts = `${sbUrl}/rest/v1/posts?account_id=in.(${idsVivosRede.slice(0, 20).join(",")})&order=published_at.desc&limit=6&select=id,caption,url,network,format,published_at`;
+          }
+
+          const respPosts = await fetch(urlPosts, { headers: headersSb });
           if (respPosts.ok) postsInfo = await respPosts.json();
 
           const respComm = await fetch(`${sbUrl}/rest/v1/comment_queue?select=text&limit=40`, { headers: headersSb });
