@@ -85,10 +85,10 @@ exigirLogin(async (alvo) => {
     // LLM), a galeria continua aparecendo com a metrica — so sem o bloco qualitativo.
     const [leg, sent, coment, arranq, medArr] = await Promise.all([
       db.from("posts").select("id, caption, url, format, removed_at").in("id", ids),
-      db.from("comment_analysis").select("post_id, sentiment, priority_action").in("post_id", ids),
-      db.from("comment_analysis").select("post_id, sentiment, comments(post_id, url)").in("post_id", ids),
-      db.from("v_arranque_6h").select("*").in("post_id", ids),
-      db.from("v_mediana_arranque_conta").select("*")
+      db.from("v_post_sentiment").select("*").in("post_id", ids),
+      db.from("comment_analysis").select("sentiment, comments!inner(post_id, url)").in("comments.post_id", ids),
+      db.from("v_post_arranque").select("*").in("post_id", ids),
+      db.from("v_conta_arranque_mediano").select("*")
     ]);
 
     for (const r of arranq.data ?? []) arranques.set(r.post_id, r);
