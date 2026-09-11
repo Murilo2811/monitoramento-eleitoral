@@ -8,6 +8,7 @@
     "collect:tse": "node scripts/coletar-tse.mjs",
     "collect:youtube": "node scripts/executar-coleta-youtube.mjs",
     "collect:apify": "node scripts/executar-coleta-apify.mjs",
+    "collect:all": "node scripts/executar-coleta-youtube.mjs && node scripts/executar-coleta-apify.mjs",
     "seed:demonstracao": "node scripts/cadastrar-contas-demonstracao.mjs",
     "seed:tse-historico": "node scripts/carregar-historico-tse-2022.mjs",
     "eval:rubrica": "node scripts/rubrica/avaliar.mjs",

@@ -17,6 +17,19 @@ import time
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8899
 DIRECTORY = os.path.dirname(os.path.abspath(__file__))
 
+def load_env():
+    root_dir = os.path.dirname(DIRECTORY)
+    env_path = os.path.join(root_dir, ".env")
+    env = {}
+    if os.path.exists(env_path):
+        with open(env_path, "r", encoding="utf-8") as f:
+            for line in f:
+                l = line.strip()
+                if l and not l.startswith("#") and "=" in l:
+                    k, v = l.split("=", 1)
+                    env[k.strip()] = v.strip()
+    return env
+
 class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=DIRECTORY, **kwargs)
@@ -69,16 +82,7 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
                 self._send_json(400, {"ok": False, "error": "Usuario e senha sao obrigatorios."})
                 return
 
-            root_dir = os.path.dirname(DIRECTORY)
-            env_path = os.path.join(root_dir, ".env")
-            env = {}
-            if os.path.exists(env_path):
-                with open(env_path, "r", encoding="utf-8") as f:
-                    for line in f:
-                        l = line.strip()
-                        if l and not l.startswith("#") and "=" in l:
-                            k, v = l.split("=", 1)
-                            env[k.strip()] = v.strip()
+            env = load_env()
 
             admin_user = env.get("ADMIN_API_USER", "admin")
             admin_pass = env.get("ADMIN_API_PASS", "CampanhaEleitoral@2026")
@@ -104,16 +108,7 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
 
     def _handle_comentarios_fila(self):
         try:
-            root_dir = os.path.dirname(DIRECTORY)
-            env_path = os.path.join(root_dir, ".env")
-            env = {}
-            if os.path.exists(env_path):
-                with open(env_path, "r", encoding="utf-8") as f:
-                    for line in f:
-                        l = line.trim() if hasattr(line, "trim") else line.strip()
-                        if l and not l.startswith("#") and "=" in l:
-                            k, v = l.split("=", 1)
-                            env[k.strip()] = v.strip()
+            env = load_env()
             
             sb_url = env.get("SUPABASE_URL")
             sb_key = env.get("SUPABASE_SERVICE_ROLE_KEY") or env.get("SUPABASE_ANON_KEY")
@@ -217,16 +212,7 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
 
     def _handle_config_ia(self):
         try:
-            root_dir = os.path.dirname(DIRECTORY)
-            env_path = os.path.join(root_dir, ".env")
-            env = {}
-            if os.path.exists(env_path):
-                with open(env_path, "r", encoding="utf-8") as f:
-                    for line in f:
-                        l = line.strip()
-                        if l and not l.startswith("#") and "=" in l:
-                            k, v = l.split("=", 1)
-                            env[k.strip()] = v.strip()
+            env = load_env()
 
             prov = env.get("LLM_PROVIDER", "nvidia")
             model = env.get("LLM_MODEL", "meta/llama-3.2-11b-vision-instruct")
@@ -291,16 +277,7 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
                     return
 
             # Carrega ambiente
-            root_dir = os.path.dirname(DIRECTORY)
-            env_path = os.path.join(root_dir, ".env")
-            env = {}
-            if os.path.exists(env_path):
-                with open(env_path, "r", encoding="utf-8") as f:
-                    for line in f:
-                        l = line.strip()
-                        if l and not l.startswith("#") and "=" in l:
-                            k, v = l.split("=", 1)
-                            env[k.strip()] = v.strip()
+            env = load_env()
 
             sb_url = env.get("SUPABASE_URL")
             sb_key = env.get("SUPABASE_SERVICE_ROLE_KEY") or env.get("SUPABASE_ANON_KEY")
@@ -851,16 +828,7 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
                 return
 
             # Injeta chave do .env caso o cliente nao tenha passado ou tenha pedido chave do servidor
-            root_dir = os.path.dirname(DIRECTORY)
-            env_path = os.path.join(root_dir, ".env")
-            env = {}
-            if os.path.exists(env_path):
-                with open(env_path, "r", encoding="utf-8") as f:
-                    for line in f:
-                        l = line.strip()
-                        if l and not l.startswith("#") and "=" in l:
-                            k, v = l.split("=", 1)
-                            env[k.strip()] = v.strip()
+            env = load_env()
 
             llm_key = env.get("LLM_API_KEY")
             if llm_key and ("integrate.api.nvidia.com" in target_url or "api.moonshot.cn" in target_url):
