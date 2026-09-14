@@ -1,5 +1,17 @@
 import assert from "node:assert/strict";
-import handler, { processarColeta, verificarSessaoSupabase } from "./executar-coleta.js";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import handler, { processarColeta } from "./executar-coleta.js";
+
+// O módulo lê o .env por conta própria, não o process.env. Para saber se o
+// Teste 5 tem credenciais, olhamos a mesma fonte que ele olha.
+function temCredenciais() {
+  const envPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".env");
+  const texto = fs.existsSync(envPath) ? fs.readFileSync(envPath, "utf-8") : "";
+  const tem = nome => new RegExp(`^${nome}=.+`, "m").test(texto) || Boolean(process.env[nome]);
+  return tem("APIFY_TOKEN") && (tem("SUPABASE_URL") || tem("VITE_SUPABASE_URL"));
+}
 
 async function runTests() {
   console.log("Iniciando testes de api/executar-coleta.js...");
@@ -57,6 +69,47 @@ async function runTests() {
     assert.equal(statusEnviado, 200);
     assert.ok(headers["Access-Control-Allow-Methods"]);
     console.log("✓ Teste 4: Tratamento correto de OPTIONS (CORS).");
+  }
+
+  // Teste 5: Invariante 2 — disparo recusado pela Apify grava 'falha', nunca sucesso
+  {
+    if (!temCredenciais()) {
+      console.log("• Teste 5 ignorado: exige APIFY_TOKEN e SUPABASE_URL no ambiente.");
+    } else {
+      const fetchOriginal = globalThis.fetch;
+      const runsGravados = [];
+      globalThis.fetch = async (url, options = {}) => {
+        const u = String(url);
+        if (u.includes("/rest/v1/monitored_accounts")) {
+          return new Response(JSON.stringify([
+            { id: "1", network: "instagram", handle: "@conta_exemplo", role: "titular" }
+          ]), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        if (u.includes("/rest/v1/collection_runs")) {
+          runsGravados.push(JSON.parse(options.body));
+          return new Response("[]", { status: 201, headers: { "Content-Type": "application/json" } });
+        }
+        if (u.includes("api.apify.com")) {
+          return new Response("rate limited", { status: 429 });
+        }
+        throw new Error(`URL inesperada no teste: ${u}`);
+      };
+
+      try {
+        await assert.rejects(
+          () => processarColeta("apify"),
+          /HTTP 429/,
+          "Apify recusando o disparo tem de propagar erro, não retornar sucesso"
+        );
+        assert.equal(runsGravados.length, 1, "Deve gravar exatamente uma linha em collection_runs");
+        assert.equal(runsGravados[0].status, "falha", "Disparo recusado grava status='falha'");
+        assert.equal(runsGravados[0].items_collected, undefined, "Falha não declara itens coletados");
+        assert.match(runsGravados[0].error_message, /429/);
+      } finally {
+        globalThis.fetch = fetchOriginal;
+      }
+      console.log("✓ Teste 5: Falha no disparo da Apify vira status='falha', nunca sucesso.");
+    }
   }
 
   console.log("✓ Todos os testes de api/executar-coleta.js passaram com sucesso!");

@@ -114,79 +114,80 @@ async function dispararApifyNuvem() {
   const contas = await sbRest("monitored_accounts?active=eq.true&arquivado_em=is.null&select=id,network,handle,role");
   const listaContas = Array.isArray(contas) ? contas : [];
 
-  const contasInstagram = listaContas.filter(c => c.network === "instagram");
-  const contasTiktok = listaContas.filter(c => c.network === "tiktok");
   const runsIniciados = [];
+  const falhas = [];
 
-  // 1. Instagram Scraper na nuvem
-  if (contasInstagram.length > 0) {
-    const handles = contasInstagram.map(c => c.handle.replace(/^@/, "").trim().toLowerCase());
+  // Invariante 2: disparo que falha grava status='falha' em collection_runs e aparece na tela.
+  const dispararAtor = async (rede, ator, contas, montarInput) => {
+    if (contas.length === 0) return;
+    const handles = contas.map(c => c.handle.replace(/^@/, "").trim().toLowerCase());
+    const target = `apify-cloud:${handles.join(",")}`;
+    let status = "falha";
+    let erro = null;
+    let actorRunId = null;
+
     try {
-      const res = await fetch(`https://api.apify.com/v2/acts/apify~instagram-scraper/runs?token=${token}`, {
+      const res = await fetch(`https://api.apify.com/v2/acts/${ator}/runs?token=${token}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          directUrls: handles.map(h => `https://www.instagram.com/${h}/`),
-          resultsLimit: 12,
-          resultsType: "details"
-        })
+        body: JSON.stringify(montarInput(handles))
       });
       if (res.ok) {
         const body = await res.json();
-        const rId = body.data?.id;
-        runsIniciados.push({ rede: "instagram", runId: rId, status: body.data?.status || "RUNNING" });
-
-        await sbRest("collection_runs", {
-          method: "POST",
-          body: {
-            network: "instagram",
-            target: `apify-cloud:${handles.join(",")}`,
-            status: "parcial"
-          }
-        });
+        actorRunId = body.data?.id || null;
+        runsIniciados.push({ rede, runId: actorRunId, status: body.data?.status || "RUNNING" });
+        status = "parcial";
+      } else {
+        erro = `Apify respondeu HTTP ${res.status} ao disparar ${rede}`;
       }
     } catch (e) {
-      console.warn("[APIFY] Aviso ao disparar Instagram:", e.message);
+      erro = `Falha de rede ao disparar ${rede}: ${e.message}`;
     }
-  }
 
-  // 2. TikTok Scraper na nuvem
-  if (contasTiktok.length > 0) {
-    const handles = contasTiktok.map(c => c.handle.replace(/^@/, "").trim().toLowerCase());
-    try {
-      const res = await fetch(`https://api.apify.com/v2/acts/clockworks~tiktok-scraper/runs?token=${token}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          profiles: handles,
-          resultsPerPage: 12
-        })
-      });
-      if (res.ok) {
-        const body = await res.json();
-        const rId = body.data?.id;
-        runsIniciados.push({ rede: "tiktok", runId: rId, status: body.data?.status || "RUNNING" });
-
-        await sbRest("collection_runs", {
-          method: "POST",
-          body: {
-            network: "tiktok",
-            target: `apify-cloud:${handles.join(",")}`,
-            status: "parcial"
-          }
-        });
-      }
-    } catch (e) {
-      console.warn("[APIFY] Aviso ao disparar TikTok:", e.message);
+    if (erro) {
+      console.warn("[APIFY]", erro);
+      falhas.push(erro);
     }
+    // items_collected fica no default 0 — a constraint falha_nao_coleta exige isso.
+    await sbRest("collection_runs", {
+      method: "POST",
+      body: { network: rede, target, status, actor_run_id: actorRunId, error_message: erro }
+    });
+  };
+
+  await dispararAtor(
+    "instagram",
+    "apify~instagram-scraper",
+    listaContas.filter(c => c.network === "instagram"),
+    handles => ({
+      directUrls: handles.map(h => `https://www.instagram.com/${h}/`),
+      resultsLimit: 12,
+      resultsType: "details"
+    })
+  );
+
+  await dispararAtor(
+    "tiktok",
+    "clockworks~tiktok-scraper",
+    listaContas.filter(c => c.network === "tiktok"),
+    handles => ({ profiles: handles, resultsPerPage: 12 })
+  );
+
+  if (runsIniciados.length === 0) {
+    throw new Error(
+      falhas.length > 0
+        ? falhas.join(" · ")
+        : "Nenhuma conta ativa de Instagram ou TikTok cadastrada para coletar."
+    );
   }
 
   return {
     ok: true,
-    mensagem: runsIniciados.length > 0
-      ? `Disparo do Apify concluído com sucesso (${runsIniciados.length} ator(es) em execução).`
-      : "Coleta do Apify iniciada na nuvem.",
-    runs: runsIniciados
+    mensagem: falhas.length > 0
+      ? `Apify disparado parcialmente: ${runsIniciados.length} ator(es) em execução. ${falhas.join(" · ")}`
+      : `Disparo do Apify concluído com sucesso (${runsIniciados.length} ator(es) em execução).`,
+    runs: runsIniciados,
+    falhas
   };
 }
 
@@ -252,7 +253,8 @@ export async function processarColeta(tipo = "todas") {
     const absPath = path.resolve(rootDir, relPath);
     if (!fs.existsSync(absPath)) return null;
     try {
-      const { stdout } = await execFileAsync("node", [absPath], {
+      // process.execPath, não "node": no runtime da Vercel o binário não está no PATH.
+      const { stdout } = await execFileAsync(process.execPath, [absPath], {
         cwd: rootDir,
         env: { ...process.env, ...env },
         timeout: timeoutMs,
@@ -266,58 +268,62 @@ export async function processarColeta(tipo = "todas") {
   };
 
   if (tipo === "apify" || tipo === "comentarios") {
-    // Apify roda via API da nuvem para velocidade e compatibilidade serverless
-    try {
-      const resNuvem = await dispararApifyNuvem();
-      logs.push(resNuvem.mensagem);
-    } catch (e) {
-      logs.push(`Aviso Apify: ${e.message}`);
-    }
+    // Apify roda via API da nuvem para velocidade e compatibilidade serverless.
+    // O erro sobe de propósito: engolir aqui devolveria 200 para uma coleta que
+    // não aconteceu, e a tela mostraria sucesso (invariantes 2 e 13).
+    const resNuvem = await dispararApifyNuvem();
+    logs.push(resNuvem.mensagem);
   } else if (tipo === "tse") {
     const local = await tentarScriptLocal("scripts/coletar-tse.mjs", 30000);
     if (local) {
       logs.push(local);
     } else {
-      try {
-        const resTse = await sincronizarTseDireto();
-        logs.push(resTse.mensagem);
-      } catch (e) {
-        logs.push(`Aviso TSE: ${e.message}`);
-      }
+      const resTse = await sincronizarTseDireto();
+      logs.push(resTse.mensagem);
     }
   } else if (tipo === "youtube") {
+    // Invariante 2: sem o coletor rodando de fato, não existe "sucesso" a registrar.
     const local = await tentarScriptLocal("scripts/executar-coleta-youtube.mjs", 45000);
-    if (local) {
-      logs.push(local);
-    } else {
-      // Registra run de verificação
-      await sbRest("collection_runs", {
-        method: "POST",
-        body: { network: "youtube", target: "youtube:canais", status: "sucesso" }
-      });
-      logs.push("YouTube sincronizado com sucesso.");
+    if (!local) {
+      return {
+        ok: false,
+        status: 501,
+        error: "Coleta do YouTube só roda pelo agendamento (scripts/executar-coleta-youtube.mjs), fora deste servidor."
+      };
     }
+    logs.push(local);
   } else if (tipo === "historico_tse") {
     const local = await tentarScriptLocal("scripts/carregar-historico-tse-2022.mjs", 45000);
-    if (local) {
-      logs.push(local);
-    } else {
-      logs.push("Histórico 2022 preservado e auditado no banco de dados.");
+    if (!local) {
+      return {
+        ok: false,
+        status: 501,
+        error: "Carga do histórico 2022 só roda pelo script local (scripts/carregar-historico-tse-2022.mjs)."
+      };
     }
+    logs.push(local);
   } else if (tipo === "todas") {
-    // Sincroniza TSE e dispara Apify
+    // Sincroniza TSE e dispara Apify. Se as duas falharem, isto não é sucesso.
+    const falhas = [];
+
     try {
       const resTse = await sincronizarTseDireto();
       logs.push(resTse.mensagem);
     } catch (e) {
-      logs.push(`Aviso TSE: ${e.message}`);
+      falhas.push(`TSE: ${e.message}`);
+      logs.push(`Falha no TSE: ${e.message}`);
     }
 
     try {
       const resApify = await dispararApifyNuvem();
       logs.push(resApify.mensagem);
     } catch (e) {
-      logs.push(`Aviso Apify: ${e.message}`);
+      falhas.push(`Apify: ${e.message}`);
+      logs.push(`Falha no Apify: ${e.message}`);
+    }
+
+    if (falhas.length === 2) {
+      return { ok: false, status: 502, error: `Nenhuma fonte sincronizou. ${falhas.join(" · ")}` };
     }
   } else {
     return { ok: false, status: 400, error: `Tipo de coleta desconhecido: ${tipo}` };
