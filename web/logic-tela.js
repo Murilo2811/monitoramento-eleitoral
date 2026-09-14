@@ -800,6 +800,11 @@ export const TEXTOS_SAIBA_MAIS = {
     titulo: "Diretrizes e Tom de Voz da IA",
     oQueMostra: "Informações sobre os valores, propostas e estilo de comunicação do candidato.",
     paraQueServe: "Ensina a IA a gerar orientações táticas que combinem perfeitamente com a personalidade da campanha."
+  },
+  cadastro_geral: {
+    titulo: "Cadastro da Campanha e Concorrentes",
+    oQueMostra: "Painel de configuração onde você define quem é o candidato titular da campanha e cadastra os adversários a serem monitorados.",
+    paraQueServe: "Garante que a sua campanha seja o centro de todas as análises e que os concorrentes certos sejam vigiados 24h por dia."
   }
 };
 

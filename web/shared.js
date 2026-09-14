@@ -91,7 +91,7 @@ import {
   taxa,
   TEXTOS_SAIBA_MAIS,
   renderizarBotaoSaibaMais
-} from "./logic-tela.js?v=1.4";
+} from "./logic-tela.js?v=1.5";
 export {
   normalizarRanking,
   esc,
@@ -1599,8 +1599,9 @@ export function fecharTodosSaibaMais() {
   btns.forEach((b) => b.setAttribute("aria-expanded", "false"));
 }
 
-export function configurarSaibaMaisGlobal(container = (typeof document !== "undefined" ? document : null)) {
-  if (!container) return;
+export function configurarSaibaMaisGlobal(_ignorado = null) {
+  if (_saibaMaisIniciado || typeof document === "undefined") return;
+  _saibaMaisIniciado = true;
 
   function ajustarPosicao(popover, trigger) {
     if (!popover || !trigger) return;
@@ -1617,15 +1618,16 @@ export function configurarSaibaMaisGlobal(container = (typeof document !== "unde
     }
   }
 
-  container.addEventListener("click", (e) => {
+  document.addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-saiba-mais");
     const closeBtn = e.target.closest(".saiba-mais-close, .saiba-mais-btn-ok");
     
     if (btn) {
-      e.stopPropagation();
+      e.stopImmediatePropagation();
       e.preventDefault();
       const targetId = btn.getAttribute("data-saiba-mais-target");
-      const popover = document.getElementById(targetId) || btn.closest(".saiba-mais-wrapper")?.querySelector(".saiba-mais-popover");
+      const wrapper = btn.closest(".saiba-mais-wrapper");
+      const popover = document.getElementById(targetId) || wrapper?.querySelector(".saiba-mais-popover");
       if (!popover) return;
       
       const jaEstavaAtivo = popover.classList.contains("ativo");
@@ -1641,7 +1643,7 @@ export function configurarSaibaMaisGlobal(container = (typeof document !== "unde
     }
 
     if (closeBtn) {
-      e.stopPropagation();
+      e.stopImmediatePropagation();
       e.preventDefault();
       const popover = closeBtn.closest(".saiba-mais-popover");
       if (popover) {
@@ -1659,16 +1661,23 @@ export function configurarSaibaMaisGlobal(container = (typeof document !== "unde
     }
   });
 
-  if (!_saibaMaisIniciado && typeof document !== "undefined") {
-    _saibaMaisIniciado = true;
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        fecharTodosSaibaMais();
-      }
-    });
-    window.addEventListener("resize", () => {
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
       fecharTodosSaibaMais();
-    });
+    }
+  });
+
+  window.addEventListener("resize", () => {
+    fecharTodosSaibaMais();
+  });
+}
+
+// Auto-inicializa para garantir que qualquer página com shared.js tenha Saiba Mais ativo imediatamente
+if (typeof document !== "undefined") {
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => configurarSaibaMaisGlobal());
+  } else {
+    configurarSaibaMaisGlobal();
   }
 }
 
