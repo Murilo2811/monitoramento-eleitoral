@@ -53,7 +53,40 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
         if self.path == '/api/validar-perfil-rede':
             self._handle_validar_perfil_rede()
             return
+        if self.path == '/api/excluir-candidato':
+            self._handle_excluir_candidato()
+            return
         self.send_error(404, "Endpoint nao encontrado")
+
+    def _handle_excluir_candidato(self):
+        import subprocess
+        try:
+            content_length = int(self.headers.get('Content-Length', 0))
+            raw_body = self.rfile.read(content_length) if content_length > 0 else b''
+            req = {
+                "method": "POST",
+                "headers": {"authorization": self.headers.get('Authorization', '')},
+                "body": json.loads(raw_body.decode('utf-8') or '{}'),
+            }
+            code = """
+import handler from './api/excluir-candidato.js';
+let entrada = '';
+process.stdin.on('data', (d) => { entrada += d; }).on('end', async () => {
+  const res = { statusCode: 200, body: null, setHeader() { return this; },
+    status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; }, end() { return this; } };
+  await handler(JSON.parse(entrada), res);
+  console.log(JSON.stringify({ status: res.statusCode, body: res.body }));
+});
+"""
+            proc = subprocess.run(['node', '--input-type=module', '-e', code], cwd=os.path.dirname(DIRECTORY),
+                                  input=json.dumps(req), capture_output=True, text=True,
+                                  encoding='utf-8', errors='replace', timeout=60)
+            saida = json.loads(proc.stdout.strip().splitlines()[-1])
+            self._send_json(saida["status"], saida["body"])
+        except subprocess.TimeoutExpired:
+            self._send_json(504, {"ok": False, "error": "A exclusão excedeu o tempo limite de 60 segundos."})
+        except Exception as e:
+            self._send_json(500, {"ok": False, "error": f"Falha ao executar exclusão: {e}"})
 
     def _handle_validar_perfil_rede(self):
         import subprocess

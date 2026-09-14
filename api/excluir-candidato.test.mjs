@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { processarExclusaoCandidato, verificarSessaoSupabase } from "./excluir-candidato.js";
+
+async function runTests() {
+  console.log("Iniciando testes de api/excluir-candidato.js...");
+
+  // Teste 1: Rejeição sem ação informada
+  const r1 = await processarExclusaoCandidato({ candidateName: "Teste", accountIds: ["123"] });
+  assert.equal(r1.ok, false, "Deve rejeitar requisição sem action");
+  assert.equal(r1.status, 400);
+  console.log("✓ Teste 1: Rejeição correta de action vazia.");
+
+  // Teste 2: Rejeição com ação inválida
+  const r2 = await processarExclusaoCandidato({ candidateName: "Teste", accountIds: ["123"], action: "qualquer_coisa" });
+  assert.equal(r2.ok, false, "Deve rejeitar action desconhecida");
+  console.log("✓ Teste 2: Rejeição correta de action desconhecida.");
+
+  // Teste 3: Rejeição sem contas e sem nome (quando resetCampaign não é true)
+  const r3 = await processarExclusaoCandidato({ action: "archive" });
+  assert.equal(r3.ok, false, "Deve rejeitar sem contas e sem nome");
+  console.log("✓ Teste 3: Rejeição correta sem contas/candidato.");
+
+  // Teste 4: Verificação de autenticação rejeita cabeçalho ausente
+  const r4 = await verificarSessaoSupabase({ headers: {} });
+  assert.equal(r4.ok, false, "Deve rejeitar requisição sem header de autorização");
+  assert.equal(r4.status, 401);
+  console.log("✓ Teste 4: Rejeição com 401 para requisições não autenticadas.");
+
+  // Teste 5: resetCampaign = true sem contas associadas (reseta a campanha diretamente)
+  const originalFetch = globalThis.fetch;
+  const chamadasRest = [];
+
+  globalThis.fetch = async (url, opts = {}) => {
+    chamadasRest.push({ url: String(url), method: opts.method || "GET", body: opts.body ? JSON.parse(opts.body) : null });
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => "application/json" },
+      json: async () => ([]),
+      text: async () => "[]",
+    };
+  };
+
+  try {
+    chamadasRest.length = 0;
+    const r5 = await processarExclusaoCandidato({
+      candidateName: "Titular Campanha",
+      accountIds: [],
+      action: "archive",
+      resetCampaign: true,
+    });
+    assert.equal(r5.ok, true, "Deve suceder exclusão do titular mesmo sem contas cadastradas");
+    assert.equal(r5.resetCampaign, true);
+    assert.equal(chamadasRest.length >= 1, true, "Deve ter chamado REST da campanha");
+    const patchCampanha = chamadasRest.find(c => c.url.includes("campanha?id=eq.true") && c.method === "PATCH");
+    assert.ok(patchCampanha, "Deve ter feito PATCH na tabela campanha");
+    assert.equal(patchCampanha.body.candidato, null, "candidato deve ser resetado para null");
+    assert.equal(patchCampanha.body.partido, null, "partido deve ser resetado para null");
+    console.log("✓ Teste 5: Sucesso ao resetar titular da campanha sem contas vinculadas.");
+
+    // Teste 6: resetCampaign = true com action = 'archive' e contas associadas
+    chamadasRest.length = 0;
+    const r6 = await processarExclusaoCandidato({
+      candidateName: "Titular Campanha",
+      accountIds: ["acc-1", "acc-2"],
+      action: "archive",
+      resetCampaign: true,
+    });
+    assert.equal(r6.ok, true);
+    assert.equal(r6.action, "archive");
+    assert.equal(r6.accountIds.length, 2);
+    const patchContas = chamadasRest.find(c => c.url.includes("monitored_accounts") && c.method === "PATCH");
+    assert.ok(patchContas, "Deve arquivar contas vinculadas");
+    assert.equal(patchContas.body.active, false);
+    assert.ok(patchContas.body.arquivado_em);
+    const patchCampanha6 = chamadasRest.find(c => c.url.includes("campanha?id=eq.true") && c.method === "PATCH");
+    assert.ok(patchCampanha6, "Deve limpar a tabela campanha ao arquivar titular");
+    assert.equal(patchCampanha6.body.candidato, null);
+    console.log("✓ Teste 6: Sucesso ao arquivar titular e suas contas próprias.");
+
+    // Teste 7: resetCampaign = true com action = 'delete_permanent'
+    chamadasRest.length = 0;
+    const r7 = await processarExclusaoCandidato({
+      candidateName: "Titular Campanha",
+      accountIds: ["acc-1"],
+      action: "delete_permanent",
+      resetCampaign: true,
+    });
+    assert.equal(r7.ok, true);
+    assert.equal(r7.action, "delete_permanent");
+    const deleteContas = chamadasRest.find(c => c.url.includes("monitored_accounts") && c.method === "DELETE");
+    assert.ok(deleteContas, "Deve deletar permanentemente contas");
+    const patchCampanha7 = chamadasRest.find(c => c.url.includes("campanha?id=eq.true") && c.method === "PATCH");
+    assert.ok(patchCampanha7, "Deve limpar a tabela campanha ao apagar permanentemente titular");
+    console.log("✓ Teste 7: Sucesso ao apagar permanentemente titular e contas.");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  console.log("✓ Todos os testes de api/excluir-candidato.js passaram com sucesso!");
+}
+
+runTests().catch((err) => {
+  console.error("Falha nos testes de api/excluir-candidato.js:", err);
+  process.exit(1);
+});

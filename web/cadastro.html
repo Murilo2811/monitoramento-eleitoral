@@ -45,6 +45,8 @@ let campanha = null;
 let contas = [];
 let volume = new Map();   // account_id -> { medicoes, desde }
 let editando = null;      // id da conta em edicao inline, ou null
+let editandoCandidato = null; // chave do candidato sendo editado, ou null
+let adicionandoRedeAoCandidato = null; // chave do candidato com formulario inline de nova rede aberto
 
 exigirLogin(async (alvo) => {
   alvo.innerHTML = `
@@ -114,6 +116,59 @@ const arquivadas = () => contas.filter((c) => c.arquivado_em);
 const medicoesDe = (c) => volume.get(c.id)?.medicoes ?? null;
 const temHistorico = (c) => medicoesDe(c) === null || medicoesDe(c) > 0;
 
+// Mapa oficial de contingência do TSE para preenchimento de partido, número e fotos
+const METADADOS_TSE_MAP = {
+  "tabata amaral": { partido: "PSB", numero: "4040", situacao: "DEFERIDO", avatar: "/public/avatars/sq_250002539435.jpg" },
+  "kim kataguiri": { partido: "MISSÃO", numero: "1414", situacao: "DEFERIDO", avatar: "/public/avatars/sq_250002546642.jpg" },
+  "guilherme boulos": { partido: "PSOL", numero: "5010", situacao: "DEFERIDO", avatar: "/public/avatars/sq_250001613761.jpg" },
+  "lucas pavanato": { partido: "PL", numero: "22022", situacao: "DEFERIDO", avatar: "/public/avatars/sq_250001973467.jpg" },
+  "babi mendes": { partido: "PL", numero: "2206", situacao: "DEFERIDO", avatar: "/public/avatars/sq_250002535932.jpg" }
+};
+
+function agruparPorCandidato(listaContas) {
+  const grupos = new Map();
+
+  for (const c of listaContas) {
+    const nome = (c.display_name || c.nome_urna || c.handle || "").trim();
+    const chave = nome.toLowerCase();
+
+    const tseInfo = METADADOS_TSE_MAP[chave] || {};
+    const avatarSq = c.sq_candidato ? `/public/avatars/sq_${c.sq_candidato}.jpg` : null;
+
+    if (!grupos.has(chave)) {
+      grupos.set(chave, {
+        chave,
+        nome: c.display_name || c.nome_urna || c.handle,
+        role: c.role,
+        uf: c.uf || null,
+        cargo: c.cargo || null,
+        partido: c.partido || tseInfo.partido || null,
+        numero_urna: c.numero_urna || tseInfo.numero || null,
+        situacao_candidatura: c.situacao_candidatura || tseInfo.situacao || "DEFERIDO",
+        avatar_url: c.avatar_url || avatarSq || tseInfo.avatar || null,
+        contas: []
+      });
+    }
+
+    const cand = grupos.get(chave);
+    cand.contas.push(c);
+    if (!cand.avatar_url && (c.avatar_url || avatarSq || tseInfo.avatar)) {
+      cand.avatar_url = c.avatar_url || avatarSq || tseInfo.avatar;
+    }
+    if (!cand.partido && (c.partido || tseInfo.partido)) cand.partido = c.partido || tseInfo.partido;
+    if (!cand.numero_urna && (c.numero_urna || tseInfo.numero)) cand.numero_urna = c.numero_urna || tseInfo.numero;
+    if (!cand.uf && c.uf) cand.uf = c.uf;
+  }
+
+  const pesoPapel = { lider: 1, par: 2, mesmo_eleitor: 3, proprio: 0 };
+  return Array.from(grupos.values()).sort((a, b) => {
+    const pa = pesoPapel[a.role] ?? 99;
+    const pb = pesoPapel[b.role] ?? 99;
+    if (pa !== pb) return pa - pb;
+    return a.nome.localeCompare(b.nome, "pt-BR");
+  });
+}
+
 // ---------------------------------------------------------------- avisos
 //
 // Dois estados quebram o painel inteiro e seriam invisíveis nesta tela sem
@@ -152,6 +207,27 @@ function desenharAvisos() {
 // ---------------------------------------------------------------- bloco 1: a campanha
 function desenharBlocoCampanha() {
   const c = campanha ?? {};
+
+  const nomeCand = (c.candidato ?? "").trim();
+  const nomeChave = nomeCand.toLowerCase();
+  const tseInfo = METADADOS_TSE_MAP[nomeChave] || {};
+  const avatarSq = c.sq_candidato ? `/public/avatars/sq_${c.sq_candidato}.jpg` : null;
+
+  const contaPropriaComAvatar = proprias().find((p) => p.avatar_url || p.sq_candidato);
+  const avatarUrl = c.avatar_url 
+    || avatarSq 
+    || tseInfo.avatar 
+    || contaPropriaComAvatar?.avatar_url 
+    || (contaPropriaComAvatar?.sq_candidato ? `/public/avatars/sq_${contaPropriaComAvatar.sq_candidato}.jpg` : null)
+    || null;
+
+  const iniciais = (nomeCand || "CP")
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase();
+
   document.getElementById("bloco-campanha").innerHTML = `
     <section class="bloco-cadastro titular">
       <div class="bloco-head">
@@ -163,6 +239,24 @@ function desenharBlocoCampanha() {
       <div class="bloco-corpo">
         <form id="form-campanha" class="form-conta">
           <h4>Identificação</h4>
+
+          <div class="campanha-avatar-box">
+            ${avatarUrl
+              ? `<img src="${esc(avatarUrl)}" class="campanha-avatar-img" id="camp-avatar-preview-img" alt="${esc(nomeCand)}" onerror="this.onerror=null; this.style.display='none'; const ph=document.getElementById('camp-avatar-preview-ph'); if(ph) ph.style.display='flex';">
+                 <div class="campanha-avatar-placeholder" id="camp-avatar-preview-ph" style="display:none;">${esc(iniciais || "?")}</div>`
+              : `<img src="" class="campanha-avatar-img" id="camp-avatar-preview-img" style="display:none;" alt="${esc(nomeCand)}" onerror="this.onerror=null; this.style.display='none'; const ph=document.getElementById('camp-avatar-preview-ph'); if(ph) ph.style.display='flex';">
+                 <div class="campanha-avatar-placeholder" id="camp-avatar-preview-ph">${esc(iniciais || "?")}</div>`
+            }
+            <div class="campanha-avatar-info">
+              <div class="campanha-avatar-nome" id="camp-avatar-preview-nome">${esc(nomeCand || "Candidato não identificado")}</div>
+              <div class="campanha-avatar-meta">
+                ${c.partido ? `<span class="campanha-avatar-badge">${esc(c.partido)}${c.numero_urna ? ` · ${esc(c.numero_urna)}` : ""}</span>` : ""}
+                ${c.situacao_candidatura ? `<span class="kpi-badge high" style="font-size:0.65rem; padding:0.1rem 0.4rem;">${esc(c.situacao_candidatura)}</span>` : ""}
+                <span id="camp-avatar-preview-cargo">${esc(CARGOS[c.cargo] || c.cargo || "Cargo não definido")}${c.territorio ? ` · ${esc(c.territorio)}` : ""}</span>
+              </div>
+            </div>
+          </div>
+
           <div class="form-row">
             <label for="cand">Nome do candidato</label>
             <input class="form-input" id="cand" name="candidato" required
@@ -194,7 +288,20 @@ function desenharBlocoCampanha() {
             <span class="form-ajuda">É o denominador: "à frente de 3 dos 5 monitorados" engana numa
               disputa com mil candidatos. Vazio é melhor que um número chutado.</span>
           </div>
-          <button type="submit" class="btn-primary" style="justify-content:center;">Salvar dados da campanha</button>
+          <div class="form-row">
+            <label for="camp-avatar">URL da foto / Avatar (opcional)</label>
+            <input class="form-input" id="camp-avatar" name="avatar_url"
+                   placeholder="https://... ou /public/avatars/..." value="${esc(c.avatar_url ?? (avatarUrl || ""))}">
+            <span class="form-ajuda">Preenchida automaticamente pelo TSE ou foto das redes sociais conectadas.</span>
+          </div>
+          <div style="display:flex; gap:0.5rem; margin-top:0.4rem; flex-wrap:wrap;">
+            <button type="submit" class="btn-primary" style="flex:1; justify-content:center;">Salvar dados da campanha</button>
+            ${c.candidato ? `
+              <button type="button" class="btn-ghost btn-remover" id="btn-excluir-titular" style="padding:0.45rem 0.75rem; font-size:0.78rem; border:1px solid rgba(248,113,113,0.3); color:var(--red);" title="Excluir ou arquivar candidato titular da campanha">
+                Excluir Candidato Titular
+              </button>
+            ` : ""}
+          </div>
           <p id="msg-campanha" class="form-msg" role="status"></p>
         </form>
 
@@ -222,58 +329,604 @@ function desenharBlocoCampanha() {
 
 // ---------------------------------------------------------------- bloco 2: concorrentes
 function desenharBlocoConcorrentes() {
+  const cands = agruparPorCandidato(concorrentes());
+
   document.getElementById("bloco-concorrentes").innerHTML = `
-    <section class="bloco-cadastro rival">
-      <div class="bloco-head">
-        <span class="bloco-etiqueta rival">Concorrentes</span>
-        <h3>Quem a campanha está medindo contra ${renderizarBotaoSaibaMais("cadastro_concorrentes")}</h3>
-        <p>O papel diz como cada perfil entra na comparação. Nenhum deles pode virar titular por aqui.</p>
+    <section class="bloco-cadastro rival" style="padding:0;">
+      <div class="bloco-head" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+        <div>
+          <span class="bloco-etiqueta rival">Concorrentes</span>
+          <h3 style="margin:0.35rem 0 0.2rem;">Quem a campanha está medindo contra ${renderizarBotaoSaibaMais("cadastro_concorrentes")}</h3>
+          <p>Candidatos concorrentes com suas redes sociais unificadas. Monitore, edite ou exclua um candidato completo.</p>
+        </div>
+        <button type="button" class="btn-novo-candidato" id="btn-abrir-novo-candidato">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Cadastrar Novo Candidato</span>
+        </button>
       </div>
 
-      <div class="bloco-corpo">
-        <div class="contas-do-bloco">
-          <h4>Concorrentes monitorados <span class="contagem">${concorrentes().length}</span></h4>
-          ${listaDeContas(concorrentes(), "Nenhum concorrente cadastrado ainda.")}
+      <div style="padding:1.35rem 1.4rem;">
+        <div class="concorrentes-toolbar">
+          <div class="concorrentes-toolbar-left">
+            <h4>Concorrentes Monitorados <span class="contagem">${cands.length} candidato${cands.length === 1 ? "" : "s"} (${concorrentes().length} contas)</span></h4>
+          </div>
         </div>
 
-        <form id="form-rival" class="form-conta">
-          <h4>Cadastrar concorrente</h4>
-          <div class="form-row">
-            <label for="r-net">Rede</label>
-            <select class="form-select" id="r-net" name="network" required>${opcoesDeRede()}</select>
+        ${cands.length === 0 ? `
+          <p class="lista-vazia">Nenhum concorrente cadastrado ainda. Clique em "+ Cadastrar Novo Candidato" acima para adicionar.</p>
+        ` : `
+          <div class="grid-candidatos-cards">
+            ${cands.map(cardDeCandidato).join("")}
           </div>
-          <div class="form-row">
-            <label for="r-handle">@ do perfil</label>
-            <input class="form-input" id="r-handle" name="handle" required placeholder="@concorrente">
-          </div>
-          <div class="form-row">
-            <label for="r-nome">Nome de exibição</label>
-            <input class="form-input" id="r-nome" name="display_name" placeholder="Dep. Fulano de Tal">
-          </div>
-          <div class="form-row">
-            <label for="r-papel">Papel na comparação</label>
-            <select class="form-select" id="r-papel" name="role" required>
-              ${Object.entries(PAPEIS_CONCORRENTE).map(([v, t]) =>
-                `<option value="${v}">${t}</option>`).join("")}
-            </select>
-          </div>
-          <div class="form-row">
-            <label for="r-uf">UF</label>
-            <input class="form-input" id="r-uf" name="uf" maxlength="2" placeholder="SP"
-                   style="width:5rem; text-transform:uppercase;">
-          </div>
-          <button type="submit" class="btn-primary" style="justify-content:center;">Cadastrar concorrente</button>
-          <p id="msg-rival" class="form-msg" role="alert"></p>
-        </form>
+        `}
       </div>
     </section>
 
     <p class="nota-integridade">
-      ${ICONS.shield} Conta que já mediu alguma coisa não se apaga: ela arquiva, some da vitrine e
-      dos rankings, e a série continua contando até a data do arquivamento. Só cadastro que nunca
-      coletou nada pode ser removido de verdade — e essa regra é do banco, não desta tela.
+      ${ICONS.shield} Cada candidato agrupa todas as suas redes sociais. A exclusão de um candidato permite escolher entre arquivar (preservando o histórico para relatórios) ou apagar definitivamente todo o histórico de todas as redes dele.
     </p>
   `;
+}
+
+function cardDeCandidato(cand) {
+  const totalMedicoes = cand.contas.reduce((acc, c) => acc + (medicoesDe(c) || 0), 0);
+  const temHist = cand.contas.some(c => temHistorico(c));
+  const partesNome = (cand.nome || "").split(" ").filter(Boolean);
+  const iniciais = partesNome.slice(0, 2).map(p => p[0]).join("");
+  const estaEditandoCandidato = editandoCandidato === cand.chave;
+  const estaAddRede = adicionandoRedeAoCandidato === cand.chave;
+
+  return `
+    <div class="candidato-card" data-candidato-card="${esc(cand.chave)}">
+      <div class="candidato-card-header">
+        <div class="candidato-perfil-wrapper">
+          ${cand.avatar_url
+            ? `<img src="${esc(cand.avatar_url)}" class="candidato-avatar" alt="${esc(cand.nome)}" onerror="this.onerror=null; this.style.display='none'; this.nextElementSibling.style.display='flex';">
+               <div class="candidato-avatar-placeholder" style="display:none;">${esc(iniciais || "?")}</div>`
+            : `<div class="candidato-avatar-placeholder">${esc(iniciais || "?")}</div>`
+          }
+          <div class="candidato-identificacao">
+            <h4 class="candidato-nome" title="${esc(cand.nome)}">${esc(cand.nome)}</h4>
+            <div class="candidato-tags-meta">
+              <span class="role-tag">${esc(PAPEIS_CONCORRENTE[cand.role] ? cand.role.toUpperCase() : cand.role)}</span>
+              ${cand.partido ? `<span class="kpi-badge neutral"><strong>${esc(cand.partido)}</strong>${cand.numero_urna ? ` · Nº ${esc(cand.numero_urna)}` : ""}</span>` : ""}
+              ${cand.uf ? `<span class="kpi-badge neutral">${esc(cand.uf)}</span>` : ""}
+              ${cand.situacao_candidatura && cand.situacao_candidatura !== "DEFERIDO"
+                ? `<span class="kpi-badge danger" title="Situação TSE">${esc(cand.situacao_candidatura)}</span>`
+                : ""}
+            </div>
+          </div>
+        </div>
+
+        <div class="candidato-acoes-topo">
+          <button type="button" class="btn-icon-candidato" data-editar-candidato="${esc(cand.chave)}" title="Editar dados do candidato">
+            Editar
+          </button>
+          <button type="button" class="btn-icon-candidato btn-excluir-candidato" data-excluir-candidato="${esc(cand.chave)}" title="Excluir este candidato e todas as suas redes de uma só vez">
+            ✕ Excluir
+          </button>
+        </div>
+      </div>
+
+      ${estaEditandoCandidato ? formEdicaoCandidato(cand) : ""}
+
+      <div class="candidato-card-body">
+        <div class="candidato-redes-lista">
+          ${cand.contas.map(c => c.id === editando ? linhaEmEdicaoCard(c) : itemRedeCard(c)).join("")}
+        </div>
+
+        ${estaAddRede ? formInlineAddRede(cand) : ""}
+      </div>
+
+      <div class="candidato-card-footer">
+        <button type="button" class="btn-add-rede-card" data-abrir-add-rede="${esc(cand.chave)}">
+          + Adicionar Rede ao Candidato
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function itemRedeCard(c) {
+  const n = medicoesDe(c);
+  return `
+    <div class="candidato-rede-item ${c.active ? "" : "inativa"}">
+      <div class="candidato-rede-info">
+        ${networkIcon(c.network)}
+        <span class="candidato-rede-handle" title="@${esc(c.handle)}">@${esc(c.handle)}</span>
+        <span class="kpi-badge ${c.active ? "high" : "neutral"}" style="font-size:0.65rem; padding:0.1rem 0.35rem;">
+          ${c.active ? "Ativa" : "Pausada"}
+        </span>
+      </div>
+
+      <div class="candidato-rede-stats">
+        <span>${n === null ? "—" : n === 0 ? "0" : n} med.</span>
+      </div>
+
+      <div class="candidato-rede-acoes">
+        <button class="btn-ghost" style="padding:0.2rem 0.45rem; font-size:0.68rem;" data-editar="${esc(c.id)}" title="Editar @ desta rede">Editar</button>
+        <button class="btn-ghost" style="padding:0.2rem 0.45rem; font-size:0.68rem;" data-id="${esc(c.id)}" data-ativo="${c.active}" title="${c.active ? "Pausar monitoramento desta rede" : "Reativar monitoramento"}">
+          ${c.active ? "Pausar" : "Reativar"}
+        </button>
+        <button class="btn-ghost btn-remover" style="padding:0.2rem 0.45rem; font-size:0.68rem;" data-remover="${esc(c.id)}" title="${temHistorico(c) ? "Arquivar esta rede" : "Remover esta rede"}">
+          ${temHistorico(c) ? "Arquivar" : "Remover"}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function linhaEmEdicaoCard(c) {
+  return `
+    <div class="box-inline-add-rede" style="border-color:var(--border-accent); margin-bottom:0.4rem;">
+      <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.3rem;">
+        ${networkIcon(c.network)}
+        <strong style="font-size:0.75rem; text-transform:uppercase;">Editar @ no ${esc(c.network)}</strong>
+      </div>
+      <div class="form-row-inline">
+        <input class="form-input" id="edit-handle-${esc(c.id)}" value="${esc(c.handle)}" placeholder="@handle" style="flex:1; font-size:0.8rem; padding:0.35rem 0.5rem;">
+      </div>
+      <div style="display:flex; gap:0.4rem; justify-content:flex-end; margin-top:0.35rem;">
+        <button type="button" class="btn-primary" data-salvar="${esc(c.id)}" style="font-size:0.7rem; padding:0.25rem 0.65rem;">Salvar @</button>
+        <button type="button" class="btn-ghost" data-cancelar="1" style="font-size:0.7rem; padding:0.25rem 0.65rem;">Cancelar</button>
+      </div>
+      <span class="msg-inline" id="msg-edicao-${esc(c.id)}"></span>
+    </div>
+  `;
+}
+
+function formEdicaoCandidato(cand) {
+  return `
+    <div class="box-inline-add-rede" style="background:rgba(0,0,0,0.25); border-color:var(--brand-cyan); margin:0.6rem 1.2rem;">
+      <div style="font-size:0.8rem; font-weight:700; color:var(--text-primary);">Editar Informações do Candidato</div>
+      <div style="display:flex; flex-direction:column; gap:0.5rem;">
+        <div>
+          <label style="font-size:0.72rem; color:var(--text-muted); display:block; margin-bottom:0.2rem;">Nome de exibição</label>
+          <input class="form-input" id="edit-cand-nome-${esc(cand.chave)}" value="${esc(cand.nome)}" style="width:100%; font-size:0.8rem; padding:0.35rem 0.5rem;">
+        </div>
+        <div style="display:flex; gap:0.5rem;">
+          <div style="flex:1;">
+            <label style="font-size:0.72rem; color:var(--text-muted); display:block; margin-bottom:0.2rem;">Papel na disputa</label>
+            <select class="form-select" id="edit-cand-role-${esc(cand.chave)}" style="width:100%; font-size:0.78rem; padding:0.35rem 0.5rem;">
+              ${Object.entries(PAPEIS_CONCORRENTE).map(([v, t]) =>
+                `<option value="${v}" ${cand.role === v ? "selected" : ""}>${t}</option>`).join("")}
+            </select>
+          </div>
+          <div style="width:5.5rem;">
+            <label style="font-size:0.72rem; color:var(--text-muted); display:block; margin-bottom:0.2rem;">UF</label>
+            <input class="form-input" id="edit-cand-uf-${esc(cand.chave)}" value="${esc(cand.uf || "")}" maxlength="2" style="width:100%; text-transform:uppercase; font-size:0.8rem; padding:0.35rem 0.5rem;">
+          </div>
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:0.5rem; margin-top:0.4rem;">
+        <button type="button" class="btn-primary" data-salvar-candidato="${esc(cand.chave)}" style="font-size:0.72rem; padding:0.3rem 0.75rem;">Salvar Todos</button>
+        <button type="button" class="btn-ghost" data-cancelar-candidato="1" style="font-size:0.72rem; padding:0.3rem 0.75rem;">Cancelar</button>
+      </div>
+      <p id="msg-edit-cand-${esc(cand.chave)}" class="form-msg"></p>
+    </div>
+  `;
+}
+
+function formInlineAddRede(cand) {
+  const redesJaUsadas = new Set(cand.contas.map(c => c.network));
+  const redesDisponiveis = REDES.filter(r => !redesJaUsadas.has(r));
+  const redesParaMostrar = redesDisponiveis.length ? redesDisponiveis : REDES;
+
+  return `
+    <form class="box-inline-add-rede form-add-rede-inline" data-candidato="${esc(cand.chave)}">
+      <div style="font-size:0.78rem; font-weight:700; color:var(--brand-cyan);">+ Nova Rede para ${esc(cand.nome)}</div>
+      <div class="form-row-inline">
+        <select class="form-select" name="network" style="width:38%; font-size:0.78rem; padding:0.35rem;" required>
+          ${redesParaMostrar.map(r => `<option value="${r}">${r.toUpperCase()}</option>`).join("")}
+        </select>
+        <input class="form-input" name="handle" placeholder="@perfil_na_rede" style="flex:1; font-size:0.78rem; padding:0.35rem;" required>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:0.4rem; margin-top:0.2rem;">
+        <button type="submit" class="btn-primary" style="font-size:0.72rem; padding:0.3rem 0.75rem;">Validar e Adicionar</button>
+        <button type="button" class="btn-ghost" data-fechar-add-rede="${esc(cand.chave)}" style="font-size:0.72rem; padding:0.3rem 0.6rem;">Cancelar</button>
+      </div>
+    </form>
+  `;
+}
+
+function abrirModalNovoCandidato() {
+  let modal = document.getElementById("modal-novo-candidato");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "modal-novo-candidato";
+    modal.className = "modal-backdrop-custom";
+    document.body.appendChild(modal);
+  }
+
+  modal.innerHTML = `
+    <div class="modal-dialog-custom">
+      <div class="modal-dialog-header">
+        <h3>${ICONS.settings} Cadastrar Novo Candidato</h3>
+        <button type="button" class="btn-ghost" id="btn-fechar-modal-novo-cand" style="padding:0.2rem 0.5rem; font-size:1.1rem;">✕</button>
+      </div>
+      <form id="form-modal-novo-candidato">
+        <div class="modal-dialog-corpo">
+          <div class="form-row">
+            <label for="m-cand-nome">Nome de exibição</label>
+            <input class="form-input" id="m-cand-nome" name="display_name" required placeholder="Ex: Kim Kataguiri">
+          </div>
+          <div style="display:flex; gap:0.75rem;">
+            <div class="form-row" style="flex:1;">
+              <label for="m-cand-papel">Papel na disputa</label>
+              <select class="form-select" id="m-cand-papel" name="role" required>
+                ${Object.entries(PAPEIS_CONCORRENTE).map(([v, t]) =>
+                  `<option value="${v}">${t}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-row" style="width:6rem;">
+              <label for="m-cand-uf">UF</label>
+              <input class="form-input" id="m-cand-uf" name="uf" maxlength="2" placeholder="SP"
+                     value="${campanha?.territorio === "SP" ? "SP" : ""}" style="text-transform:uppercase;">
+            </div>
+          </div>
+
+          <div style="border-top:1px solid var(--border-subtle); padding-top:0.75rem; margin-top:0.25rem;">
+            <h4 style="font-size:0.85rem; margin:0 0 0.5rem; color:var(--text-primary);">Primeira Rede Social a Monitorar</h4>
+            <div style="display:flex; gap:0.75rem;">
+              <div class="form-row" style="width:40%;">
+                <label for="m-cand-net">Rede</label>
+                <select class="form-select" id="m-cand-net" name="network" required>${opcoesDeRede()}</select>
+              </div>
+              <div class="form-row" style="flex:1;">
+                <label for="m-cand-handle">@ do perfil</label>
+                <input class="form-input" id="m-cand-handle" name="handle" required placeholder="@perfil">
+              </div>
+            </div>
+          </div>
+          <p id="msg-modal-novo-cand" class="form-msg"></p>
+        </div>
+        <div class="modal-dialog-footer">
+          <button type="button" class="btn-ghost" id="btn-cancelar-modal-novo-cand">Cancelar</button>
+          <button type="submit" class="btn-primary">Cadastrar e Iniciar Validação</button>
+        </div>
+      </form>
+    </div>
+  `;
+
+  document.getElementById("btn-fechar-modal-novo-cand").addEventListener("click", () => modal.remove());
+  document.getElementById("btn-cancelar-modal-novo-cand").addEventListener("click", () => modal.remove());
+
+  document.getElementById("form-modal-novo-candidato").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target));
+    const linha = {
+      network: f.network,
+      handle: f.handle.trim(),
+      display_name: f.display_name.trim(),
+      role: f.role || "par",
+      uf: (f.uf ?? "").trim().toUpperCase() || null,
+    };
+    modal.remove();
+    abrirModalValidacao(linha, ev.target);
+  });
+}
+
+async function abrirModalExcluirCandidato(cand) {
+  const totalMedicoes = cand.contas.reduce((acc, c) => acc + (medicoesDe(c) || 0), 0);
+  const temHist = cand.contas.some(c => temHistorico(c));
+  const idsContas = cand.contas.map(c => c.id);
+
+  if (!temHist && totalMedicoes === 0) {
+    const ok = confirm(`Remover candidato ${cand.nome} e todas as suas ${cand.contas.length} redes sociais?\n\nNenhuma medição foi coletada ainda para este candidato, então os dados serão apagados imediatamente.`);
+    if (!ok) return;
+
+    try {
+      await executarExclusaoBackend({
+        candidateName: cand.nome,
+        accountIds: idsContas,
+        action: "delete_permanent"
+      });
+      await recarregar();
+    } catch (err) {
+      alert("Erro ao excluir candidato: " + err.message);
+    }
+    return;
+  }
+
+  let modal = document.getElementById("modal-exclusao-candidato");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "modal-exclusao-candidato";
+    modal.className = "modal-backdrop-custom";
+    document.body.appendChild(modal);
+  }
+
+  let acaoSelecionada = "archive";
+
+  modal.innerHTML = `
+    <div class="modal-dialog-custom">
+      <div class="modal-dialog-header">
+        <h3 style="color:var(--status-danger);">${ICONS.alert} Excluir Candidato</h3>
+        <button type="button" class="btn-ghost" id="btn-fechar-modal-excluir" style="padding:0.2rem 0.5rem; font-size:1.1rem;">✕</button>
+      </div>
+      <div class="modal-dialog-corpo">
+        <div style="background:rgba(255,255,255,0.03); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:0.9rem;">
+          <h4 style="margin:0 0 0.3rem; font-size:1.05rem; color:var(--text-primary);">${esc(cand.nome)}</h4>
+          <span style="font-size:0.8rem; color:var(--text-muted);">${cand.contas.length} rede(s) vinculada(s) · <strong>${totalMedicoes} medições</strong> coletadas no histórico</span>
+        </div>
+
+        <p style="font-size:0.82rem; color:var(--text-secondary); margin:0; line-height:1.5;">
+          Como este candidato já possui medições e publicações coletadas, escolha como deseja processar a exclusão:
+        </p>
+
+        <div style="display:flex; flex-direction:column; gap:0.75rem;">
+          <div class="box-opcao-exclusao selecionada" id="opt-arquivar">
+            <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.25rem;">
+              <input type="radio" id="radio-arquivar" name="tipo_exclusao" value="archive" checked style="accent-color:var(--brand-cyan);">
+              <label for="radio-arquivar" style="font-weight:700; color:var(--text-primary); font-size:0.85rem; cursor:pointer;">
+                Arquivar todas as redes (Recomendado)
+              </label>
+            </div>
+            <p style="font-size:0.75rem; color:var(--text-muted); margin:0 0 0 1.6rem; line-height:1.45;">
+              O candidato sai da vitrine e dos rankings imediatamente. Os dados históricos continuam preservados no banco para relatórios consolidados e podem ser restaurados a qualquer momento na seção Arquivados.
+            </p>
+          </div>
+
+          <div class="box-opcao-exclusao destrutiva" id="opt-destruir">
+            <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.25rem;">
+              <input type="radio" id="radio-destruir" name="tipo_exclusao" value="delete_permanent" style="accent-color:var(--status-danger);">
+              <label for="radio-destruir" style="font-weight:700; color:var(--status-danger); font-size:0.85rem; cursor:pointer;">
+                Apagar definitivamente (Destruir histórico)
+              </label>
+            </div>
+            <p style="font-size:0.75rem; color:var(--text-muted); margin:0 0 0 1.6rem; line-height:1.45;">
+              Remove permanentemente do banco todas as ${cand.contas.length} contas, posts, métricas e análises coletadas deste candidato. <strong>Esta ação é irreversível e não pode ser desfeita.</strong>
+            </p>
+          </div>
+        </div>
+
+        <p id="msg-modal-excluir" class="form-msg" role="alert"></p>
+      </div>
+
+      <div class="modal-dialog-footer">
+        <button type="button" class="btn-ghost" id="btn-cancelar-modal-excluir">Cancelar</button>
+        <button type="button" class="btn-primary" id="btn-confirmar-exclusao-cand" style="background:var(--brand-cyan); border-color:var(--brand-cyan); color:#000000;">
+          Arquivar Candidato e Redes
+        </button>
+      </div>
+    </div>
+  `;
+
+  const optArquivar = document.getElementById("opt-arquivar");
+  const optDestruir = document.getElementById("opt-destruir");
+  const radioArquivar = document.getElementById("radio-arquivar");
+  const radioDestruir = document.getElementById("radio-destruir");
+  const btnConfirmar = document.getElementById("btn-confirmar-exclusao-cand");
+  const msgModal = document.getElementById("msg-modal-excluir");
+
+  optArquivar.addEventListener("click", () => {
+    radioArquivar.checked = true;
+    acaoSelecionada = "archive";
+    optArquivar.className = "box-opcao-exclusao selecionada";
+    optDestruir.className = "box-opcao-exclusao destrutiva";
+    btnConfirmar.textContent = "Arquivar Candidato e Redes";
+    btnConfirmar.style.background = "var(--brand-cyan)";
+    btnConfirmar.style.borderColor = "var(--brand-cyan)";
+    btnConfirmar.style.color = "#000000";
+  });
+
+  optDestruir.addEventListener("click", () => {
+    radioDestruir.checked = true;
+    acaoSelecionada = "delete_permanent";
+    optArquivar.className = "box-opcao-exclusao";
+    optDestruir.className = "box-opcao-exclusao destrutiva selecionada";
+    btnConfirmar.textContent = "Apagar Definitivamente";
+    btnConfirmar.style.background = "var(--status-danger)";
+    btnConfirmar.style.borderColor = "var(--status-danger)";
+    btnConfirmar.style.color = "#ffffff";
+  });
+
+  document.getElementById("btn-fechar-modal-excluir").addEventListener("click", () => modal.remove());
+  document.getElementById("btn-cancelar-modal-excluir").addEventListener("click", () => modal.remove());
+
+  btnConfirmar.addEventListener("click", async () => {
+    btnConfirmar.disabled = true;
+    btnConfirmar.textContent = "Processando…";
+    msgModal.className = "form-msg";
+    msgModal.textContent = "";
+
+    try {
+      await executarExclusaoBackend({
+        candidateName: cand.nome,
+        accountIds: idsContas,
+        action: acaoSelecionada
+      });
+      modal.remove();
+      await recarregar();
+    } catch (err) {
+      btnConfirmar.disabled = false;
+      btnConfirmar.textContent = "Tentar Novamente";
+      msgModal.className = "form-msg erro";
+      msgModal.textContent = "Falha ao processar exclusão: " + err.message;
+    }
+  });
+}
+
+async function abrirModalExcluirTitular() {
+  const nomeTitular = campanha?.candidato;
+  if (!nomeTitular) return;
+
+  const contasProprias = proprias();
+  const totalMedicoes = contasProprias.reduce((acc, c) => acc + (medicoesDe(c) || 0), 0);
+  const idsContas = contasProprias.map(c => c.id);
+
+  let modal = document.getElementById("modal-exclusao-titular");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "modal-exclusao-titular";
+    modal.className = "modal-backdrop-custom";
+    document.body.appendChild(modal);
+  }
+
+  let acaoSelecionada = "archive";
+
+  modal.innerHTML = `
+    <div class="modal-dialog-custom">
+      <div class="modal-dialog-header">
+        <h3 style="color:var(--status-danger);">${ICONS.alert} Excluir Candidato Titular</h3>
+        <button type="button" class="btn-ghost" id="btn-fechar-modal-excluir-titular" style="padding:0.2rem 0.5rem; font-size:1.1rem;">✕</button>
+      </div>
+      <div class="modal-dialog-corpo">
+        <div style="background:rgba(255,255,255,0.03); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:0.9rem;">
+          <h4 style="margin:0 0 0.3rem; font-size:1.05rem; color:var(--text-primary);">${esc(nomeTitular)}</h4>
+          <span style="font-size:0.8rem; color:var(--text-muted);">${contasProprias.length} conta(s) própria(s) da campanha · <strong>${totalMedicoes} medições</strong> coletadas no histórico</span>
+        </div>
+
+        <p style="font-size:0.82rem; color:var(--text-secondary); margin:0; line-height:1.5;">
+          Esta ação removerá o candidato titular da campanha. Escolha o destino das contas próprias vinculadas:
+        </p>
+
+        <div style="display:flex; flex-direction:column; gap:0.75rem;">
+          <div class="box-opcao-exclusao selecionada" id="opt-titular-arquivar">
+            <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.25rem;">
+              <input type="radio" id="radio-titular-arquivar" name="tipo_exclusao_titular" value="archive" checked style="accent-color:var(--brand-cyan);">
+              <label for="radio-titular-arquivar" style="font-weight:700; color:var(--text-primary); font-size:0.85rem; cursor:pointer;">
+                Arquivar contas da campanha e limpar titular (Recomendado)
+              </label>
+            </div>
+            <p style="font-size:0.75rem; color:var(--text-muted); margin:0 0 0 1.6rem; line-height:1.45;">
+              As redes sociais próprias são movidas para "Arquivados" preservando o histórico de medições. Os dados pessoais do titular são limpos para permitir cadastrar uma nova candidatura.
+            </p>
+          </div>
+
+          <div class="box-opcao-exclusao destrutiva" id="opt-titular-destruir">
+            <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.25rem;">
+              <input type="radio" id="radio-titular-destruir" name="tipo_exclusao_titular" value="delete_permanent" style="accent-color:var(--status-danger);">
+              <label for="radio-titular-destruir" style="font-weight:700; color:var(--status-danger); font-size:0.85rem; cursor:pointer;">
+                Apagar definitivamente contas e histórico (Destrutivo)
+              </label>
+            </div>
+            <p style="font-size:0.75rem; color:var(--text-muted); margin:0 0 0 1.6rem; line-height:1.45;">
+              Remove permanentemente do banco todas as ${contasProprias.length} contas da campanha e todas as medições coletadas. <strong>Esta ação é irreversível e não pode ser desfeita.</strong>
+            </p>
+          </div>
+        </div>
+
+        <p id="msg-modal-excluir-titular" class="form-msg" role="alert"></p>
+      </div>
+
+      <div class="modal-dialog-footer">
+        <button type="button" class="btn-ghost" id="btn-cancelar-modal-excluir-titular">Cancelar</button>
+        <button type="button" class="btn-primary" id="btn-confirmar-exclusao-titular" style="background:var(--brand-cyan); border-color:var(--brand-cyan); color:#000000;">
+          Arquivar e Limpar Titular
+        </button>
+      </div>
+    </div>
+  `;
+
+  const optArquivar = document.getElementById("opt-titular-arquivar");
+  const optDestruir = document.getElementById("opt-titular-destruir");
+  const radioArquivar = document.getElementById("radio-titular-arquivar");
+  const radioDestruir = document.getElementById("radio-titular-destruir");
+  const btnConfirmar = document.getElementById("btn-confirmar-exclusao-titular");
+  const msgModal = document.getElementById("msg-modal-excluir-titular");
+
+  optArquivar.addEventListener("click", () => {
+    radioArquivar.checked = true;
+    acaoSelecionada = "archive";
+    optArquivar.className = "box-opcao-exclusao selecionada";
+    optDestruir.className = "box-opcao-exclusao destrutiva";
+    btnConfirmar.textContent = "Arquivar e Limpar Titular";
+    btnConfirmar.style.background = "var(--brand-cyan)";
+    btnConfirmar.style.borderColor = "var(--brand-cyan)";
+    btnConfirmar.style.color = "#000000";
+  });
+
+  optDestruir.addEventListener("click", () => {
+    radioDestruir.checked = true;
+    acaoSelecionada = "delete_permanent";
+    optArquivar.className = "box-opcao-exclusao";
+    optDestruir.className = "box-opcao-exclusao destrutiva selecionada";
+    btnConfirmar.textContent = "Apagar Definitivamente Titular";
+    btnConfirmar.style.background = "var(--status-danger)";
+    btnConfirmar.style.borderColor = "var(--status-danger)";
+    btnConfirmar.style.color = "#ffffff";
+  });
+
+  document.getElementById("btn-fechar-modal-excluir-titular").addEventListener("click", () => modal.remove());
+  document.getElementById("btn-cancelar-modal-excluir-titular").addEventListener("click", () => modal.remove());
+
+  btnConfirmar.addEventListener("click", async () => {
+    btnConfirmar.disabled = true;
+    btnConfirmar.textContent = "Processando…";
+    msgModal.className = "form-msg";
+    msgModal.textContent = "";
+
+    try {
+      await executarExclusaoBackend({
+        candidateName: nomeTitular,
+        accountIds: idsContas,
+        action: acaoSelecionada,
+        resetCampaign: true
+      });
+      modal.remove();
+      await recarregar();
+    } catch (err) {
+      btnConfirmar.disabled = false;
+      btnConfirmar.textContent = "Tentar Novamente";
+      msgModal.className = "form-msg erro";
+      msgModal.textContent = "Falha ao processar exclusão: " + err.message;
+    }
+  });
+}
+
+async function executarExclusaoBackend({ candidateName, accountIds, action, resetCampaign = false }) {
+  const { data: { session } } = await db.auth.getSession();
+  const token = session?.access_token;
+
+  const res = await fetch("/api/excluir-candidato", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { "Authorization": `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify({ candidateName, accountIds, action, resetCampaign })
+  });
+
+  const data = await res.json();
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `Erro na requisição (status ${res.status})`);
+  }
+  return data;
+}
+
+async function salvarEdicaoCandidato(chave) {
+  const cand = agruparPorCandidato(concorrentes()).find(c => c.chave === chave);
+  const msg = document.getElementById(`msg-edit-cand-${chave}`);
+  if (!cand) return;
+
+  const nomeInp = document.getElementById(`edit-cand-nome-${chave}`);
+  const roleInp = document.getElementById(`edit-cand-role-${chave}`);
+  const ufInp = document.getElementById(`edit-cand-uf-${chave}`);
+
+  const novoNome = nomeInp ? nomeInp.value.trim() : cand.nome;
+  const novoRole = roleInp ? roleInp.value : cand.role;
+  const novoUf = ufInp ? ufInp.value.trim().toUpperCase() || null : cand.uf;
+
+  if (!novoNome) {
+    if (msg) { msg.className = "form-msg erro"; msg.textContent = "O nome do candidato não pode ficar vazio."; }
+    return;
+  }
+
+  const ids = cand.contas.map(c => c.id);
+  const { error } = await db.from("monitored_accounts").update({
+    display_name: novoNome,
+    role: novoRole,
+    uf: novoUf
+  }).in("id", ids);
+
+  if (error) {
+    if (msg) { msg.className = "form-msg erro"; msg.textContent = "Não foi possível salvar: " + error.message; }
+    return;
+  }
+
+  editandoCandidato = null;
+  await recarregar();
 }
 
 function opcoesDeRede() {
@@ -329,9 +982,6 @@ function linhaDeLeitura(c) {
     </tr>`;
 }
 
-// Edição inline e não um formulário à parte: a linha que você está lendo é a
-// linha que você corrige. Rede não é editável — trocar a rede de uma conta não
-// é corrigir um dado, é afirmar que a série medida no YouTube era do TikTok.
 function linhaEmEdicao(c) {
   const papeis = c.role === "proprio"
     ? { proprio: "Titular da campanha" }
@@ -414,42 +1064,125 @@ function desenharDivergencias() {
 // faria o painel parecer ter menos passado do que tem.
 function desenharArquivados() {
   const linhas = arquivadas();
+  const candsArquivados = agruparPorCandidato(linhas);
+
   document.getElementById("bloco-arquivados").innerHTML = !linhas.length ? "" : `
     <section class="bloco-cadastro">
-      <div class="bloco-head">
-        <span class="bloco-etiqueta">Arquivados — ${linhas.length} ${renderizarBotaoSaibaMais("cadastro_arquivados")}</span>
+      <div class="bloco-head" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+        <div>
+          <span class="bloco-etiqueta">Arquivados — ${candsArquivados.length} candidato${candsArquivados.length === 1 ? "" : "s"} (${linhas.length} contas) ${renderizarBotaoSaibaMais("cadastro_arquivados")}</span>
+          <p class="bloco-sub" style="margin-top:0.3rem;">
+            Fora da vitrine e fora dos rankings. A medição já coletada continua no banco e
+            continua contando até a data do arquivamento.
+          </p>
+        </div>
       </div>
-      <p class="bloco-sub">
-        Fora da vitrine e fora dos rankings. A medição já coletada continua no banco e
-        continua contando até a data do arquivamento.
-      </p>
-      <div class="table-wrapper">
-        <table class="war-table">
-          <thead><tr><th>Rede</th><th>@</th><th>Nome</th><th>Arquivado em</th><th></th></tr></thead>
-          <tbody>
-            ${linhas.map((c) => `
-              <tr class="stale-row">
-                <td>${networkIcon(c.network)}</td>
-                <td><strong>${esc(c.handle)}</strong></td>
-                <td>${esc(c.display_name ?? "—")}</td>
-                <td style="font-family:var(--font-mono); font-size:0.72rem;">${esc(horaSP(c.arquivado_em))}</td>
-                <td><button class="btn-ghost" data-desarquivar="${esc(c.id)}">Trazer de volta</button></td>
-              </tr>`).join("")}
-          </tbody>
-        </table>
+
+      <div style="padding:1.35rem 1.4rem;">
+        <div class="grid-candidatos-cards">
+          ${candsArquivados.map(cand => `
+            <div class="candidato-card" style="opacity:0.85;">
+              <div class="candidato-card-header">
+                <div class="candidato-perfil-wrapper">
+                  <div class="candidato-identificacao">
+                    <h4 class="candidato-nome">${esc(cand.nome)}</h4>
+                    <div class="candidato-tags-meta">
+                      <span class="role-tag">${esc(cand.role)}</span>
+                      <span class="kpi-badge neutral">${cand.contas.length} rede(s) arquivada(s)</span>
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <button type="button" class="btn-ghost" data-desarquivar-candidato="${esc(cand.chave)}" style="font-size:0.75rem; padding:0.3rem 0.65rem; color:var(--brand-cyan);">
+                    Trazer Candidato de Volta
+                  </button>
+                </div>
+              </div>
+
+              <div class="candidato-card-body">
+                <div class="candidato-redes-lista">
+                  ${cand.contas.map(c => `
+                    <div class="candidato-rede-item inativa">
+                      <div class="candidato-rede-info">
+                        ${networkIcon(c.network)}
+                        <span class="candidato-rede-handle">@${esc(c.handle)}</span>
+                      </div>
+                      <div style="display:flex; align-items:center; gap:0.6rem;">
+                        <span style="font-family:var(--font-mono); font-size:0.72rem; color:var(--text-muted);">${esc(horaSP(c.arquivado_em))}</span>
+                        <button class="btn-ghost" style="padding:0.2rem 0.45rem; font-size:0.7rem;" data-desarquivar="${esc(c.id)}">Restaurar</button>
+                      </div>
+                    </div>
+                  `).join("")}
+                </div>
+              </div>
+            </div>
+          `).join("")}
+        </div>
       </div>
     </section>`;
 }
 
 // ---------------------------------------------------------------- eventos
 function ligarEventos() {
-  document.getElementById("form-campanha").addEventListener("submit", async (ev) => {
+  document.getElementById("btn-abrir-novo-candidato")?.addEventListener("click", () => {
+    abrirModalNovoCandidato();
+  });
+
+  document.getElementById("btn-excluir-titular")?.addEventListener("click", () => {
+    abrirModalExcluirTitular();
+  });
+
+  // Atualização em tempo real do preview da foto do candidato titular
+  const candInput = document.getElementById("cand");
+  const avatarInput = document.getElementById("camp-avatar");
+  const previewImg = document.getElementById("camp-avatar-preview-img");
+  const previewPh = document.getElementById("camp-avatar-preview-ph");
+  const previewNome = document.getElementById("camp-avatar-preview-nome");
+
+  const atualizarPreviewAvatar = () => {
+    const nome = (candInput?.value || "").trim();
+    const chave = nome.toLowerCase();
+    const tseInfo = METADADOS_TSE_MAP[chave] || {};
+    const urlDigitada = (avatarInput?.value || "").trim();
+
+    if (previewNome) previewNome.textContent = nome || "Candidato não identificado";
+    
+    const novasIniciais = (nome || "CP")
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w[0])
+      .join("")
+      .toUpperCase();
+
+    if (previewPh) previewPh.textContent = novasIniciais || "?";
+
+    const fotoFinal = urlDigitada || tseInfo.avatar || (campanha?.sq_candidato ? `/public/avatars/sq_${campanha.sq_candidato}.jpg` : null);
+    if (previewImg && previewPh) {
+      if (fotoFinal) {
+        previewImg.src = fotoFinal;
+        previewImg.style.display = "block";
+        previewPh.style.display = "none";
+      } else {
+        previewImg.style.display = "none";
+        previewPh.style.display = "flex";
+      }
+    }
+  };
+
+  candInput?.addEventListener("input", atualizarPreviewAvatar);
+  avatarInput?.addEventListener("input", atualizarPreviewAvatar);
+
+  document.getElementById("form-campanha")?.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const msg = document.getElementById("msg-campanha");
     const f = Object.fromEntries(new FormData(ev.target));
 
+    const nome = f.candidato.trim();
+    const chave = nome.toLowerCase();
+    const tseInfo = METADADOS_TSE_MAP[chave] || {};
+
     const patch = {
-      candidato: f.candidato.trim() || null,
+      candidato: nome || null,
       cargo: f.cargo || null,
       territorio: f.territorio.trim() || null,
       data_1_turno: f.data_1_turno || null,
@@ -459,7 +1192,20 @@ function ligarEventos() {
         ? null : Number(f.total_candidatos_disputa),
     };
 
-    const { error } = await db.from("campanha").update(patch).eq("id", true);
+    if (tseInfo.partido && !campanha?.partido) patch.partido = tseInfo.partido;
+    if (tseInfo.numero && !campanha?.numero_urna) patch.numero_urna = tseInfo.numero;
+
+    if (f.avatar_url?.trim()) {
+      patch.avatar_url = f.avatar_url.trim();
+    }
+
+    let { error } = await db.from("campanha").update(patch).eq("id", true);
+    if (error && String(error.message).includes("avatar_url")) {
+      delete patch.avatar_url;
+      const r2 = await db.from("campanha").update(patch).eq("id", true);
+      error = r2.error;
+    }
+
     if (error) {
       msg.className = "form-msg erro";
       msg.textContent = "Não foi possível salvar: " + error.message;
@@ -470,7 +1216,7 @@ function ligarEventos() {
     await recarregar();
   });
 
-  document.getElementById("form-propria").addEventListener("submit", (ev) =>
+  document.getElementById("form-propria")?.addEventListener("submit", (ev) =>
     cadastrarConta(ev, "msg-propria", {
       role: "proprio",
       // O nome vem da campanha, não é redigitado: nome divergente entre as
@@ -479,7 +1225,7 @@ function ligarEventos() {
       uf: null,
     }));
 
-  document.getElementById("form-rival").addEventListener("submit", (ev) =>
+  document.getElementById("form-rival")?.addEventListener("submit", (ev) =>
     cadastrarConta(ev, "msg-rival", null));
 
   for (const b of document.querySelectorAll("button[data-id]")) {
@@ -487,6 +1233,61 @@ function ligarEventos() {
       await db.from("monitored_accounts")
         .update({ active: b.dataset.ativo !== "true" }).eq("id", b.dataset.id);
       await recarregar();
+    });
+  }
+
+  for (const b of document.querySelectorAll("button[data-editar-candidato]")) {
+    b.addEventListener("click", () => {
+      editandoCandidato = b.dataset.editarCandidato;
+      redesenharListas();
+    });
+  }
+  for (const b of document.querySelectorAll("button[data-cancelar-candidato]")) {
+    b.addEventListener("click", () => {
+      editandoCandidato = null;
+      redesenharListas();
+    });
+  }
+  for (const b of document.querySelectorAll("button[data-salvar-candidato]")) {
+    b.addEventListener("click", () => salvarEdicaoCandidato(b.dataset.salvarCandidato));
+  }
+
+  for (const b of document.querySelectorAll("button[data-excluir-candidato]")) {
+    b.addEventListener("click", () => {
+      const chave = b.dataset.excluirCandidato;
+      const cand = agruparPorCandidato(concorrentes()).find(c => c.chave === chave);
+      if (cand) abrirModalExcluirCandidato(cand);
+    });
+  }
+
+  for (const b of document.querySelectorAll("button[data-abrir-add-rede]")) {
+    b.addEventListener("click", () => {
+      adicionandoRedeAoCandidato = b.dataset.abrirAddRede;
+      redesenharListas();
+    });
+  }
+  for (const b of document.querySelectorAll("button[data-fechar-add-rede]")) {
+    b.addEventListener("click", () => {
+      adicionandoRedeAoCandidato = null;
+      redesenharListas();
+    });
+  }
+  for (const f of document.querySelectorAll("form.form-add-rede-inline")) {
+    f.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const chave = f.dataset.candidato;
+      const cand = agruparPorCandidato(concorrentes()).find(c => c.chave === chave);
+      if (!cand) return;
+      const formData = Object.fromEntries(new FormData(f));
+      const linha = {
+        network: formData.network,
+        handle: formData.handle.trim(),
+        display_name: cand.nome,
+        role: cand.role,
+        uf: cand.uf || null,
+      };
+      adicionandoRedeAoCandidato = null;
+      abrirModalValidacao(linha, f);
     });
   }
 
@@ -508,6 +1309,16 @@ function ligarEventos() {
       await recarregar();
     });
   }
+  for (const b of document.querySelectorAll("button[data-desarquivar-candidato]")) {
+    b.addEventListener("click", async () => {
+      const chave = b.dataset.desarquivarCandidato;
+      const cand = agruparPorCandidato(arquivadas()).find(c => c.chave === chave);
+      if (!cand) return;
+      const ids = cand.contas.map(c => c.id);
+      await db.from("monitored_accounts").update({ arquivado_em: null, active: true }).in("id", ids);
+      await recarregar();
+    });
+  }
   for (const b of document.querySelectorAll("button[data-aceitar]")) {
     b.addEventListener("click", () => resolverDivergencia(b.dataset.aceitar, b.dataset.campo, true));
   }
@@ -526,26 +1337,27 @@ function redesenharListas() {
 }
 
 // ---------------------------------------------------------------- editar conta
-//
-// O @ é o único campo cuja edição pode mentir. Trocar o @ de uma conta com série
-// é legítimo — candidato que muda de @ na véspera não pode zerar o histórico, e a
-// coluna `external_id` existe exatamente para isso. Mas colar o @ de OUTRA pessoa
-// funde duas séries numa só e produz um gráfico que nunca existiu, sem erro e sem
-// alerta. Por isso a confirmação diz o número na cara em vez de perguntar "tem
-// certeza?": o que protege não é o clique a mais, é saber o que está indo junto.
 async function salvarEdicao(id) {
   const conta = contas.find((c) => c.id === id);
-  const linha = document.querySelector(`tr[data-linha="${id}"]`);
   const msg = document.getElementById(`msg-edicao-${id}`);
-  if (!conta || !linha) return;
+  if (!conta) return;
 
-  const val = (n) => linha.querySelector(`[name="${n}"]`)?.value ?? "";
+  const handleInp = document.getElementById(`edit-handle-${id}`) || document.querySelector(`tr[data-linha="${id}"] [name="handle"]`);
+  const displayInp = document.querySelector(`tr[data-linha="${id}"] [name="display_name"]`);
+  const roleInp = document.querySelector(`tr[data-linha="${id}"] [name="role"]`);
+  const ufInp = document.querySelector(`tr[data-linha="${id}"] [name="uf"]`);
+
+  const novoHandle = (handleInp ? handleInp.value : conta.handle).trim();
+  const novoDisplay = displayInp ? displayInp.value.trim() || null : conta.display_name;
+  const novoRole = (roleInp && !roleInp.disabled) ? roleInp.value : conta.role;
+  const novoUf = ufInp ? ufInp.value.trim().toUpperCase() || null : conta.uf;
+
   const patch = {
-    handle: val("handle").trim(),
-    display_name: val("display_name").trim() || null,
-    uf: val("uf").trim().toUpperCase() || null,
+    handle: novoHandle,
+    display_name: novoDisplay,
+    role: novoRole,
+    uf: novoUf,
   };
-  if (conta.role !== "proprio") patch.role = val("role");
 
   if (!patch.handle) {
     msg.className = "msg-inline erro";

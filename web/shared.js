@@ -872,9 +872,10 @@ function inicializarModalIA() {
     const prov = AI_PROVIDERS[provId];
     if (!prov || !modelSelect) return;
 
-    const key = chave;
+    const temChaveServidor = Boolean(config.hasServerKey && (provId === "nvidia" || provId === "gemini"));
+    const key = chave || (config.userKeys?.[provId] || "");
 
-    if (!key) {
+    if (!key && !temChaveServidor) {
       if (prov.models && prov.models.length > 0) {
         const modeloAtual = config.providerModels?.[provId] || prov.defaultModel || prov.models[0].id;
         modelSelect.innerHTML = prov.models.map((m) => `
@@ -915,7 +916,8 @@ function inicializarModalIA() {
         config.cachedModels[provId] = modelosFinais;
 
         const modeloSalvo = config.providerModels?.[provId] 
-          || (config.provider === provId ? config.model : null);
+          || (config.provider === provId ? config.model : null)
+          || prov.defaultModel;
         
         const modeloExiste = modelosFinais.some(m => m.id === modeloSalvo);
         const modeloFinal = modeloExiste ? modeloSalvo : modelosFinais[0].id;
@@ -933,7 +935,8 @@ function inicializarModalIA() {
         atualizarPill();
 
         if (modelsCountText) {
-          modelsCountText.textContent = `✓ ${modelosFinais.length} modelos disponíveis para ${prov.name}`;
+          const sufixoChave = !key && temChaveServidor ? " (Chave do servidor ativa)" : "";
+          modelsCountText.textContent = `✓ ${modelosFinais.length} modelos disponíveis para ${prov.name}${sufixoChave}`;
           modelsCountText.style.color = "var(--status-ok, #059669)";
         }
       } else {
@@ -1002,10 +1005,11 @@ function inicializarModalIA() {
     if (providerTitle) providerTitle.textContent = `CHAVE ${prov.name.toUpperCase()}`;
     
     // Status e preenchimento da chave
+    const temChaveServidor = Boolean(config.hasServerKey && (provedorSelecionado === "nvidia" || provedorSelecionado === "gemini"));
     const userKey = config.userKeys?.[provedorSelecionado] || "";
     if (keyInput) {
       keyInput.value = userKey;
-      if (!userKey && provedorSelecionado === "gemini") {
+      if (!userKey && temChaveServidor) {
         keyInput.placeholder = "Preenchida pelo servidor (••••••••)";
         if (sourceBadge) {
           sourceBadge.textContent = "✓ Servidor: ••••••••";
@@ -1039,7 +1043,11 @@ function inicializarModalIA() {
     // Se já temos modelos em cache ou pré-configurados para este provedor
     const modelosDisponiveis = config.cachedModels?.[provedorSelecionado] || (prov.models?.length ? prov.models : null);
     if (modelosDisponiveis && modelosDisponiveis.length > 0) {
-      const modeloAtual = config.providerModels?.[provedorSelecionado] || modelosDisponiveis[0].id;
+      const modeloSalvo = config.providerModels?.[provedorSelecionado] 
+        || (config.provider === provedorSelecionado ? config.model : null) 
+        || prov.defaultModel;
+      const modeloExiste = modelosDisponiveis.some(m => m.id === modeloSalvo);
+      const modeloAtual = modeloExiste ? modeloSalvo : modelosDisponiveis[0].id;
       modelSelect.innerHTML = modelosDisponiveis.map((m) => `
         <option value="${m.id}" ${modeloAtual === m.id ? 'selected' : ''}>
           ${esc(m.name)}
@@ -1047,7 +1055,8 @@ function inicializarModalIA() {
       `).join("");
       modelSelect.value = modeloAtual;
       if (modelsCountText) {
-        modelsCountText.textContent = `✓ ${modelosDisponiveis.length} modelos disponíveis para ${prov.name}`;
+        const sufixoChave = !userKey && temChaveServidor ? " (Chave do servidor ativa)" : "";
+        modelsCountText.textContent = `✓ ${modelosDisponiveis.length} modelos disponíveis para ${prov.name}${sufixoChave}`;
         modelsCountText.style.color = "var(--status-ok, #059669)";
       }
     } else {

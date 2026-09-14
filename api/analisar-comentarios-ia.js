@@ -38,7 +38,7 @@ const PROV_DEFAULT_MODELS = {
   gemini: "gemini-2.5-flash",
   openai: "gpt-4o-mini",
   anthropic: "claude-3-5-haiku-20241022",
-  nvidia: "meta/llama-3.2-11b-vision-instruct",
+  nvidia: process.env.LLM_MODEL || "moonshotai/kimi-k3",
   openrouter: "openrouter/auto",
   groq: "llama-3.3-70b-versatile",
   deepseek: "deepseek-chat",
@@ -450,10 +450,36 @@ export default async function handler(req, res) {
     try {
       const payload = req.body || {};
 
+      // Ação de listagem segura de modelos (resolve bloqueio de CORS em navegadores para APIs como NVIDIA NIM)
+      if (payload.acao === "modelos") {
+        const provider = (payload.provider || process.env.LLM_PROVIDER || "nvidia").toLowerCase();
+        let key = payload.userKey || process.env.LLM_API_KEY;
+        if (!key && provider === "nvidia") {
+          key = process.env.LLM_API_KEY || process.env.NVIDIA_API_KEY;
+        }
+        if (!key && provider === "gemini") {
+          key = process.env.GEMINI_API_KEY || process.env.YOUTUBE_API_KEY;
+        }
+
+        if (provider === "nvidia") {
+          const headers = {};
+          if (key) headers["Authorization"] = `Bearer ${key}`;
+          const resp = await fetch("https://integrate.api.nvidia.com/v1/models", { headers });
+          if (!resp.ok) {
+            return res.status(resp.status).json({ ok: false, error: `Falha na API da NVIDIA (HTTP ${resp.status})` });
+          }
+          const json = await resp.json();
+          const list = (json.data || []).map((m) => ({ id: m.id, name: m.id }));
+          return res.status(200).json({ ok: true, models: list });
+        }
+
+        return res.status(400).json({ ok: false, error: `Listagem de modelos via backend não suportada para ${provider}` });
+      }
+
       // Ação de inferência direta (ex: Top 5 Comentários, chamada segura a partir do navegador sem erro de CORS)
       if (payload.acao === "completar" && payload.prompt) {
         const provider = (payload.provider || process.env.LLM_PROVIDER || "nvidia").toLowerCase();
-        const defaultModel = PROV_DEFAULT_MODELS[provider] || "meta/llama-3.2-11b-vision-instruct";
+        const defaultModel = PROV_DEFAULT_MODELS[provider] || "moonshotai/kimi-k3";
         const model = payload.model || process.env.LLM_MODEL || defaultModel;
         const providerName = PROV_NAMES[provider] || provider.toUpperCase();
 

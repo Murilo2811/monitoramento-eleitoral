@@ -262,6 +262,36 @@ async function runTests() {
       assert.ok(res.body.engine.includes("NVIDIA"), "engine deve identificar NVIDIA");
     }
 
+    // Teste 7.1.1: Ação modelos permite listar catálogo da NVIDIA com segurança via backend
+    {
+      simularRede([
+        ["integrate.api.nvidia.com/v1/models", {
+          status: 200,
+          body: {
+            data: [
+              { id: "moonshotai/kimi-k3" },
+              { id: "meta/llama-3.2-11b-vision-instruct" }
+            ]
+          }
+        }]
+      ]);
+      const res = createMockRes();
+      await handler({
+        method: "POST",
+        headers: { authorization: "Bearer token-valido" },
+        body: {
+          acao: "modelos",
+          provider: "nvidia",
+          userKey: "nvapi-chave-teste"
+        }
+      }, res);
+      assert.equal(res.statusCode, 200, "acao modelos deve retornar 200");
+      assert.equal(res.body.ok, true, "acao modelos deve ter ok=true");
+      assert.ok(Array.isArray(res.body.models), "deve retornar lista de modelos");
+      assert.equal(res.body.models.length, 2, "deve mapear os 2 modelos retornados");
+      assert.equal(res.body.models[0].id, "moonshotai/kimi-k3");
+    }
+
     // Teste 7.2: Coleta sob demanda de comentários relevantes no YouTube
     {
       const res = createMockRes();

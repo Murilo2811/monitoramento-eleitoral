@@ -113,13 +113,25 @@ await assert.rejects(
 );
 
 // 12. Catálogo homologado de modelos e resiliência de fetchModels (CORS/rede)
-import { AI_PROVIDERS } from "./ai-service.js";
+import { AI_PROVIDERS, carregarConfigIA, buscarModelosDoProvedor } from "./ai-service.js";
 assert.ok(Array.isArray(AI_PROVIDERS.nvidia.models) && AI_PROVIDERS.nvidia.models.length > 0, "NVIDIA deve conter modelos recomendados");
+assert.equal(AI_PROVIDERS.nvidia.defaultModel, "moonshotai/kimi-k3", "NVIDIA deve ter moonshotai/kimi-k3 como defaultModel");
+assert.ok(AI_PROVIDERS.nvidia.models.some(m => m.id === "moonshotai/kimi-k3"), "NVIDIA deve conter moonshotai/kimi-k3 no catálogo");
 assert.ok(Array.isArray(AI_PROVIDERS.gemini.models) && AI_PROVIDERS.gemini.models.length > 0, "Gemini deve conter modelos recomendados");
 assert.ok(Array.isArray(AI_PROVIDERS.openai.models) && AI_PROVIDERS.openai.models.length > 0, "OpenAI deve conter modelos recomendados");
 
 // Teste de resiliência: se fetch falhar (ex: CORS no browser), NVIDIA retorna modelos de fallback
 const fallbackModels = await AI_PROVIDERS.nvidia.fetchModels("nvapi-teste-fake-chave-1234567890");
 assert.ok(fallbackModels.length > 0, "deve retornar modelos de catálogo em caso de erro de rede ou CORS");
+assert.ok(fallbackModels.some(m => m.id === "moonshotai/kimi-k3"), "fallback de modelos da NVIDIA deve conter moonshotai/kimi-k3");
+
+// Teste de configuração padrão:
+const configPadrao = carregarConfigIA();
+assert.equal(configPadrao.provider, "nvidia", "provedor padrão deve ser nvidia");
+assert.equal(configPadrao.model, "moonshotai/kimi-k3", "modelo padrão deve ser moonshotai/kimi-k3");
+
+// Teste de busca com chave de servidor:
+const modelosComChaveServidor = await buscarModelosDoProvedor("nvidia");
+assert.ok(modelosComChaveServidor.length > 0, "deve retornar modelos mesmo sem passar chave explicita quando ha chave no servidor");
 
 console.log("ai-service: 12 verificações ok");

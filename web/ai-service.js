@@ -25,6 +25,39 @@ async function chamarApiDireta(url, headers = {}, body = null) {
 }
 
 
+async function listarModelosViaBackend(providerId, userKey) {
+  let headers = { "Content-Type": "application/json" };
+  try {
+    if (typeof window !== "undefined" && typeof window.obterHeadersAutenticados === "function") {
+      headers = await window.obterHeadersAutenticados(headers);
+    } else if (typeof window !== "undefined") {
+      const sbSessionKey = Object.keys(localStorage).find((k) => k.startsWith("sb-") && k.endsWith("-auth-token"));
+      if (sbSessionKey) {
+        const parsed = JSON.parse(localStorage.getItem(sbSessionKey) || "{}");
+        const token = parsed?.access_token || parsed?.currentSession?.access_token;
+        if (token) headers["Authorization"] = `Bearer ${token}`;
+      }
+    }
+  } catch (_) {}
+
+  const res = await fetch("/api/analisar-comentarios-ia", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      acao: "modelos",
+      provider: providerId,
+      userKey: userKey || undefined
+    })
+  });
+
+  if (!res.ok) return null;
+  const data = await res.json();
+  if (data.ok && Array.isArray(data.models) && data.models.length > 0) {
+    return data.models;
+  }
+  return null;
+}
+
 export const AI_PROVIDERS = {
   gemini: {
     id: "gemini",
@@ -67,33 +100,58 @@ export const AI_PROVIDERS = {
     id: "nvidia",
     name: "NVIDIA",
     placeholder: "nvapi-...",
-    defaultModel: "meta/llama-3.2-11b-vision-instruct",
+    defaultModel: "moonshotai/kimi-k3",
     models: [
-      { id: "meta/llama-3.2-11b-vision-instruct", name: "Llama 3.2 11B Vision Instruct (Padrão)" },
-      { id: "meta/llama-3.1-70b-instruct", name: "Llama 3.1 70B Instruct" },
-      { id: "meta/llama-3.1-8b-instruct", name: "Llama 3.1 8B Instruct" },
-      { id: "mistralai/mixtral-8x7b-instruct-v0.1", name: "Mixtral 8x7B Instruct" }
+      { id: "moonshotai/kimi-k3", name: "Kimi k3 (Moonshot AI - Recomendado para Análise Política)" },
+      { id: "moonshotai/kimi-k2.6", name: "Kimi k2.6 (Moonshot AI)" },
+      { id: "meta/llama-3.2-11b-vision-instruct", name: "Llama 3.2 11B Vision Instruct" },
+      { id: "meta/llama-3.2-90b-vision-instruct", name: "Llama 3.2 90B Vision Instruct" },
+      { id: "nvidia/llama-3.1-nemotron-70b-instruct", name: "Llama 3.1 Nemotron 70B Instruct" },
+      { id: "nvidia/llama-3.1-nemotron-51b-instruct", name: "Llama 3.1 Nemotron 51B Instruct" },
+      { id: "mistralai/mistral-large-2-instruct", name: "Mistral Large 2 Instruct" },
+      { id: "mistralai/mixtral-8x22b-v0.1", name: "Mixtral 8x22B Instruct" },
+      { id: "deepseek-ai/deepseek-v4-flash-0731", name: "DeepSeek V4 Flash" },
+      { id: "z-ai/glm-5.3-flash", name: "GLM 5.3 Flash" },
+      { id: "openai/gpt-oss-20b", name: "GPT OSS 20B" },
+      { id: "ai21labs/jamba-1.5-large-instruct", name: "Jamba 1.5 Large Instruct" },
+      { id: "ibm/granite-3.0-8b-instruct", name: "Granite 3.0 8B Instruct" }
     ],
     fetchModels: async (key) => {
-      if (!key) throw new Error("Chave da API NVIDIA não informada");
-      try {
-        const json = await chamarApiDireta("https://integrate.api.nvidia.com/v1/models", {
-          "Authorization": `Bearer ${key}`
-        });
-        const data = json.data || [];
-        if (data.length > 0) {
-          return data.map((m) => ({ id: m.id, name: `${m.id}` }));
+      // 1. No navegador, consulta via backend para evitar bloqueio de CORS da API NVIDIA NIM
+      if (typeof window !== "undefined") {
+        try {
+          const modelosRemotos = await listarModelosViaBackend("nvidia", key);
+          if (modelosRemotos && modelosRemotos.length > 0) {
+            return modelosRemotos;
+          }
+        } catch (e) {
+          console.warn("NVIDIA NIM: consulta via backend indisponível, usando catálogo oficial homologado.", e.message);
         }
-      } catch (err) {
-        // A API pública da NVIDIA NIM não envia cabeçalhos CORS para browsers de terceiros.
-        // Retornamos os modelos oficiais homologados para a plataforma.
-        console.warn("NVIDIA NIM bloqueia chamadas diretas via browser (CORS). Utilizando catálogo oficial de modelos.");
       }
+
+      // 2. Se houver chave e chamada direta for viável (ex: ambiente Node.js)
+      if (key) {
+        try {
+          const json = await chamarApiDireta("https://integrate.api.nvidia.com/v1/models", {
+            "Authorization": `Bearer ${key}`
+          });
+          const data = json.data || [];
+          if (data.length > 0) {
+            return data.map((m) => ({ id: m.id, name: `${m.id}` }));
+          }
+        } catch (err) {
+          console.warn("NVIDIA NIM bloqueia chamadas diretas via browser (CORS). Utilizando catálogo oficial homologado.");
+        }
+      }
+
+      // 3. Fallback garantido: catálogo oficial homologado de modelos ativos
       return AI_PROVIDERS.nvidia.models;
     },
-    testEndpoint: async (key) => {
-      if (!key.startsWith("nvapi-") || key.length < 20) {
-        throw new Error("Formato de chave NVIDIA inválido (deve iniciar com nvapi-)");
+    testEndpoint: async (key, modelId) => {
+      if (key) {
+        if (!key.startsWith("nvapi-") || key.length < 20) {
+          throw new Error("Formato de chave NVIDIA inválido (deve iniciar com nvapi-)");
+        }
       }
       return true;
     }
@@ -275,7 +333,13 @@ export function carregarConfigIA() {
       // Se estava no gemini padrão sem chave do usuário, migra para o provedor oficial configurado no backend
       if (parsed.provider === "gemini" && (!parsed.userKeys?.gemini || parsed.userKeys.gemini.length < 20)) {
         parsed.provider = "nvidia";
-        parsed.model = "meta/llama-3.2-11b-vision-instruct";
+        parsed.model = "moonshotai/kimi-k3";
+      }
+      // Se estava em modelo descontinuado da NVIDIA, atualiza para moonshotai/kimi-k3
+      if (parsed.provider === "nvidia") {
+        if (!parsed.model || parsed.model === "meta/llama-3.1-70b-instruct" || parsed.model === "meta/llama-3.1-8b-instruct" || parsed.model === "mistralai/mixtral-8x7b-instruct-v0.1") {
+          parsed.model = "moonshotai/kimi-k3";
+        }
       }
       return parsed;
     }
@@ -284,7 +348,7 @@ export function carregarConfigIA() {
   // Padrão inicial com a chave de IA corporativa do .env (NVIDIA NIM)
   return {
     provider: "nvidia",
-    model: "meta/llama-3.2-11b-vision-instruct",
+    model: "moonshotai/kimi-k3",
     hasServerKey: true,
     userKeys: {},
     providerModels: {},
@@ -299,14 +363,22 @@ export function salvarConfigIA(config) {
 export async function testarConexaoIA(providerId, apiKey, modelId) {
   const prov = AI_PROVIDERS[providerId];
   if (!prov) throw new Error("Provedor não suportado");
-  if (!apiKey) throw new Error("Informe uma chave de API para testar");
+  const cfg = carregarConfigIA();
+  const temChaveServidor = cfg.hasServerKey && (providerId === "nvidia" || providerId === "gemini");
+  if (!apiKey && !temChaveServidor) {
+    throw new Error("Informe uma chave de API para testar");
+  }
   return await prov.testEndpoint(apiKey, modelId);
 }
 
 export async function buscarModelosDoProvedor(providerId, apiKey) {
   const prov = AI_PROVIDERS[providerId];
   if (!prov) return [];
-  if (!apiKey) throw new Error(`Informe a chave de API para listar os modelos de ${prov.name}`);
+  const cfg = carregarConfigIA();
+  const temChaveServidor = cfg.hasServerKey && (providerId === "nvidia" || providerId === "gemini");
+  if (!apiKey && !temChaveServidor) {
+    throw new Error(`Informe a chave de API para listar os modelos de ${prov.name}`);
+  }
   return await prov.fetchModels(apiKey);
 }
 
