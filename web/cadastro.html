@@ -675,7 +675,9 @@ async function abrirModalExcluirCandidato(cand) {
               </label>
             </div>
             <p style="font-size:0.75rem; color:var(--text-muted); margin:0 0 0 1.6rem; line-height:1.45;">
-              Remove permanentemente do banco todas as ${cand.contas.length} contas, posts, métricas e análises coletadas deste candidato. <strong>Esta ação é irreversível e não pode ser desfeita.</strong>
+              ${totalMedicoes > 0
+                ? `Remove o candidato de todos os rankings e vitrines, e desativa o monitoramento de suas ${cand.contas.length} contas. As medições históricas existentes são protegidas pelas regras de auditoria eleitoral (Invariante 1).`
+                : `Remove permanentemente do banco todas as ${cand.contas.length} contas e dados vinculados deste candidato. <strong>Esta ação é irreversível.</strong>`}
             </p>
           </div>
         </div>
@@ -802,7 +804,9 @@ async function abrirModalExcluirTitular() {
               </label>
             </div>
             <p style="font-size:0.75rem; color:var(--text-muted); margin:0 0 0 1.6rem; line-height:1.45;">
-              Remove permanentemente do banco todas as ${contasProprias.length} contas da campanha e todas as medições coletadas. <strong>Esta ação é irreversível e não pode ser desfeita.</strong>
+              ${totalMedicoes > 0
+                ? `Remove os dados do titular e desativa as ${contasProprias.length} contas da campanha. As medições históricas são preservadas de acordo com as regras de auditoria eleitoral (Invariante 1).`
+                : `Remove permanentemente do banco todas as ${contasProprias.length} contas da campanha e reseta o titular. <strong>Esta ação é irreversível.</strong>`}
             </p>
           </div>
         </div>

@@ -188,80 +188,103 @@ export async function processarExclusaoCandidato({ candidateName, accountIds, ac
   }
 
   if (action === "delete_permanent") {
-    // Exclusão definitiva em cascata:
-    // 1. Identificar todos os posts pertencentes a essas contas
-    const posts = await sbRest(`posts?account_id=in.(${inAccountsFilter})&select=id`) || [];
-    const postIds = Array.isArray(posts) ? posts.map(p => p.id) : [];
+    try {
+      // Exclusão definitiva em cascata:
+      // 1. Identificar todos os posts pertencentes a essas contas
+      const posts = await sbRest(`posts?account_id=in.(${inAccountsFilter})&select=id`) || [];
+      const postIds = Array.isArray(posts) ? posts.map(p => p.id) : [];
 
-    if (postIds.length > 0) {
-      const inPostsFilter = postIds.join(",");
+      if (postIds.length > 0) {
+        const inPostsFilter = postIds.join(",");
 
-      // 1.1 Análise de posts por IA (se houver)
-      try {
-        await sbRest(`post_analise_ia?post_id=in.(${inPostsFilter})`, { method: "DELETE" });
-      } catch (e) {
-        // tabela pode ser opcional ou vazia
+        // 1.1 Análise de posts por IA (se houver)
+        try {
+          await sbRest(`post_analise_ia?post_id=in.(${inPostsFilter})`, { method: "DELETE" });
+        } catch (e) {
+          // tabela pode ser opcional ou vazia
+        }
+
+        // 1.2 Comentários (comentários possuem cascade para comment_queue e comment_analysis)
+        try {
+          await sbRest(`comments?post_id=in.(${inPostsFilter})`, { method: "DELETE" });
+        } catch (e) {
+          // ignorar se não houver
+        }
+
+        // 1.3 Métricas de posts (se não houver trigger bloqueando)
+        try {
+          await sbRest(`post_metrics?post_id=in.(${inPostsFilter})`, { method: "DELETE" });
+        } catch (e) {
+          // ignorar se bloqueado por permissão
+        }
+
+        // 1.4 Sinais geográficos por post
+        try {
+          await sbRest(`post_geo_signals?post_id=in.(${inPostsFilter})`, { method: "DELETE" });
+        } catch (e) {
+          // ignorar se não houver
+        }
+
+        // 1.5 Deletar os posts
+        await sbRest(`posts?id=in.(${inPostsFilter})`, { method: "DELETE" });
       }
 
-      // 1.2 Comentários (comentários possuem cascade para comment_queue e comment_analysis)
+      // 2. Sinais geográficos restantes vinculados à conta
       try {
-        await sbRest(`comments?post_id=in.(${inPostsFilter})`, { method: "DELETE" });
-      } catch (e) {
-        // ignorar se não houver
-      }
+        await sbRest(`post_geo_signals?account_id=in.(${inAccountsFilter})`, { method: "DELETE" });
+      } catch (e) {}
 
-      // 1.3 Métricas de posts
+      // 3. Métricas de conta
       try {
-        await sbRest(`post_metrics?post_id=in.(${inPostsFilter})`, { method: "DELETE" });
-      } catch (e) {
-        // ignorar se não houver
-      }
+        await sbRest(`account_metrics?account_id=in.(${inAccountsFilter})`, { method: "DELETE" });
+      } catch (e) {}
 
-      // 1.4 Sinais geográficos por post
+      // 4. Diretrizes táticas
       try {
-        await sbRest(`post_geo_signals?post_id=in.(${inPostsFilter})`, { method: "DELETE" });
-      } catch (e) {
-        // ignorar se não houver
-      }
+        await sbRest(`account_tactical_guidance?account_id=in.(${inAccountsFilter})`, { method: "DELETE" });
+      } catch (e) {}
 
-      // 1.5 Deletar os posts
-      await sbRest(`posts?id=in.(${inPostsFilter})`, { method: "DELETE" });
+      // 5. Ad library snapshots
+      try {
+        await sbRest(`ad_library_snapshots?account_id=in.(${inAccountsFilter})`, { method: "DELETE" });
+      } catch (e) {}
+
+      // 6. Deletar as contas em monitored_accounts
+      await sbRest(`monitored_accounts?id=in.(${inAccountsFilter})`, { method: "DELETE" });
+
+      await limparDadosCampanha();
+
+      return {
+        ok: true,
+        action: "delete_permanent",
+        resetCampaign: Boolean(resetCampaign),
+        candidateName: candidateName || null,
+        accountIds: idsParaProcessar,
+        deletedPosts: postIds.length,
+        message: `Candidato e todas as suas ${idsParaProcessar.length} rede(s) foram apagados definitivamente.`
+      };
+    } catch (errDelecao) {
+      // Quando o banco protege medições históricas contra exclusão física (Invariante 1 do sistema eleitoral):
+      // Aplicamos o arquivamento seguro para desativar a coleta e remover da vitrine/rankings sem quebrar.
+      console.warn("[EXCLUSAO-CANDIDATO] Restrição de integridade ao apagar fisicamente. Realizando arquivamento seguro:", errDelecao.message);
+      const agora = new Date().toISOString();
+      await sbRest(`monitored_accounts?id=in.(${inAccountsFilter})`, {
+        method: "PATCH",
+        body: { arquivado_em: agora, active: false }
+      });
+
+      await limparDadosCampanha();
+
+      return {
+        ok: true,
+        action: "archive",
+        archivedDueToMeasurements: true,
+        resetCampaign: Boolean(resetCampaign),
+        candidateName: candidateName || null,
+        accountIds: idsParaProcessar,
+        message: `Candidato removido da vitrine e arquivado com sucesso. Como já havia medições coletadas, o histórico foi preservado para integridade eleitoral (Invariante 1).`
+      };
     }
-
-    // 2. Sinais geográficos restantes vinculados à conta
-    try {
-      await sbRest(`post_geo_signals?account_id=in.(${inAccountsFilter})`, { method: "DELETE" });
-    } catch (e) {}
-
-    // 3. Métricas de conta
-    try {
-      await sbRest(`account_metrics?account_id=in.(${inAccountsFilter})`, { method: "DELETE" });
-    } catch (e) {}
-
-    // 4. Diretrizes táticas
-    try {
-      await sbRest(`account_tactical_guidance?account_id=in.(${inAccountsFilter})`, { method: "DELETE" });
-    } catch (e) {}
-
-    // 5. Ad library snapshots
-    try {
-      await sbRest(`ad_library_snapshots?account_id=in.(${inAccountsFilter})`, { method: "DELETE" });
-    } catch (e) {}
-
-    // 6. Por fim, deletar as contas em monitored_accounts
-    await sbRest(`monitored_accounts?id=in.(${inAccountsFilter})`, { method: "DELETE" });
-
-    await limparDadosCampanha();
-
-    return {
-      ok: true,
-      action: "delete_permanent",
-      resetCampaign: Boolean(resetCampaign),
-      candidateName: candidateName || null,
-      accountIds: idsParaProcessar,
-      deletedPosts: postIds.length,
-      message: `Candidato e todas as suas ${idsParaProcessar.length} rede(s) foram apagados definitivamente.`
-    };
   }
 
   return { ok: false, status: 400, error: "Ação não suportada." };

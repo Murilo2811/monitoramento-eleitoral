@@ -93,6 +93,49 @@ async function runTests() {
     const patchCampanha7 = chamadasRest.find(c => c.url.includes("campanha?id=eq.true") && c.method === "PATCH");
     assert.ok(patchCampanha7, "Deve limpar a tabela campanha ao apagar permanentemente titular");
     console.log("✓ Teste 7: Sucesso ao apagar permanentemente titular e contas.");
+
+    // Teste 8: Falha por Foreign Key em posts/medições ativa fallback seguro para arquivamento
+    chamadasRest.length = 0;
+    globalThis.fetch = async (url, opts = {}) => {
+      chamadasRest.push({ url: String(url), method: opts.method || "GET", body: opts.body ? JSON.parse(opts.body) : null });
+      if (String(url).includes("posts?account_id=")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => "application/json" },
+          json: async () => [{ id: "post-babi-1" }],
+          text: async () => JSON.stringify([{ id: "post-babi-1" }]),
+        };
+      }
+      if (opts.method === "DELETE" && String(url).includes("posts?id=")) {
+        return {
+          ok: false,
+          status: 409,
+          headers: { get: () => "application/json" },
+          text: async () => JSON.stringify({ code: "23503", message: "violates foreign key constraint post_metrics_post_id_fkey" }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "application/json" },
+        json: async () => ([]),
+        text: async () => "[]",
+      };
+    };
+
+    const r8 = await processarExclusaoCandidato({
+      candidateName: "Babi Mendes",
+      accountIds: ["acc-babi-1", "acc-babi-2"],
+      action: "delete_permanent"
+    });
+    assert.equal(r8.ok, true, "Deve suceder fazendo fallback de arquivamento");
+    assert.equal(r8.action, "archive", "Ação deve ter virado archive");
+    const patchContasFallback = chamadasRest.find(c => c.url.includes("monitored_accounts") && c.method === "PATCH");
+    assert.ok(patchContasFallback, "Deve ter aplicado PATCH de arquivamento nas contas");
+    assert.equal(patchContasFallback.body.active, false);
+    assert.ok(patchContasFallback.body.arquivado_em);
+    console.log("✓ Teste 8: Sucesso no fallback automático de arquivamento seguro quando o banco protege histórico.");
   } finally {
     globalThis.fetch = originalFetch;
   }
