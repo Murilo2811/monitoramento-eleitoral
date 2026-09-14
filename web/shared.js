@@ -1452,9 +1452,16 @@ export function mostrarToast(mensagem, tipo = "info", duracaoMs = 4500) {
 }
 
 // ============================================================
-// EXECUÇÃO REMOTA DE COLETAS (VIA SERVIDOR LOCAL PYTHON)
+// EXECUÇÃO REMOTA DE COLETAS (VIA API DO SISTEMA)
 // ============================================================
-export async function executarColetaRemota(tipo = "todas") {
+export async function executarColetaRemota(tipo = "todas", btnElemento = null) {
+  let icone = null;
+  if (btnElemento) {
+    btnElemento.disabled = true;
+    icone = btnElemento.querySelector("svg");
+    if (icone) icone.classList.add("anim-spin");
+  }
+
   const nomes = {
     tse: "Tribunal Superior Eleitoral (TSE)",
     youtube: "YouTube",
@@ -1464,8 +1471,44 @@ export async function executarColetaRemota(tipo = "todas") {
   };
   const rotulo = nomes[tipo] || tipo.toUpperCase();
 
-  mostrarToast(`A sincronização de ${rotulo} ocorre via pipeline agendado seguro do sistema.`, "info", 4000);
-  return { ok: true, mensagem: "Pipeline agendado ativo" };
+  mostrarToast(`Iniciando sincronização de ${rotulo}...`, "info", 3500);
+
+  try {
+    const headers = await obterHeadersAutenticados();
+    const res = await fetch("/api/executar-coleta", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ tipo })
+    });
+
+    const data = await res.json();
+
+    if (res.ok && data.ok) {
+      const dur = data.duracao_s ? ` em ${data.duracao_s}s` : "";
+      mostrarToast(`✓ Sincronização de ${rotulo} concluída com sucesso${dur}!`, "success", 5000);
+      // Fecha o modal de sincronização se estiver aberto
+      const syncModalBackdrop = document.getElementById("sync-modal-backdrop");
+      if (syncModalBackdrop) syncModalBackdrop.classList.remove("open");
+      // Atualiza o painel inteiro imediatamente com os novos dados
+      window.dispatchEvent(new CustomEvent("painel:atualizar"));
+      return data;
+    } else {
+      const msgErro = data.error || data.mensagem || "Falha na sincronização.";
+      mostrarToast(`Aviso na sincronização de ${rotulo}: ${msgErro}`, "warning", 6000);
+      window.dispatchEvent(new CustomEvent("painel:atualizar"));
+      return data;
+    }
+  } catch (err) {
+    console.error(`Erro ao sincronizar ${tipo}:`, err);
+    mostrarToast(`Erro ao sincronizar ${rotulo}: ${err.message}`, "error", 5000);
+    window.dispatchEvent(new CustomEvent("painel:atualizar"));
+    throw err;
+  } finally {
+    if (btnElemento) {
+      btnElemento.disabled = false;
+      if (icone) icone.classList.remove("anim-spin");
+    }
+  }
 }
 
 // ============================================================
