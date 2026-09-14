@@ -437,16 +437,28 @@ function montarShell(session, aoEntrar) {
             </div>
 
             <!-- Card Instagram & TikTok -->
-            <div class="sync-card">
+            <div class="sync-card" id="sync-card-apify">
               <div>
                 <div class="sync-card-head">
                   <span class="sync-card-title">Instagram & TikTok</span>
                   <div style="display:flex; gap:0.3rem;">${ICONS.instagram}${ICONS.tiktok}</div>
                 </div>
                 <p class="sync-card-desc">Scrapers Apify: seguidores, postagens, engajamento e comentários públicos.</p>
+
+                <!-- Painel de Diagnóstico do Apify -->
+                <div class="apify-diag-box" id="apify-diag-box">
+                  <div class="apify-diag-row">
+                    <span id="apify-badge" class="apify-badge-status pendente">Carregando…</span>
+                    <button id="btn-checar-apify-nuvem" class="btn-checar-nuvem" type="button" title="Consultar status dos últimos runs diretamente na API da Apify">
+                      ${ICONS.refresh} Checar Apify
+                    </button>
+                  </div>
+                  <div id="apify-diag-desc" class="apify-status-text">Buscando status de coleta…</div>
+                  <div id="apify-diag-erro" class="apify-status-erro" style="display:none;"></div>
+                </div>
               </div>
               <div class="sync-card-footer">
-                <span class="sync-card-status">Apify Actors</span>
+                <span class="sync-card-status" id="apify-card-status-label">Apify Actors</span>
                 <button class="btn-sync-section" data-sync-tipo="apify">
                   ${ICONS.refresh} Coletar Redes
                 </button>
@@ -705,7 +717,11 @@ function montarShell(session, aoEntrar) {
   const btnFecharSyncModal = document.getElementById("btn-fechar-sync-modal");
 
   const abrirSyncModal = () => {
-    if (syncModalBackdrop) syncModalBackdrop.classList.add("open");
+    if (syncModalBackdrop) {
+      syncModalBackdrop.classList.add("open");
+      carregarDiagnosticoApify(false);
+      setTimeout(() => carregarDiagnosticoApify(true), 500);
+    }
   };
   const fecharSyncModal = () => {
     if (syncModalBackdrop) syncModalBackdrop.classList.remove("open");
@@ -717,15 +733,22 @@ function montarShell(session, aoEntrar) {
     if (e.target === syncModalBackdrop) fecharSyncModal();
   });
 
+  document.getElementById("btn-checar-apify-nuvem")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    carregarDiagnosticoApify(true);
+  });
+
   document.querySelectorAll("[data-sync-tipo]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const tipo = btn.dataset.syncTipo;
       await executarColetaRemota(tipo, btn);
+      carregarDiagnosticoApify(false);
     });
   });
 
   document.getElementById("btn-sync-todas")?.addEventListener("click", async (e) => {
     await executarColetaRemota("todas", e.currentTarget);
+    carregarDiagnosticoApify(false);
   });
 
   document.getElementById("sair").addEventListener("click", async () => {
@@ -738,6 +761,100 @@ function montarShell(session, aoEntrar) {
   preencherIdentidadeCampanha();
   preencherSeloDeColeta();
   aoEntrar(document.getElementById("conteudo"));
+}
+
+export async function carregarDiagnosticoApify(forcarNuvem = false) {
+  const badge = document.getElementById("apify-badge");
+  const desc = document.getElementById("apify-diag-desc");
+  const erroBox = document.getElementById("apify-diag-erro");
+  const btnNuvem = document.getElementById("btn-checar-apify-nuvem");
+  const labelRodape = document.getElementById("apify-card-status-label");
+
+  if (!badge || !desc) return;
+
+  if (forcarNuvem) {
+    badge.className = "apify-badge-status processando";
+    badge.textContent = "Checando Nuvem…";
+    if (btnNuvem) btnNuvem.disabled = true;
+  }
+
+  try {
+    const headers = await obterHeadersAutenticados();
+    const url = `/api/status-coleta${forcarNuvem ? "?nuvem=true" : ""}`;
+    const res = await fetch(url, { headers });
+    const data = await res.json();
+
+    if (!res.ok || !data.ok) {
+      badge.className = "apify-badge-status falha";
+      badge.textContent = "✕ Erro";
+      desc.textContent = data.error || "Falha ao obter diagnóstico.";
+      return;
+    }
+
+    const apify = data.apify || {};
+    const nuvem = data.apify_cloud || null;
+
+    if (!apify.tem_execucao && (!nuvem || !nuvem.runs || nuvem.runs.length === 0)) {
+      badge.className = "apify-badge-status pendente";
+      badge.textContent = "Aguardando 1ª Coleta";
+      desc.textContent = "Nenhuma execução registrada no banco ainda.";
+      if (erroBox) erroBox.style.display = "none";
+    } else if (apify.ultimo_status === "sucesso" || (nuvem?.runs?.[0]?.status === "SUCCEEDED" && apify.ultimo_status !== "falha")) {
+      badge.className = "apify-badge-status sucesso";
+      badge.textContent = "● Sucesso";
+      const horario = apify.ultimo_fim ? horaSP(apify.ultimo_fim) : (apify.ultimo_inicio ? horaSP(apify.ultimo_inicio) : "");
+      desc.textContent = `${apify.itens_coletados} itens gravados · ${horario ? `às ${horario}` : "recente"}`;
+      if (erroBox) erroBox.style.display = "none";
+      if (labelRodape) labelRodape.textContent = `Apify · ${horario ? `${horario}` : "Ativo"}`;
+    } else if (apify.ultimo_status === "falha" || nuvem?.runs?.[0]?.status === "FAILED") {
+      badge.className = "apify-badge-status falha";
+      badge.textContent = "● Falha";
+      const horario = apify.ultimo_fim ? horaSP(apify.ultimo_fim) : (apify.ultimo_inicio ? horaSP(apify.ultimo_inicio) : "");
+      desc.textContent = `Última tentativa ${horario ? `às ${horario}` : ""}`;
+      if (erroBox) {
+        erroBox.textContent = apify.mensagem_erro || nuvem?.runs?.[0]?.erro || "Falha na coleta do ator Apify.";
+        erroBox.style.display = "block";
+      }
+      if (labelRodape) labelRodape.textContent = "Apify · Falha detectada";
+    } else if (apify.ultimo_status === "em_andamento" || nuvem?.runs?.[0]?.status === "RUNNING") {
+      badge.className = "apify-badge-status processando";
+      badge.textContent = "● Em Andamento";
+      desc.textContent = "Coleta sendo processada na nuvem...";
+      if (erroBox) erroBox.style.display = "none";
+    }
+
+    // Informação complementar da nuvem Apify
+    if (nuvem && nuvem.runs && nuvem.runs.length > 0) {
+      const r = nuvem.runs[0];
+      const st = r.status;
+      const actShort = (r.actId || "Actor").split("/").pop();
+      const stColor = st === "SUCCEEDED" ? "#10b981" : st === "FAILED" ? "#ef4444" : "#38bdf8";
+      const divNuvem = document.createElement("div");
+      divNuvem.style.marginTop = "0.35rem";
+      divNuvem.style.fontSize = "0.68rem";
+      divNuvem.style.color = "var(--text-muted)";
+      divNuvem.innerHTML = `Nuvem Apify: <strong style="color:${stColor}">${st}</strong> · Run ${r.id.slice(0, 7)}`;
+      desc.querySelector(".apify-cloud-line")?.remove();
+      divNuvem.className = "apify-cloud-line";
+      desc.appendChild(divNuvem);
+    } else if (nuvem && nuvem.erro && forcarNuvem) {
+      const divNuvem = document.createElement("div");
+      divNuvem.className = "apify-cloud-line";
+      divNuvem.style.marginTop = "0.35rem";
+      divNuvem.style.fontSize = "0.68rem";
+      divNuvem.style.color = "#f59e0b";
+      divNuvem.textContent = `Nuvem: ${nuvem.erro}`;
+      desc.querySelector(".apify-cloud-line")?.remove();
+      desc.appendChild(divNuvem);
+    }
+  } catch (e) {
+    console.error("Erro ao carregar diagnóstico Apify:", e);
+    badge.className = "apify-badge-status falha";
+    badge.textContent = "Indisponível";
+    desc.textContent = "Erro de conexão ao ler status.";
+  } finally {
+    if (btnNuvem) btnNuvem.disabled = false;
+  }
 }
 
 // O cabeçalho era a string fixa "Eleição 04/10/2026 · Deputado Federal". Agora
@@ -759,6 +876,8 @@ async function preencherSeloDeColeta() {
   if (error) { label.textContent = "Saúde indisponível"; dot.style.background = "var(--text-muted)"; return; }
 
   const redes = data ?? [];
+  const indicator = dot.closest(".sync-indicator");
+
   if (redes.length === 0) {
     label.textContent = "Nenhuma rede cadastrada";
     dot.style.background = "var(--text-muted)";
@@ -779,6 +898,20 @@ async function preencherSeloDeColeta() {
   } else {
     label.textContent = `Coleta ativa · ${horaSP(ultima)}`;
     dot.style.background = "var(--status-ok, #10b981)";
+  }
+
+  if (indicator) {
+    indicator.style.cursor = "pointer";
+    const detalheRedes = redes.map(r => `• ${r.network}: ${r.consecutive_failures >= 2 ? 'Falha' : (r.last_success_at ? horaSP(r.last_success_at) : 'Aguardando')}`).join('\n');
+    indicator.title = `Saúde das Coletas:\n${detalheRedes}\n\nClique para abrir a Central de Sincronização`;
+    indicator.onclick = () => {
+      const syncModalBackdrop = document.getElementById("sync-modal-backdrop");
+      if (syncModalBackdrop) {
+        syncModalBackdrop.classList.add("open");
+        carregarDiagnosticoApify(false);
+        setTimeout(() => carregarDiagnosticoApify(true), 500);
+      }
+    };
   }
 }
 
@@ -1736,4 +1869,6 @@ export async function obterHeadersAutenticados(customHeaders = {}) {
 
 if (typeof window !== "undefined") {
   window.obterHeadersAutenticados = obterHeadersAutenticados;
+  window.carregarDiagnosticoApify = carregarDiagnosticoApify;
+  window.montarShell = montarShell;
 }

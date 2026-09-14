@@ -21,6 +21,11 @@ const blocoAusente = (titulo, motivo, chave = null) => `
     <div class="ausente"><strong>Sem dado</strong>${esc(motivo)}</div>
   </section>`;
 
+// Cópia deliberada do mapa que o painel tem: o relatório roda no Node, sem o
+// index.html por perto, e é essa independência que permite gerar o PDF em teste
+// sem sessão de navegador. Rede desconhecida cai para a própria chave.
+const NOMES_DE_REDE = { youtube: "YouTube", tiktok: "TikTok", instagram: "Instagram", x: "X" };
+
 const marcaDeColeta = (iso) => iso
   ? `<span class="${estaVelho(iso) ? "defasado" : ""}">coletado ${esc(horaSP(iso))}${
       estaVelho(iso) ? " — defasado" : ""}</span>`
@@ -91,29 +96,41 @@ export function secaoRanking(bloco) {
 
 export function secaoConteudos(bloco) {
   if (!bloco.presente) return blocoAusente("O que rendeu e o que não rendeu", bloco.motivo, "relatorio_conteudos");
-  const { melhores, piores, mediana, total } = bloco.dados;
+  const { melhores, piores, medianas, total } = bloco.dados;
 
   // Só o número do post entra. Legenda é texto escrito por terceiro e não acrescenta
   // nada que a métrica já não diga — e num documento que circula, cada campo de texto
   // a mais é uma chance a mais de vazar o que não devia (inv. 5 e 10).
+  //
+  // Alta/queda é contra a régua da PRÓPRIA rede, não contra um número único: com
+  // duas redes na tabela, uma régua só pintaria de queda quase todo post da rede
+  // menor e de alta quase todo post da maior. Num documento impresso, que não tem
+  // como ser corrigido depois, essa cor vira uma acusação errada.
   const linha = (p) => `
     <tr>
       <td>${esc(p.format ?? "sem formato")}</td>
       <td>${esc(horaSP(p.published_at) ?? "sem data")}</td>
       <td class="num">${num(p.likes)}</td>
       <td class="num">${num(p.comments)}</td>
-      <td class="num ${p.engajamento >= mediana ? "alta" : "queda"}">${num(p.engajamento)}</td>
+      <td class="num ${p.multiplo === null || p.multiplo === undefined
+        ? "" : (p.multiplo >= 1 ? "alta" : "queda")}">${num(p.engajamento)}</td>
       <td class="referencia">${marcaDeColeta(p.collected_at)}</td>
     </tr>`;
   const cabecalho = `<thead><tr><th>Formato</th><th>Publicado</th><th class="num">Curtidas</th>
     <th class="num">Comentários</th><th class="num">Engajamento</th><th>Coleta</th></tr></thead>`;
 
+  const reguas = (medianas ?? [])
+    .map(([rede, m]) => `${esc(NOMES_DE_REDE[rede] || rede)} ${num(m)}`)
+    .join(" · ");
+
   return `
     <section>
       <h2>O que rendeu e o que não rendeu ${renderizarBotaoSaibaMais("relatorio_conteudos")}</h2>
-      <p class="referencia">Mediana da conta no período: ${num(mediana)} interações,
-         sobre ${total} ${total === 1 ? "post medido" : "posts medidos"}. É a régua —
-         sem ela, um número grande parece bom mesmo numa conta que faz mais de rotina.</p>
+      <p class="referencia">Mediana por rede no período — ${reguas} interações,
+         sobre ${total} ${total === 1 ? "post medido" : "posts medidos"}. É a régua, e ela é
+         por rede porque curtida de uma rede não vale curtida de outra: sem isso, um número
+         grande parece bom mesmo numa conta que faz mais de rotina, e o melhor post de uma
+         rede pequena parece fracasso.</p>
       <h3>Melhores</h3>
       <table>${cabecalho}<tbody>${melhores.map(linha).join("")}</tbody></table>
       <h3>Piores</h3>

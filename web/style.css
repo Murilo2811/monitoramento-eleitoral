@@ -2473,6 +2473,24 @@ body.dark .sob-ataque-tab-btn.active {
 
 .grafico-wrap { margin: 0.9rem 0 0.5rem; padding: 0.5rem 0.25rem 0.25rem; overflow-x: auto; }
 
+/* Legenda de redes do gráfico "O que funciona".
+   -------------------------------------------------------------------------
+   A régua de cada rede aparece aqui, ao lado do nome, e não numa nota de
+   rodapé: o eixo do gráfico é múltiplo do normal, e é "normal 5.322" que torna
+   "5,3×" um número conferível em vez de uma afirmação sem origem. */
+.legenda-redes {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 1.1rem;
+  margin-top: 0.6rem;
+}
+.legenda-rede {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  font-size: 0.78rem; color: var(--text-secondary);
+}
+.legenda-cor { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.legenda-regua {
+  font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-muted);
+}
+
 /* ==========================================================================
    Gráfico de barras horizontais
    --------------------------------------------------------------------------
@@ -3215,6 +3233,98 @@ body.dark .sob-ataque-tab-btn.active {
 .sync-card-desc { font-size: 0.74rem; color: var(--text-muted); line-height: 1.4; margin: 0; }
 .sync-card-footer { display: flex; align-items: center; justify-content: space-between; padding-top: 0.5rem; border-top: 1px solid var(--border-subtle); }
 .sync-card-status { font-size: 0.68rem; color: var(--text-secondary); font-family: var(--font-mono); }
+
+/* Painel de Diagnóstico do Apify (Instagram & TikTok) */
+.apify-diag-box {
+  margin-top: 0.5rem;
+  padding: 0.55rem 0.7rem;
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm, 6px);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.apify-diag-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.apify-badge-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.15rem 0.45rem;
+  border-radius: 9999px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.apify-badge-status.sucesso {
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+.apify-badge-status.falha {
+  background: rgba(239, 68, 68, 0.15);
+  color: #ef4444;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}
+.apify-badge-status.processando {
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  animation: pulse-border 1.5s infinite;
+}
+.apify-badge-status.pendente {
+  background: rgba(148, 163, 184, 0.15);
+  color: var(--text-muted);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+.apify-status-text {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+.apify-status-erro {
+  font-size: 0.7rem;
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.08);
+  border-left: 2px solid #ef4444;
+  padding: 0.3rem 0.5rem;
+  border-radius: 0 4px 4px 0;
+  word-break: break-word;
+}
+.btn-checar-nuvem {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #38bdf8;
+  font-size: 0.68rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition: color 0.15s;
+}
+.btn-checar-nuvem:hover {
+  color: #7dd3fc;
+}
+.btn-checar-nuvem:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.sync-indicator {
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+.sync-indicator:hover {
+  opacity: 0.85;
+}
 
 /* ==========================================================================
    Edição de candidatos e divergências do TSE (migração 0014)

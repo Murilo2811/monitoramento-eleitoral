@@ -78,6 +78,18 @@ exigirLogin(async (alvo) => {
     posts.data = posts.data.filter((p) => idsContasVivas.has(p.account_id));
   }
 
+  // "O que funciona" tem consulta própria, e isso é correção de erro, não
+  // otimização: a consulta acima corta os 40 posts mais recentes de TODAS as
+  // contas. Os posts próprios que sobram nesse corte são resíduo do calendário
+  // dos concorrentes — não os que mais renderam. Na conta de demonstração, os
+  // três melhores posts do Instagram (28.051, 27.182 e 26.082 interações) ficavam
+  // de fora, e a seção chamada "O que funciona" mostrava tudo menos isso.
+  const idsProprias = contas.filter((c) => c.role === "proprio").map((c) => c.id);
+  const postsProprios = idsProprias.length
+    ? await db.from("v_post_latest").select("*").in("account_id", idsProprias)
+        .order("published_at", { ascending: false }).limit(200)
+    : { data: [] };
+
   const legendas = new Map();
   const sentimentos = new Map();
   const comentariosPorPost = new Map();
@@ -148,7 +160,7 @@ exigirLogin(async (alvo) => {
     ${renderizarRendimentoPorFormato(blocosFormato, contas, rankingNorm)}
     ${renderizarSecaoRegional(dadosRegionais)}
     ${renderizarSecaoDemonstracaoIA()}
-    ${renderizarDesempenhoConteudo(posts.data, contas)}
+    ${renderizarDesempenhoConteudo(postsProprios.data, contas)}
     ${renderizarGaleriaConteudos(posts.data, legendas, contas, sentimentos, comentariosPorPost, arranques, medianasArranque)}
   `;
 
@@ -2727,57 +2739,117 @@ function configurarAbasEMapa(alvo) {
 // própria conta como régua. Só posts das contas próprias entram — comparar o
 // alcance de um post nosso com o de um concorrente de outro porte repetiria o
 // erro que a invariante 12 proíbe no ranking.
-function renderizarDesempenhoConteudo(posts, contas) {
-  if (!posts || posts.length === 0) return "";
+// Uma cor por rede. A cor é o que permite pôr as três no mesmo gráfico sem
+// legenda repetida embaixo de cada coluna — e é informação, não enfeite: sem ela
+// o leitor não sabe contra qual régua aquele múltiplo foi medido.
+const CORES_REDE = {
+  instagram: "#a78bfa",
+  youtube: "#3b82f6",
+  tiktok: "#14b8a6",
+  x: "#94a3b8",
+  facebook: "#38bdf8",
+};
 
-  const proprias = new Set((contas ?? []).filter((c) => c.role === "proprio").map((c) => c.id));
-  const meus = posts.filter((p) => proprias.has(p.account_id));
-  const resumo = resumirDesempenhoDePosts(meus, { topo: 6 });
+const fmtMultiplo = (v) =>
+  `${Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}×`;
 
-  if (resumo.total === 0) {
-    return `
-      <section>
-        <div class="section-head"><h3 class="section-title">${ICONS.barChart} O que funciona ${renderizarBotaoSaibaMais("desempenho_conteudo")}</h3></div>
-        <div class="aguardando">
-          <span class="aguardando-titulo">Desempenho de conteúdo próprio</span>
-          <p>Nenhum post das contas próprias tem curtidas medidas ainda.</p>
-          <p class="aguardando-condicao">Acende na primeira coleta bem-sucedida das contas próprias.</p>
-        </div>
-      </section>`;
+function renderizarDesempenhoConteudo(postsProprios, contas) {
+  // Sem conta própria cadastrada a seção não se aplica — some inteira. É
+  // diferente de ter conta e não ter medição, que é o bloco de ausência abaixo.
+  if (!(contas ?? []).some((c) => c.role === "proprio")) return "";
+
+  const cabecalho = (extra = "") => `
+    <div class="section-head">
+      <h3 class="section-title">${ICONS.barChart} O que funciona ${renderizarBotaoSaibaMais("desempenho_conteudo")}</h3>
+      ${extra}
+    </div>`;
+
+  const ausencia = (motivo, condicao) => `
+    <section>
+      ${cabecalho()}
+      <div class="aguardando">
+        <span class="aguardando-titulo">Desempenho de conteúdo próprio</span>
+        <p>${motivo}</p>
+        <p class="aguardando-condicao">${condicao}</p>
+      </div>
+    </section>`;
+
+  // Consulta que falhou devolve null, não lista vazia. Renderizar "nenhum post"
+  // em cima de uma falha de rede seria inventar uma afirmação sobre a campanha
+  // (inv. 13) — a tela tem de dizer que não sabe, não que não teve.
+  if (!postsProprios) {
+    return ausencia(
+      "Não foi possível ler as medições das contas próprias agora.",
+      "Isto é falha de consulta, não ausência de engajamento. Recarregue a página.");
   }
 
-  const itens = resumo.melhores.map((p) => ({
+  const resumo = resumirDesempenhoDePosts(postsProprios, { topo: 10 });
+
+  if (resumo.total === 0) {
+    return ausencia(
+      "Nenhum post das contas próprias tem curtidas medidas ainda.",
+      "Acende na primeira coleta bem-sucedida das contas próprias.");
+  }
+
+  // Post sem régua (a rede inteira mediu zero) não vira coluna: não há múltiplo
+  // a exibir, e desenhar o número cru ao lado de múltiplos misturaria as duas
+  // unidades no mesmo eixo — que é exatamente o defeito que esta seção corrige.
+  const comRegua = resumo.melhores.filter((p) => p.multiplo !== null);
+  if (comRegua.length === 0) {
+    return ausencia(
+      "As contas próprias têm posts medidos, mas todas as medições deram zero.",
+      "Sem um valor normal não há régua para comparar — o gráfico acende quando houver.");
+  }
+
+  const itens = comRegua.map((p) => ({
     rotulo: new Date(p.published_at).toLocaleDateString("pt-BR", {
       day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo",
     }),
-    subtitulo: NOME_DA_REDE[p.network] || p.network,
-    valor: p.engajamento,
-    destaque: p.engajamento >= resumo.mediana * 2,
+    // O absoluto fica embaixo da coluna, sem exigir clique: "7,2× o normal" é a
+    // resposta certa para "o que funciona", mas esconder que são 1.610 pessoas
+    // deixaria uma conta pequena parecer do tamanho de uma grande.
+    nota: fmtInteiro(p.engajamento),
+    valor: p.multiplo,
+    cor: CORES_REDE[p.network] || "#94a3b8",
   }));
 
-  const acimaDoDobro = itens.filter((i) => i.destaque).length;
+  const redesNoGrafico = [...new Set(comRegua.map((p) => p.network))];
+  const legenda = redesNoGrafico.map((rede) => `
+    <span class="legenda-rede">
+      <span class="legenda-cor" style="background:${CORES_REDE[rede] || "#94a3b8"}"></span>
+      ${esc(NOME_DA_REDE[rede] || rede)}
+      <span class="legenda-regua">normal ${esc(fmtInteiro(resumo.medianas.get(rede)))}</span>
+    </span>`).join("");
+
+  const acimaDoDobro = comRegua.filter((p) => p.multiplo >= 2).length;
 
   return `
     <section>
-      <div class="section-head">
-        <h3 class="section-title">${ICONS.barChart} O que funciona ${renderizarBotaoSaibaMais("desempenho_conteudo")}</h3>
-        <span class="grupo-rede-contagem">${resumo.total} posts próprios medidos</span>
-      </div>
+      ${cabecalho(`<span class="grupo-rede-contagem">${resumo.total} posts próprios medidos</span>`)}
       <div class="grupo-rede">
+        <div class="legenda-redes">${legenda}</div>
         <div class="grafico-wrap">
-          ${graficoColunas({ itens, mediana: resumo.mediana, formatar: fmtInteiro })}
+          ${graficoColunas({
+            itens,
+            mediana: 1,
+            rotuloRegua: "normal",
+            formatar: fmtMultiplo,
+          })}
         </div>
         <p class="nota-comparabilidade">
-          Cada coluna é um post das contas próprias, medido por <strong>curtidas + comentários</strong>.
-          A linha tracejada é a <strong>mediana das ${resumo.total} publicações medidas</strong> — é ela que
-          transforma "número grande" em "acima do normal desta conta".
+          Cada coluna é um post próprio, medido por <strong>curtidas + comentários</strong> e dividido
+          pela <strong>mediana da própria rede</strong>. A linha tracejada é o normal: um post em 1,0×
+          rendeu o que aquela conta rende de rotina. O número embaixo da coluna é o valor absoluto.
           ${acimaDoDobro > 0
-            ? `${acimaDoDobro === 1 ? "Um post passou" : `${acimaDoDobro} posts passaram`} do dobro da mediana.`
-            : "Nenhum post passou do dobro da mediana no período medido."}
+            ? `${acimaDoDobro === 1 ? "Um post passou" : `${acimaDoDobro} posts passaram`} do dobro do normal da sua rede.`
+            : "Nenhum post passou do dobro do normal da sua rede no período medido."}
         </p>
         <p class="nota-comparabilidade">
-          Só entram contas próprias: comparar o alcance de um post nosso com o de um concorrente de
-          outro porte repetiria, no conteúdo, o erro que a invariante 12 proíbe no ranking.
+          O eixo é múltiplo, não curtida, porque curtida de TikTok e curtida de YouTube não são a mesma
+          moeda: com um eixo de curtidas, a rede de maior audiência ocuparia o gráfico inteiro e o melhor
+          post da rede menor ficaria no chão, ilegível. Só entram contas próprias — comparar um post nosso
+          com o de um concorrente de outro porte repetiria, no conteúdo, o erro que a invariante 12 proíbe
+          no ranking.
         </p>
       </div>
     </section>

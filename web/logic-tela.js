@@ -333,26 +333,74 @@ export function agruparPorComparabilidade(ranking, { razaoMaxima = RAZAO_MAXIMA_
 
 // ---------------------------------------------------------------- desempenho de conteúdo
 
-// Ordena posts por engajamento e devolve os melhores, mais a mediana.
+// Ordena posts por desempenho e devolve os melhores, mais a régua de cada rede.
 //
 // A mediana é o que impede a leitura ingênua do topo: sem ela, um post de 12
 // mil curtidas parece excelente mesmo numa conta que faz 15 mil de rotina.
-// É a mesma ideia do `compararArranque` acima — número sozinho não informa,
-// número contra a régua da própria conta informa.
+// É a mesma ideia do `compararArranque` — número sozinho não informa, número
+// contra a régua da própria conta informa.
+//
+// A régua é POR REDE, e isso não é refinamento: era uma mediana só, e ela
+// deixava a rede de maior volume definir o normal de todas. Na conta que
+// motivou a correção, a mediana do Instagram é 5.322 e a do YouTube é 225 —
+// uma régua única de 264 dizia que quase todo post de YouTube é acima do normal
+// e todo post de Instagram é excepcional, o que não descreve nenhuma das duas.
+// Pior: ordenar pelo número cru punha as barras de YouTube no chão do gráfico,
+// ilegíveis, e o melhor post da campanha (7,2× o normal do YouTube) aparecia
+// menor que um post de Instagram mediano. É a invariante 12 aplicada ao
+// conteúdo, pela mesma razão de `organizarPorRede`.
+const SEM_REDE = "—";
+
+function medianaDe(valores) {
+  const escala = [...valores].sort((a, b) => a - b);
+  return escala.length % 2
+    ? escala[(escala.length - 1) / 2]
+    : (escala[escala.length / 2 - 1] + escala[escala.length / 2]) / 2;
+}
+
 export function resumirDesempenhoDePosts(posts, { topo = 6 } = {}) {
   const validos = (posts ?? [])
     .filter((p) => p.likes !== null && p.likes !== undefined)
     .map((p) => ({ ...p, engajamento: Number(p.likes) + Number(p.comments ?? 0) }));
 
-  if (validos.length === 0) return { melhores: [], mediana: null, total: 0 };
+  if (validos.length === 0) return { melhores: [], medianas: new Map(), mediana: null, total: 0 };
 
-  const ordenados = [...validos].sort((a, b) => b.engajamento - a.engajamento);
-  const escala = validos.map((p) => p.engajamento).sort((a, b) => a - b);
-  const mediana = escala.length % 2
-    ? escala[(escala.length - 1) / 2]
-    : (escala[escala.length / 2 - 1] + escala[escala.length / 2]) / 2;
+  const porRede = new Map();
+  for (const p of validos) {
+    const rede = p.network ?? SEM_REDE;
+    if (!porRede.has(rede)) porRede.set(rede, []);
+    porRede.get(rede).push(p.engajamento);
+  }
 
-  return { melhores: ordenados.slice(0, topo), mediana, total: validos.length };
+  const medianas = new Map();
+  for (const [rede, valores] of porRede) medianas.set(rede, medianaDe(valores));
+
+  const comMultiplo = validos.map((p) => {
+    const medianaDaRede = medianas.get(p.network ?? SEM_REDE);
+    return {
+      ...p,
+      medianaDaRede,
+      // Régua zerada não divide. Uma conta cujos posts medidos deram todos zero
+      // não tem normal para comparar, e 0/0 viraria número inventado (inv. 13).
+      multiplo: medianaDaRede > 0 ? p.engajamento / medianaDaRede : null,
+    };
+  });
+
+  // Ordena pelo múltiplo — "quantas vezes o normal da própria rede" —, não pelo
+  // número cru. Quem não tem régua cai para o fim e desempata por engajamento:
+  // sem régua não há afirmação a fazer sobre o post, só o número dele.
+  const ordenados = [...comMultiplo].sort((a, b) =>
+    (b.multiplo ?? -1) - (a.multiplo ?? -1) || b.engajamento - a.engajamento);
+
+  return {
+    melhores: ordenados.slice(0, topo),
+    medianas,
+    // Uma régua única só existe quando há uma rede só. Com duas, um número
+    // único é a mediana de duas populações coladas — correto em aritmética e
+    // falso em significado. Quem consome decide como mostrar várias.
+    mediana: medianas.size === 1 ? [...medianas.values()][0] : null,
+    total: validos.length,
+  };
 }
 
 // ---------------------------------------------------------------- conteúdos por rede

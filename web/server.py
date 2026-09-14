@@ -44,6 +44,9 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
         if self.path.startswith('/api/analisar-comentarios-ia'):
             self._handle_analisar_ia('GET')
             return
+        if self.path.startswith('/api/status-coleta'):
+            self._handle_status_coleta('GET')
+            return
         super().do_GET()
 
     def do_POST(self):
@@ -59,7 +62,41 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
         if self.path == '/api/executar-coleta':
             self._handle_executar_coleta()
             return
+        if self.path.startswith('/api/status-coleta'):
+            self._handle_status_coleta('POST')
+            return
         self.send_error(404, "Endpoint nao encontrado")
+
+    def _handle_status_coleta(self, method='GET'):
+        import subprocess
+        try:
+            content_length = int(self.headers.get('Content-Length', 0))
+            raw_body = self.rfile.read(content_length) if content_length > 0 else b''
+            req = {
+                "method": method,
+                "url": self.path,
+                "headers": {"authorization": self.headers.get('Authorization', '')},
+                "body": json.loads(raw_body.decode('utf-8') or '{}') if raw_body else {},
+            }
+            code = """
+import handler from './api/status-coleta.js';
+let entrada = '';
+process.stdin.on('data', (d) => { entrada += d; }).on('end', async () => {
+  const res = { statusCode: 200, body: null, setHeader() { return this; },
+    status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; }, end() { return this; } };
+  await handler(JSON.parse(entrada), res);
+  console.log(JSON.stringify({ status: res.statusCode, body: res.body }));
+});
+"""
+            proc = subprocess.run(['node', '--input-type=module', '-e', code], cwd=os.path.dirname(DIRECTORY),
+                                  input=json.dumps(req), capture_output=True, text=True,
+                                  encoding='utf-8', errors='replace', timeout=30)
+            saida = json.loads(proc.stdout.strip().splitlines()[-1])
+            self._send_json(saida["status"], saida["body"])
+        except subprocess.TimeoutExpired:
+            self._send_json(504, {"ok": False, "error": "A consulta de status excedeu o tempo limite de 30 segundos."})
+        except Exception as e:
+            self._send_json(500, {"ok": False, "error": f"Falha ao consultar status: {e}"})
 
     def _handle_executar_coleta(self):
         import subprocess
@@ -204,31 +241,17 @@ process.stdin.on('data', (d) => { entrada += d; }).on('end', async () => {
             pass
 
 class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
-    allow_reuse_address = False
+    allow_reuse_address = True
     daemon_threads = True
 
 def main():
-    try:
-        with ThreadedTCPServer(("127.0.0.1", PORT), LocalAppHandler) as httpd:
-            print(f"Servidor Eleitoral multi-thread ativo em http://127.0.0.1:{PORT}")
-            print("Pressione Ctrl+C para encerrar.")
-            try:
-                httpd.serve_forever()
-            except KeyboardInterrupt:
-                print("\nServidor encerrado.")
-    except OSError as e:
-        if "10048" in str(e) or "already in use" in str(e).lower():
-            print(f"\n=======================================================")
-            print(f"Servidor Eleitoral ja esta ATIVO em http://127.0.0.1:{PORT}")
-            print(f"=======================================================\n")
-            try:
-                import time
-                while True:
-                    time.sleep(1)
-            except KeyboardInterrupt:
-                pass
-        else:
-            raise e
+    with ThreadedTCPServer(("127.0.0.1", PORT), LocalAppHandler) as httpd:
+        print(f"Servidor Eleitoral multi-thread ativo em http://127.0.0.1:{PORT}")
+        print("Pressione Ctrl+C para encerrar.")
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            print("\nServidor encerrado.")
 
 if __name__ == '__main__':
     main()

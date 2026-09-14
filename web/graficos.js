@@ -114,11 +114,12 @@ export function graficoBarras({
 export function graficoColunas({
   itens = [],
   mediana = null,
+  rotuloRegua = "mediana",
   formatar = fmtInteiro,
   largura = 620,
   alturaPlot = 190,
   margemEsq = 16,
-  margemDir = 16,
+  margemDir = null,
   cor = "#3b82f6",
   corDestaque = "#10b981",
   corMediana = "#f59e0b",
@@ -128,23 +129,40 @@ export function graficoColunas({
   const max = Math.max(...itens.map((i) => Number(i.valor) || 0), Number(mediana) || 0);
   if (!(max > 0)) return "";
 
+  const temRegua = mediana !== null && mediana !== undefined;
+
+  // O rótulo da régua ganha calha própria fora da área das colunas.
+  //
+  // Antes ele era ancorado à direita DENTRO do plot, na altura da linha — e
+  // colidia com a última coluna sempre que ela ficava perto da mediana. Isso não
+  // é caso raro: por definição, metade dos posts fica perto da mediana. Qualquer
+  // conserto que dependa de "afastar quando estiver perto" volta a errar na
+  // próxima coleta; reservar espaço é o único que não depende do dado.
+  const margemDirEfetiva = margemDir ?? (temRegua ? 92 : 16);
+
   const escala = max * 1.18; // espaço para o número acima da coluna
-  const util = largura - margemEsq - margemDir;
+  const util = largura - margemEsq - margemDirEfetiva;
   const passo = util / itens.length;
   const larguraCol = Math.min(passo * 0.62, 64);
-  const alturaRotulo = 42;
+  const temNota = itens.some((i) => i.nota);
+  const alturaRotulo = temNota ? 56 : 42;
   const altura = alturaPlot + alturaRotulo + 12;
   const y = (v) => alturaPlot - (Number(v) / escala) * alturaPlot;
+  const xFimDoPlot = largura - margemDirEfetiva;
 
   const colunas = itens.map((item, i) => {
     const cx = margemEsq + passo * i + passo / 2;
     const topo = y(item.valor);
     const h = Math.max(alturaPlot - topo, 2);
+    // Cor declarada pelo item ganha do esquema de destaque: quando a cor carrega
+    // significado próprio (a rede do post), pintar por destaque apagaria esse
+    // significado justamente na coluna mais importante.
+    const preenchimento = item.cor || (item.destaque ? corDestaque : cor);
+    const opacidade = item.cor ? 0.92 : (item.destaque ? 0.95 : 0.65);
     return `
       <g>
         <rect x="${cx - larguraCol / 2}" y="${topo}" width="${larguraCol}" height="${h}" rx="4"
-              fill="${item.destaque ? corDestaque : cor}"
-              fill-opacity="${item.destaque ? 0.95 : 0.65}"></rect>
+              fill="${preenchimento}" fill-opacity="${opacidade}"></rect>
         <text x="${cx}" y="${topo - 7}" text-anchor="middle" font-size="11.5"
               font-family="ui-monospace, SFMono-Regular, monospace" font-weight="600"
               fill="var(--text-primary)">${escapar(formatar(item.valor))}</text>
@@ -154,22 +172,30 @@ export function graficoColunas({
           ? `<text x="${cx}" y="${alturaPlot + 31}" text-anchor="middle" font-size="9.5"
                    fill="var(--text-muted)">${escapar(item.subtitulo)}</text>`
           : ""}
+        ${item.nota
+          ? `<text x="${cx}" y="${alturaPlot + (item.subtitulo ? 45 : 31)}" text-anchor="middle"
+                   font-size="9.5" font-family="ui-monospace, SFMono-Regular, monospace"
+                   fill="var(--text-muted)">${escapar(item.nota)}</text>`
+          : ""}
       </g>`;
   }).join("");
 
-  const reguaMediana = mediana === null || mediana === undefined ? "" : `
+  const reguaMediana = !temRegua ? "" : `
     <g>
-      <line x1="${margemEsq}" y1="${y(mediana)}" x2="${largura - margemDir}" y2="${y(mediana)}"
+      <line x1="${margemEsq}" y1="${y(mediana)}" x2="${xFimDoPlot}" y2="${y(mediana)}"
             stroke="${corMediana}" stroke-width="1.5" stroke-dasharray="5 4"
             stroke-opacity="0.9"></line>
-      <text x="${largura - margemDir}" y="${y(mediana) - 6}" text-anchor="end" font-size="10.5"
-            fill="${corMediana}">mediana · ${escapar(formatar(mediana))}</text>
+      <text x="${xFimDoPlot + 8}" y="${y(mediana) - 2}" font-size="9.5"
+            fill="${corMediana}">${escapar(rotuloRegua)}</text>
+      <text x="${xFimDoPlot + 8}" y="${y(mediana) + 10}" font-size="10.5"
+            font-family="ui-monospace, SFMono-Regular, monospace" font-weight="600"
+            fill="${corMediana}">${escapar(formatar(mediana))}</text>
     </g>`;
 
   return `
     <svg viewBox="0 0 ${largura} ${altura}" width="100%" role="img"
          font-family="system-ui, -apple-system, sans-serif" style="height:auto; overflow:visible;">
-      <line x1="${margemEsq}" y1="${alturaPlot}" x2="${largura - margemDir}" y2="${alturaPlot}"
+      <line x1="${margemEsq}" y1="${alturaPlot}" x2="${xFimDoPlot}" y2="${alturaPlot}"
             stroke="var(--border-strong)" stroke-width="1"></line>
       ${colunas}
       ${reguaMediana}

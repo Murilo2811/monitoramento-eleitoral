@@ -183,21 +183,28 @@ function blocoRanking(ranking, campanha) {
 }
 
 function blocoConteudos(posts) {
-  const resumo = resumirDesempenhoDePosts(posts, { topo: 5 });
+  // topo: Infinity devolve tudo já ordenado por múltiplo da régua da própria
+  // rede — os melhores saem da frente, os piores do fim da MESMA lista.
+  //
+  // Antes os piores eram os menores em número cru, e num relatório com mais de
+  // uma rede isso não respondia "o que não rendeu": devolvia os posts da rede de
+  // menor audiência, todas as vezes. O partido leria como fracasso de conteúdo o
+  // que era só diferença de tamanho de plateia.
+  const resumo = resumirDesempenhoDePosts(posts, { topo: Infinity });
   if (resumo.total === 0) {
     return ausente("Nenhum post com medição no período.");
   }
-  // Os piores saem da mesma lista já validada, pelo outro extremo. O relatório vai
-  // para quem decide orçamento: mostrar só os melhores é como a campanha perde a
-  // discussão que ela mesma abriu.
-  const validos = (posts ?? [])
-    .filter((p) => p.likes !== null && p.likes !== undefined)
-    .map((p) => ({ ...p, engajamento: Number(p.likes) + Number(p.comments ?? 0) }))
-    .sort((a, b) => a.engajamento - b.engajamento);
+  const ordenados = resumo.melhores;
 
+  // O relatório vai para quem decide orçamento: mostrar só os melhores é como a
+  // campanha perde a discussão que ela mesma abriu.
   return presente({
-    melhores: resumo.melhores,
-    piores: validos.slice(0, 5),
+    melhores: ordenados.slice(0, 5),
+    piores: [...ordenados].reverse().slice(0, 5),
+    // Array de pares, não Map: este bloco atravessa o caminho do relatório e um
+    // Map viraria objeto vazio numa serialização — a régua sumiria da página
+    // impressa sem erro nenhum, que é o modo de falha mais caro daqui.
+    medianas: [...resumo.medianas],
     mediana: resumo.mediana,
     total: resumo.total,
   });

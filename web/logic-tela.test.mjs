@@ -265,7 +265,7 @@ assert.deepEqual(agruparPorComparabilidade(null), [], "null nao quebra a tela");
 
 // --- desempenho de conteudo
 const vazio = resumirDesempenhoDePosts([]);
-assert.deepEqual(vazio, { melhores: [], mediana: null, total: 0 });
+assert.deepEqual(vazio, { melhores: [], medianas: new Map(), mediana: null, total: 0 });
 assert.equal(resumirDesempenhoDePosts([{ likes: null, comments: 3 }]).total, 0,
   "sem curtidas medidas o post nao entra: ausencia nao vira zero (inv. 2)");
 
@@ -280,6 +280,35 @@ assert.equal(
   "mediana par e a media dos dois centrais");
 assert.equal(resumirDesempenhoDePosts([{ likes: 5, comments: 2 }]).melhores[0].engajamento, 7,
   "engajamento soma curtidas e comentarios");
+
+// A regua e por rede, e a ordem e pelo multiplo dela.
+//
+// Este e o caso real que motivou a correcao, em miniatura: o Instagram tem
+// numeros dez vezes maiores, mas o melhor post da conta e o do YouTube, que
+// rendeu 7x o normal do YouTube. Ordenar por numero cru poria os dois posts de
+// Instagram na frente e a barra do YouTube no chao do grafico.
+{
+  const misto = resumirDesempenhoDePosts([
+    { network: "instagram", likes: 5000, comments: 0 },  // 1,0x da regua 5000
+    { network: "instagram", likes: 5000, comments: 0 },  // 1,0x
+    { network: "youtube", likes: 1400, comments: 0 },    // 7,0x da regua 200
+    { network: "youtube", likes: 200, comments: 0 },     // 1,0x
+    { network: "youtube", likes: 200, comments: 0 },     // 1,0x
+  ]);
+
+  assert.equal(misto.medianas.get("instagram"), 5000, "regua do instagram e so do instagram");
+  assert.equal(misto.medianas.get("youtube"), 200, "regua do youtube e so do youtube");
+  assert.equal(misto.mediana, null,
+    "com duas redes nao existe regua unica: um numero so seria a mediana de duas populacoes coladas");
+  assert.equal(misto.melhores[0].network, "youtube",
+    "o melhor post e o que mais superou a propria rede, nao o de maior numero");
+  assert.equal(misto.melhores[0].multiplo, 7, "1400 contra regua 200 da 7x");
+
+  // Regua zerada nao divide: 0/0 viraria numero inventado (inv. 13).
+  const zerado = resumirDesempenhoDePosts([{ network: "tiktok", likes: 0, comments: 0 }]);
+  assert.equal(zerado.total, 1, "post medido em zero e medicao, nao ausencia");
+  assert.equal(zerado.melhores[0].multiplo, null, "sem normal nao ha multiplo a afirmar");
+}
 
 console.log("logic-tela: todos os testes passaram");
 
