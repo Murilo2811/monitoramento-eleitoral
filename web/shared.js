@@ -1,4 +1,12 @@
-// Peças comuns do Frontend War Room: cliente do banco, login, SVGs oficiais e formatadores de invariantes.
+// Filtra ruído de extensões do navegador (ex: gerenciadores de senha, tradutores) que retornam true sem responder
+if (typeof window !== "undefined") {
+  window.addEventListener("unhandledrejection", (event) => {
+    const msg = event?.reason?.message || String(event?.reason || "");
+    if (msg.includes("message channel closed before a response was received") || msg.includes("A listener indicated an asynchronous response")) {
+      event.preventDefault();
+    }
+  });
+}
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
@@ -1599,6 +1607,7 @@ export async function executarColetaRemota(tipo = "todas", btnElemento = null) {
     tse: "Tribunal Superior Eleitoral (TSE)",
     youtube: "YouTube",
     apify: "Redes Sociais (Instagram / TikTok)",
+    comentarios: "Comentários e Engajamento (Redes Sociais)",
     historico_tse: "Histórico Eleitoral 2022 / IBGE",
     todas: "Todas as fontes"
   };
@@ -1608,13 +1617,22 @@ export async function executarColetaRemota(tipo = "todas", btnElemento = null) {
 
   try {
     const headers = await obterHeadersAutenticados();
+    if (!headers.Authorization) {
+      mostrarToast("Acesso não autenticado. Faça login para acionar coletas.", "warning", 5000);
+      return { ok: false, error: "Usuário não autenticado." };
+    }
     const res = await fetch("/api/executar-coleta", {
       method: "POST",
       headers,
       body: JSON.stringify({ tipo })
     });
 
-    const data = await res.json();
+    let data = {};
+    try {
+      data = await res.json();
+    } catch {
+      data = { ok: false, error: `Servidor indisponível temporariamente (HTTP ${res.status}).` };
+    }
 
     if (res.ok && data.ok) {
       const dur = data.duracao_s ? ` em ${data.duracao_s}s` : "";
@@ -1626,7 +1644,7 @@ export async function executarColetaRemota(tipo = "todas", btnElemento = null) {
       window.dispatchEvent(new CustomEvent("painel:atualizar"));
       return data;
     } else {
-      const msgErro = data.error || data.mensagem || "Falha na sincronização.";
+      const msgErro = data.error || data.mensagem || `Falha na sincronização (HTTP ${res.status}).`;
       mostrarToast(`Aviso na sincronização de ${rotulo}: ${msgErro}`, "warning", 6000);
       window.dispatchEvent(new CustomEvent("painel:atualizar"));
       return data;

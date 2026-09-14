@@ -41,34 +41,67 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        if self.path.startswith('/api/analisar-comentarios-ia'):
+        clean_path = self.path.split('?')[0]
+        if clean_path == '/api/analisar-comentarios-ia':
             self._handle_analisar_ia('GET')
             return
-        if self.path.startswith('/api/status-coleta'):
+        if clean_path == '/api/status-coleta':
             self._handle_status_coleta('GET')
             return
         super().do_GET()
 
     def do_POST(self):
-        if self.path == '/api/analisar-comentarios-ia':
+        clean_path = self.path.split('?')[0]
+        if clean_path == '/api/analisar-comentarios-ia':
             self._handle_analisar_ia('POST')
             return
-        if self.path == '/api/validar-perfil-rede':
+        if clean_path == '/api/validar-perfil-rede':
             self._handle_validar_perfil_rede()
             return
-        if self.path == '/api/excluir-candidato':
+        if clean_path == '/api/excluir-candidato':
             self._handle_excluir_candidato()
             return
-        if self.path == '/api/executar-coleta':
+        if clean_path == '/api/executar-coleta':
             self._handle_executar_coleta()
             return
-        if self.path.startswith('/api/status-coleta'):
+        if clean_path == '/api/status-coleta':
             self._handle_status_coleta('POST')
             return
         self.send_error(404, "Endpoint nao encontrado")
 
-    def _handle_status_coleta(self, method='GET'):
+    def _exec_node_handler(self, script_import, req, timeout=60, err_label="operacao"):
         import subprocess
+        code = f"""
+import handler from '{script_import}';
+let entrada = '';
+process.stdin.on('data', (d) => {{ entrada += d; }}).on('end', async () => {{
+  const res = {{ statusCode: 200, body: null, setHeader() {{ return this; }},
+    status(c) {{ this.statusCode = c; return this; }}, json(b) {{ this.body = b; return this; }}, end() {{ return this; }} }};
+  try {{
+    await handler(JSON.parse(entrada), res);
+    console.log('__RES_JSON_START__' + JSON.stringify({{ status: res.statusCode, body: res.body }}) + '__RES_JSON_END__');
+  }} catch (err) {{
+    console.log('__RES_JSON_START__' + JSON.stringify({{ status: 500, body: {{ ok: false, error: err.message }} }}) + '__RES_JSON_END__');
+  }}
+}});
+"""
+        try:
+            proc = subprocess.run(['node', '--input-type=module', '-e', code], cwd=os.path.dirname(DIRECTORY),
+                                  input=json.dumps(req), capture_output=True, text=True,
+                                  encoding='utf-8', errors='replace', timeout=timeout)
+            out = proc.stdout
+            if '__RES_JSON_START__' in out and '__RES_JSON_END__' in out:
+                json_str = out.split('__RES_JSON_START__', 1)[1].split('__RES_JSON_END__', 1)[0]
+                saida = json.loads(json_str)
+                self._send_json(saida.get("status", 200), saida.get("body", {}))
+            else:
+                self._send_json(200 if proc.returncode == 0 else 500, {"ok": proc.returncode == 0, "logs": out or proc.stderr})
+        except subprocess.TimeoutExpired:
+            self._send_json(504, {"ok": False, "error": f"A {err_label} excedeu o tempo limite de {timeout} segundos."})
+        except Exception as e:
+            self._send_json(500, {"ok": False, "error": f"Falha ao executar {err_label}: {e}"})
+
+    def _handle_status_coleta(self, method='GET'):
         try:
             content_length = int(self.headers.get('Content-Length', 0))
             raw_body = self.rfile.read(content_length) if content_length > 0 else b''
@@ -78,58 +111,28 @@ class LocalAppHandler(http.server.SimpleHTTPRequestHandler):
                 "headers": {"authorization": self.headers.get('Authorization', '')},
                 "body": json.loads(raw_body.decode('utf-8') or '{}') if raw_body else {},
             }
-            code = """
-import handler from './api/status-coleta.js';
-let entrada = '';
-process.stdin.on('data', (d) => { entrada += d; }).on('end', async () => {
-  const res = { statusCode: 200, body: null, setHeader() { return this; },
-    status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; }, end() { return this; } };
-  await handler(JSON.parse(entrada), res);
-  console.log(JSON.stringify({ status: res.statusCode, body: res.body }));
-});
-"""
-            proc = subprocess.run(['node', '--input-type=module', '-e', code], cwd=os.path.dirname(DIRECTORY),
-                                  input=json.dumps(req), capture_output=True, text=True,
-                                  encoding='utf-8', errors='replace', timeout=30)
-            saida = json.loads(proc.stdout.strip().splitlines()[-1])
-            self._send_json(saida["status"], saida["body"])
-        except subprocess.TimeoutExpired:
-            self._send_json(504, {"ok": False, "error": "A consulta de status excedeu o tempo limite de 30 segundos."})
+            self._exec_node_handler('./api/status-coleta.js', req, timeout=30, err_label="consulta de status")
         except Exception as e:
-            self._send_json(500, {"ok": False, "error": f"Falha ao consultar status: {e}"})
+            self._send_json(500, {"ok": False, "error": f"Falha na requisição de status: {e}"})
 
     def _handle_executar_coleta(self):
-        import subprocess
         try:
             content_length = int(self.headers.get('Content-Length', 0))
             raw_body = self.rfile.read(content_length) if content_length > 0 else b''
+            try:
+                body_json = json.loads(raw_body.decode('utf-8')) if raw_body.strip() else {}
+            except Exception:
+                body_json = {}
             req = {
                 "method": "POST",
                 "headers": {"authorization": self.headers.get('Authorization', '')},
-                "body": json.loads(raw_body.decode('utf-8') or '{}'),
+                "body": body_json,
             }
-            code = """
-import handler from './api/executar-coleta.js';
-let entrada = '';
-process.stdin.on('data', (d) => { entrada += d; }).on('end', async () => {
-  const res = { statusCode: 200, body: null, setHeader() { return this; },
-    status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; }, end() { return this; } };
-  await handler(JSON.parse(entrada), res);
-  console.log(JSON.stringify({ status: res.statusCode, body: res.body }));
-});
-"""
-            proc = subprocess.run(['node', '--input-type=module', '-e', code], cwd=os.path.dirname(DIRECTORY),
-                                  input=json.dumps(req), capture_output=True, text=True,
-                                  encoding='utf-8', errors='replace', timeout=180)
-            saida = json.loads(proc.stdout.strip().splitlines()[-1])
-            self._send_json(saida["status"], saida["body"])
-        except subprocess.TimeoutExpired:
-            self._send_json(504, {"ok": False, "error": "A sincronização excedeu o tempo limite de 180 segundos."})
+            self._exec_node_handler('./api/executar-coleta.js', req, timeout=120, err_label="sincronização")
         except Exception as e:
-            self._send_json(500, {"ok": False, "error": f"Falha ao executar sincronização: {e}"})
+            self._send_json(500, {"ok": False, "error": f"Falha na requisição de sincronização: {e}"})
 
     def _handle_excluir_candidato(self):
-        import subprocess
         try:
             content_length = int(self.headers.get('Content-Length', 0))
             raw_body = self.rfile.read(content_length) if content_length > 0 else b''
@@ -138,25 +141,9 @@ process.stdin.on('data', (d) => { entrada += d; }).on('end', async () => {
                 "headers": {"authorization": self.headers.get('Authorization', '')},
                 "body": json.loads(raw_body.decode('utf-8') or '{}'),
             }
-            code = """
-import handler from './api/excluir-candidato.js';
-let entrada = '';
-process.stdin.on('data', (d) => { entrada += d; }).on('end', async () => {
-  const res = { statusCode: 200, body: null, setHeader() { return this; },
-    status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; }, end() { return this; } };
-  await handler(JSON.parse(entrada), res);
-  console.log(JSON.stringify({ status: res.statusCode, body: res.body }));
-});
-"""
-            proc = subprocess.run(['node', '--input-type=module', '-e', code], cwd=os.path.dirname(DIRECTORY),
-                                  input=json.dumps(req), capture_output=True, text=True,
-                                  encoding='utf-8', errors='replace', timeout=60)
-            saida = json.loads(proc.stdout.strip().splitlines()[-1])
-            self._send_json(saida["status"], saida["body"])
-        except subprocess.TimeoutExpired:
-            self._send_json(504, {"ok": False, "error": "A exclusão excedeu o tempo limite de 60 segundos."})
+            self._exec_node_handler('./api/excluir-candidato.js', req, timeout=60, err_label="exclusão")
         except Exception as e:
-            self._send_json(500, {"ok": False, "error": f"Falha ao executar exclusão: {e}"})
+            self._send_json(500, {"ok": False, "error": f"Falha na requisição de exclusão: {e}"})
 
     def _handle_validar_perfil_rede(self):
         import subprocess
