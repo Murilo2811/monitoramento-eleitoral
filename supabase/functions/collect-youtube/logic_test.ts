@@ -53,6 +53,12 @@ test("toCount: métrica escondida pelo dono é null, nunca zero (inv. 2)", () =>
   assert.equal(toCount(null), null);
   assert.equal(toCount(""), null);
   assert.equal(toCount("0"), 0); // zero de verdade continua zero
+
+  // O Instagram devolve -1 para "curtidas escondidas pelo dono". Isso é ausência,
+  // e ausência não tem valor numérico: gravado como -1, envenena mediana e taxa.
+  assert.equal(toCount(-1), null);
+  assert.equal(toCount("-1"), null);
+  assert.equal(toCount(-12345), null);
 });
 
 test("shouldMeasure congela em 30 dias", () => {

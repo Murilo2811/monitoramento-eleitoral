@@ -167,7 +167,11 @@ export function normalizarDataset(rede: Rede, itens: unknown[]): ContaNormalizad
 
   for (const bruto of itens ?? []) {
     const item = (bruto ?? {}) as Record<string, unknown>;
-    const autor = (item.authorMeta ?? item.author ?? item.owner ?? item.user ?? {}) as Record<string, unknown>;
+    // `metaData` é o perfil que o Instagram Scraper anexa a cada post quando a
+    // entrada pede addParentData: true. Sem ele, resultsType 'posts' traz as
+    // métricas do post e nenhum seguidor — e seguidor é o denominador das taxas.
+    const autor = (item.authorMeta ?? item.author ?? item.owner ?? item.user ??
+      item.metaData ?? {}) as Record<string, unknown>;
 
     const handle = normalizarHandle(
       primeiro(item, ["username", "ownerUsername", "userName", "screen_name"]) ??
@@ -183,11 +187,11 @@ export function normalizarDataset(rede: Rede, itens: unknown[]): ContaNormalizad
     );
     const following = toCount(
       primeiro(item, ["followsCount", "following"]) ??
-        primeiro(autor, ["following", "followingCount", "friends_count"]),
+        primeiro(autor, ["followsCount", "following", "followingCount", "friends_count"]),
     );
     const postsCount = toCount(
       primeiro(item, ["postsCount", "videoCount", "statuses_count"]) ??
-        primeiro(autor, ["video", "videoCount", "statuses_count"]),
+        primeiro(autor, ["postsCount", "video", "videoCount", "statuses_count"]),
     );
     if (followers !== null) c.followers = followers;
     if (following !== null) c.following = following;

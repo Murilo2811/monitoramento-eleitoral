@@ -186,7 +186,9 @@ function extrairDadosPorRede(rede, items) {
     let post = null;
 
     if (rede === "instagram") {
-      const autor = item.owner ?? item.authorMeta ?? {};
+      // metaData é o perfil que addParentData anexa a cada post: é de lá que vêm
+      // followersCount e a foto quando a entrada pede resultsType 'posts'.
+      const autor = item.owner ?? item.authorMeta ?? item.metaData ?? {};
       const fromUrl = item.inputUrl ? item.inputUrl.replace(/https?:\/\/(www\.)?instagram\.com\//, "").split("/")[0] : "";
       handle = normalizarHandle(item.username ?? item.ownerUsername ?? autor.username ?? fromUrl);
       followers = toCount(item.followersCount ?? autor.followersCount);
@@ -437,10 +439,16 @@ async function executar() {
         resultadoApify = await rodarActorApify("apify/instagram-scraper", {
           directUrls: handles.map((h) => `https://www.instagram.com/${h}/`),
           resultsLimit: 12,
-          resultsType: "details",
+          // 'details' devolvia dataset vazio (medido em 15/09/2026). 'posts' traz
+          // as publicações; addParentData anexa o perfil em metaData, de onde sai
+          // followersCount — o denominador das taxas.
+          resultsType: "posts",
+          addParentData: true,
         });
       } else if (rede === "tiktok") {
-        resultadoApify = await rodarActorApify("clockworks/tiktok-scraper", {
+        // Ver comentário em api/executar-coleta.js: o tiktok-scraper virou
+        // assinatura de USD 45/mês; este cobra USD 0,003 por resultado.
+        resultadoApify = await rodarActorApify("clockworks/tiktok-profile-scraper", {
           profiles: handles,
           resultsPerPage: 12,
         });

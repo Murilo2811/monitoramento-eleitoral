@@ -28,11 +28,20 @@ export function hourBucket(d: Date): string {
   return b.toISOString();
 }
 
-/** Número que pode vir como texto, e ausente quando a rede esconde a métrica. */
+/**
+ * Número que pode vir como texto, e ausente quando a rede esconde a métrica.
+ *
+ * Negativo é ausência, não valor. O Instagram devolve likesCount: -1 quando o
+ * dono esconde a contagem de curtidas — medido em 15/09/2026, ~40% dos posts de
+ * um perfil real. Gravar esse -1 seria a invariante 2 pelo avesso: ausência
+ * virando número, e um número que nenhum alerta pega, porque -1 é aritmética
+ * válida. Ele envenenaria a mediana e faria a taxa por seguidor dar negativa.
+ */
 export function toCount(v: unknown): number | null {
   if (v === undefined || v === null || v === "") return null;
   const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n;
 }
 
 /**

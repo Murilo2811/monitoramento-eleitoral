@@ -159,16 +159,24 @@ async function dispararApifyNuvem() {
     "instagram",
     "apify~instagram-scraper",
     listaContas.filter(c => c.network === "instagram"),
+    // 'posts' traz as publicações com curtidas e comentários; 'details' trazia só
+    // o perfil e, medido em 15/09/2026, devolvia dataset vazio. addParentData
+    // anexa o perfil (metaData.followersCount) a cada post: seguidor é o
+    // denominador das taxas, e sem ele a coleta vem pela metade.
     handles => ({
       directUrls: handles.map(h => `https://www.instagram.com/${h}/`),
       resultsLimit: 12,
-      resultsType: "details"
+      resultsType: "posts",
+      addParentData: true
     })
   );
 
   await dispararAtor(
     "tiktok",
-    "clockworks~tiktok-scraper",
+    // tiktok-scraper cobra USD 45/mês fixo e devolveu 403 com o trial vencido.
+    // tiktok-profile-scraper é do mesmo fornecedor, cobra USD 0,003 por resultado
+    // e aceita a mesma entrada — os campos do dataset também são os mesmos.
+    "clockworks~tiktok-profile-scraper",
     listaContas.filter(c => c.network === "tiktok"),
     handles => ({ profiles: handles, resultsPerPage: 12 })
   );
