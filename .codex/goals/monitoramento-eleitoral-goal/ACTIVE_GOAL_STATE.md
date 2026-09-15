@@ -2,7 +2,7 @@
 status: active
 owner_mode: goal
 objective: "grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0"
-updated_at: 2026-09-11T16:34:00-03:00
+updated_at: 2026-09-15T16:02:28-03:00
 adapter_id: monitoramento-eleitoral-goal
 ---
 
@@ -49,6 +49,10 @@ grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0
   <!-- loopx:todo todo_id=todo_002dfbf955a7 status=open task_class=user_gate action_kind=authorize_production_change bound_agent=fase0-fundacao updated_at=2026-09-11T08:14:12-03:00 -->
 - [ ] [P0] Portao do dono: aplicar supabase/migrations/0019_analise_por_post.sql no SQL Editor do Supabase e confirmar APIFY_TOKEN, COMMENT_HASH_SALT, YOUTUBE_API_KEY e SUPABASE_SERVICE_ROLE_KEY nas variaveis do Vercel; depois abrir um destaque de Instagram para validar o tempo real da busca.
   <!-- loopx:todo todo_id=todo_4e31954ffeed status=open task_class=user_gate action_kind=gate bound_agent=fase0-fundacao note=11%2F09:%20migracao%200019%20aplicada%20pelo%20dono%20%28post_analise_ia%20responde%20200%20via%20REST%29%20e%20variaveis%20do%20Vercel%20confirmadas%20pelo%20dono.%20Resta:%20commit%20%2B%20deploy%20e%20um%20clique%20real%20num%20destaque%20de%20Instagram%20para%20medir%20a%20espera. updated_at=2026-09-11T16:34:00-03:00 -->
+- [ ] [P0] Desligar cadastro publico no Supabase (Authentication > Providers > Email > Enable signup OFF). Achado C1 da auditoria 2026-09-15: com signup aberto, toda politica for-select-to-authenticated libera o painel para estranhos.
+  <!-- loopx:todo todo_id=todo_1338541c3d35 status=open task_class=user_gate bound_agent=fase0-fundacao updated_at=2026-09-15T15:16:34-03:00 -->
+- [ ] [P0] Revogar no Google Cloud a chave AIzaSyD5rG...v12fQ exposta em 5 commits do historico e gerar outra restrita a YouTube Data API v3. Achado A1.
+  <!-- loopx:todo todo_id=todo_e4c6c587c6d6 status=open task_class=user_action bound_agent=fase0-fundacao updated_at=2026-09-15T15:54:53-03:00 -->
 
 ## Agent Todo
 
@@ -152,6 +156,16 @@ grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0
   <!-- loopx:todo todo_id=todo_08c9559ec457 status=done task_class=advancement_task action_kind=implementation claimed_by=fase0-fundacao completion_continuation=no_followup no_followup=true evidence=gerarDiagnosticoContingencia%20removido%20da%20API%20e%20do%20espelho%20Python%20%28web%2Fserver.py%20agora%20delega%20ao%20Node%29%3B%20falha%20do%20modelo%20%3D%20502%20ou%20ultima%20analise%20real%20com%20data%3B%20conta%20sem%20comentario%20nao%20usa%20mais%20a%20fila%20geral%3B%20briefing%20por%20rede%20filtra%20comentarios%20pela%20rede.%20Testes%202%20e%203%20reescritos. completed_at=2026-09-11T13:43:10-03:00 updated_at=2026-09-11T13:43:10-03:00 completion_turn_key=local_completion_e391edf4d890f0d9ec7c9aa32d249b49 -->
 - [ ] [P2] Diagnosticar por que o pg_cron coleta-youtube (collect-youtube, a cada 3h) nao roda: so 4 execucoes de YouTube desde 09/09; verificar deploy da funcao, segredos do Vault e migracao 0002 aplicada.
   <!-- loopx:todo todo_id=todo_25f3b4c972d1 status=open task_class=advancement_task action_kind=diagnosis claimed_by=fase0-fundacao updated_at=2026-09-11T13:20:09-03:00 -->
+- [x] [P0] Inverter isReadOnlyEmail para lista de permissao de operadores (OPERADORES_EMAILS), com recusa fail-closed quando a variavel nao existir. Achado A2: hoje e lista de proibidos, entao conta criada por estranho tem permissao total. A parte de chamar a trava nos 5 endpoints ja foi feita por outra sessao em 15/09 15:08.
+  <!-- loopx:todo todo_id=todo_6f8489e143f4 status=done task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao successor_todo_ids=todo_d86ddf869f7f completion_continuation=successor evidence=auth-permissions.js%20invertido%20para%20lista%20de%20permissao%20OPERADORES_EMAILS%2C%20fail-closed%20quando%20ausente%3B%20auth-permissions.test.mjs%20reescrito%3B%20fixture%20de%20analisar-comentarios-ia.test.mjs%20ajustado%3B%20npm%20test%20verde%20na%20suite%20inteira completed_at=2026-09-15T16:02:28-03:00 updated_at=2026-09-15T16:02:28-03:00 completion_turn_key=local_completion_cfc215c895e56bfaf10282b57ef43ce8 -->
+- [ ] [P1] Delimitar comentario de eleitor no prompt da IA e validar a saida contra o formato esperado. Achado A3: texto de eleitor entra cru no prompt e a saida alimenta respostas_recomendadas, que a equipe publica.
+  <!-- loopx:todo todo_id=todo_dbffa2bd154e status=open task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao updated_at=2026-09-15T15:55:15-03:00 -->
+- [ ] [P1] Criar filtro unico de link https em logic-tela.js e aplicar nos 5 pontos de href do index.html. Achado M1: esc() nao barra javascript: no href; o filtro correto ja existe em index.html:1655 e so foi aplicado em 1 dos 5 lugares.
+  <!-- loopx:todo todo_id=todo_837f54948319 status=open task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao updated_at=2026-09-15T15:55:16-03:00 -->
+- [ ] [P2] Limite de taxa por sessao nos endpoints que gastam e recusar prompt livre sem chave do usuario. Achados M3 e M4.
+  <!-- loopx:todo todo_id=todo_a8737ce896d4 status=open task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao updated_at=2026-09-15T15:55:17-03:00 -->
+- [ ] [P1] Delimitar comentario de eleitor no prompt da IA e validar a saida contra o formato esperado (achado A3)
+  <!-- loopx:todo todo_id=todo_d86ddf869f7f status=open task_class=advancement_task unblocks_todo_id=todo_6f8489e143f4 updated_at=2026-09-15T16:02:28-03:00 -->
 
 ## Next Action
 

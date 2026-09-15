@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { processarExclusaoCandidato, verificarSessaoSupabase } from "./excluir-candidato.js";
+import handler, { processarExclusaoCandidato, verificarSessaoSupabase } from "./excluir-candidato.js";
 
 async function runTests() {
   console.log("Iniciando testes de api/excluir-candidato.js...");
@@ -138,6 +138,39 @@ async function runTests() {
     console.log("✓ Teste 8: Sucesso no fallback automático de arquivamento seguro quando o banco protege histórico.");
   } finally {
     globalThis.fetch = originalFetch;
+  }
+
+  // Teste 9: Handler bloqueia usuário com e-mail somente leitura com 403
+  {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("/auth/v1/user")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: "usr-demo", email: "teste.painel@eleitoral2026.com" })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+    try {
+      const mockRes = {
+        statusCode: 200,
+        body: null,
+        status(c) { this.statusCode = c; return this; },
+        json(d) { this.body = d; return this; }
+      };
+      await handler({
+        method: "POST",
+        headers: { authorization: "Bearer token-teste" },
+        body: { action: "archive", candidateName: "Alvo", accountIds: ["1"] }
+      }, mockRes);
+      assert.equal(mockRes.statusCode, 403, "Deve retornar 403 para conta readonly");
+      assert.equal(mockRes.body.ok, false);
+      console.log("✓ Teste 9: Rejeição com 403 para exclusão acionada por usuário somente leitura.");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   }
 
   console.log("✓ Todos os testes de api/excluir-candidato.js passaram com sucesso!");

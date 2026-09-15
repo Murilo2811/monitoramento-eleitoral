@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isReadOnlyEmail, ERRO_READONLY_MSG } from "./_shared/auth-permissions.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -387,6 +388,11 @@ export default async function handler(req, res) {
   }
 
   const payload = req.body || {};
+
+  // Contas de demonstração / somente leitura não podem gravar ou alterar contas existentes
+  if (isReadOnlyEmail(auth.user?.email) && payload.accountId) {
+    return res.status(403).json({ ok: false, error: ERRO_READONLY_MSG });
+  }
   const resultado = await validarPerfilRede(payload);
   const status = resultado.ok ? 200 : 400;
   return res.status(status).json(resultado);

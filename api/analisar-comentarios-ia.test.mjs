@@ -42,6 +42,12 @@ const resposta = ({ status = 200, body = [] }) => ({
   text: async () => JSON.stringify(body),
 });
 
+// A sessão simulada abaixo precisa ser de operador autorizado: desde a correção
+// do achado A2, `isReadOnlyEmail` é lista de permissão e recusa por omissão, então
+// sem isto todos os casos deste arquivo parariam em 403 e deixariam de testar o
+// que pretendem testar.
+process.env.OPERADORES_EMAILS = "operador@campanha.com.br";
+
 function simularRede(rotas) {
   const chamadas = [];
   const todasRotas = [
@@ -465,6 +471,51 @@ async function runTests() {
       "a proibição de agir no post do adversário tem de estar escrita");
     assert.ok(/"respostas_recomendadas" é SEMPRE uma lista vazia/.test(p));
     assert.ok(p.includes("Rival da Silva"));
+  }
+
+  // Teste 9: Usuário em modo demonstração / somente leitura
+  {
+    const fetchReal2 = globalThis.fetch;
+    try {
+      globalThis.fetch = async (url) => {
+        if (String(url).includes("/auth/v1/user")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ id: "usr-demo", email: "teste.painel@eleitoral2026.com" })
+          };
+        }
+        return { ok: true, status: 200, json: async () => ([]) };
+      };
+
+      // 9.1: Ação "completar" retorna 403
+      {
+        const req = {
+          method: "POST",
+          headers: { authorization: "Bearer token-demo" },
+          body: { acao: "completar", prompt: "Analise isso" }
+        };
+        const res = createMockRes();
+        await handler(req, res);
+        assert.equal(res.statusCode, 403, "Ação completar deve retornar 403 para read-only");
+        assert.equal(res.body.ok, false);
+      }
+
+      // 9.2: Nova inferência sem cache retorna 403
+      {
+        const req = {
+          method: "POST",
+          headers: { authorization: "Bearer token-demo" },
+          body: { rede: "rede_sem_cache_xyz", forcar: true }
+        };
+        const res = createMockRes();
+        await handler(req, res);
+        assert.equal(res.statusCode, 403, "Inferência sem cache deve retornar 403 para read-only");
+        assert.equal(res.body.ok, false);
+      }
+    } finally {
+      globalThis.fetch = fetchReal2;
+    }
   }
 
   console.log("✓ Todos os testes de api/analisar-comentarios-ia.js passaram com sucesso!");

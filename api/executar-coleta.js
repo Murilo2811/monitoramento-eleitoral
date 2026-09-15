@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { isReadOnlyEmail, ERRO_READONLY_MSG } from "./_shared/auth-permissions.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -362,6 +363,11 @@ export default async function handler(req, res) {
   const auth = await verificarSessaoSupabase(req);
   if (!auth.ok) {
     return res.status(auth.status).json({ ok: false, error: auth.error });
+  }
+
+  // Bloqueia disparo de coleta para contas em modo de demonstração / somente leitura
+  if (isReadOnlyEmail(auth.user?.email)) {
+    return res.status(403).json({ ok: false, error: ERRO_READONLY_MSG });
   }
 
   let payload = req.body || {};

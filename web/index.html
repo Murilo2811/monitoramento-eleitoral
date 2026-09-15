@@ -7,21 +7,14 @@
   <link rel="stylesheet" href="./style.css?v=3.7">
   <script>
     (function() {
-      // Neutraliza ruído de extensões de navegador (Chromium message channel closed)
-      window.addEventListener("unhandledrejection", function(e) {
-        var msg = (e && e.reason && (e.reason.message || e.reason)) || "";
-        if (typeof msg === "string" && (msg.indexOf("message channel closed before a response was received") !== -1 || msg.indexOf("asynchronous response") !== -1)) {
-          e.stopImmediatePropagation();
-          e.preventDefault();
-        }
-      }, true);
-      window.addEventListener("error", function(e) {
-        var msg = (e && (e.message || (e.error && e.error.message))) || "";
-        if (typeof msg === "string" && (msg.indexOf("message channel closed before a response was received") !== -1 || msg.indexOf("asynchronous response") !== -1)) {
-          e.stopImmediatePropagation();
-          e.preventDefault();
-        }
-      }, true);
+      // Não existe aqui interceptador do erro "message channel closed before a
+      // response was received". Existiu, em 14/09/2026, e não funcionava: esse
+      // erro nasce numa extensão do navegador, que roda em mundo isolado com o
+      // seu próprio `window`. O `unhandledrejection` dela nunca chega a esta
+      // página, então não há o que interceptar — e código que finge tratar um
+      // erro é pior que erro nenhum, porque faz o próximo leitor parar de
+      // procurar. Some quando a extensão é desligada; some para o eleitor, que
+      // não tem essa extensão instalada.
 
       var t = localStorage.getItem("eleitoral_theme") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
       document.documentElement.setAttribute("data-theme", t);
@@ -33,7 +26,7 @@
 
 <script type="module">
 import {
-  db, esc, num, taxa, horaSP, estaVelho,
+  db, esc, urlSegura, num, taxa, horaSP, estaVelho,
   ICONS, networkIcon, calcularTermometroExecutivo, exigirLogin, carregarDiasDeSerie,
   calcularSobAtaquePorConta, idadeDoPost, horasAtras, MIN_POSTS_PARA_REGUA_DE_ATAQUE,
   organizarPorRede,
@@ -604,7 +597,7 @@ function renderizarItemSobAtaque(p, tipo, legendas, mapContas, sentimentos, come
       </div>
 
       <p class="sob-ataque-titulo">
-        <a href="${esc(leg.url || p.url || "#")}" target="_blank" rel="noopener noreferrer">${esc(leg.caption || "Sem título disponível")}</a>
+        <a href="${esc(urlSegura(leg.url || p.url))}" target="_blank" rel="noopener noreferrer">${esc(leg.caption || "Sem título disponível")}</a>
       </p>
 
       <p class="sob-ataque-motivo">${vezes}× mais comentário por curtida que o normal desta conta</p>
@@ -713,7 +706,7 @@ function renderizarGridTop5(itens) {
             <div class="top-comment-footer">
               <span>Sentimento: <strong style="text-transform:capitalize;">${esc(item.sentimento)}</strong></span>
               ${item.url && item.url !== "#" ? `
-                <a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer" class="top-comment-link">
+                <a href="${esc(urlSegura(item.url))}" target="_blank" rel="noopener noreferrer" class="top-comment-link">
                   Ver original ↗
                 </a>
               ` : `<span>Fonte oficial</span>`}
@@ -1241,7 +1234,7 @@ function renderizarDestaqueDaRede(banda, legendas, mapContas, criterio, arranque
 
   return `
     <div class="destaque-wrapper" style="display:flex; flex-direction:column; margin-bottom: 1rem;">
-      <a href="${esc(leg.url || "#")}" target="_blank" rel="noopener noreferrer" class="rede-destaque ${ataque ? "ataque" : ""}">
+      <a href="${esc(urlSegura(leg.url))}" target="_blank" rel="noopener noreferrer" class="rede-destaque ${ataque ? "ataque" : ""}">
         <div class="rede-destaque-corpo">
           <div class="rede-destaque-topo">
             <span class="destaque-selo ${ataque ? "ataque" : ""}">${esc(ROTULOS[criterio] || ROTULOS.comentarios)}</span>
@@ -1325,7 +1318,7 @@ function renderizarFaixaSentimento(postId, sentimentos, comentariosPorPost) {
   const links = (comentariosPorPost?.get(postId) ?? [])
     .sort((a, b) => (ordem[a.sentiment] ?? 9) - (ordem[b.sentiment] ?? 9))
     .slice(0, 3)
-    .map((c, i) => `<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" class="sentiment-link" title="Abrir o comentário original na rede (${esc(c.sentiment)})">#${i + 1}</a>`)
+    .map((c, i) => `<a href="${esc(urlSegura(c.url))}" target="_blank" rel="noopener noreferrer" class="sentiment-link" title="Abrir o comentário original na rede (${esc(c.sentiment)})">#${i + 1}</a>`)
     .join("");
 
   const rodape = links
@@ -1383,7 +1376,7 @@ function renderizarCardsPosts(posts, legendas, mapContas, filtro, sentimentos, c
 
     return `
       <article class="post-card ${isRemovido ? 'stale-row' : ''}">
-       <a href="${esc(leg.url || '#')}" target="_blank" rel="noopener noreferrer" class="post-card-link">
+       <a href="${esc(urlSegura(leg.url))}" target="_blank" rel="noopener noreferrer" class="post-card-link">
         <div class="post-card-top">
           <div class="post-author-badge" style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
             ${networkIcon(p.network || 'youtube')}
@@ -1789,6 +1782,10 @@ async function configurarBriefingIA(alvo) {
   container.addEventListener("click", async (ev) => {
     const btnAtualizar = ev.target.closest("#btn-atualizar-briefing-ia");
     if (btnAtualizar) {
+      if (typeof window !== "undefined" && window.isReadOnlyUser) {
+        mostrarToastFeedback("Atualizações sob demanda de IA estão desabilitadas no modo de demonstração (somente leitura).", true);
+        return;
+      }
       const rede = btnAtualizar.dataset.rede || redeAtivaBriefing;
       const cfg = carregarConfigIA();
       const userKey = cfg.userKeys?.[cfg.provider] || "";

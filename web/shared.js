@@ -92,6 +92,7 @@ import {
   calcularEficienciaFormato,
   normalizarRanking,
   esc,
+  urlSegura,
   horaSP,
   horasAtras,
   estaVelho,
@@ -103,6 +104,7 @@ import {
 export {
   normalizarRanking,
   esc,
+  urlSegura,
   horaSP,
   horasAtras,
   estaVelho,
@@ -313,7 +315,22 @@ export async function exigirLogin(aoEntrar) {
   });
 }
 
+export function ehUsuarioSomenteLeitura(session) {
+  const email = (session?.user?.email || "").toLowerCase().trim();
+  return email === "teste.painel@eleitoral2026.com" || email.includes("readonly") || email.includes("demo");
+}
+
 function montarShell(session, aoEntrar) {
+  const isReadOnly = ehUsuarioSomenteLeitura(session);
+  if (typeof window !== "undefined") {
+    window.isReadOnlyUser = isReadOnly;
+    if (isReadOnly) {
+      document.body.classList.add("mode-readonly");
+    } else {
+      document.body.classList.remove("mode-readonly");
+    }
+  }
+
   document.getElementById("app").innerHTML = `
     <header class="exec-header">
       <div class="exec-header-content">
@@ -324,7 +341,9 @@ function montarShell(session, aoEntrar) {
             </svg>
           </div>
           <div class="brand-text">
-            <h1>MONITOR ELEITORAL <span class="brand-badge" id="brand-badge">WAR ROOM</span></h1>
+            <h1>MONITOR ELEITORAL <span class="brand-badge" id="brand-badge">WAR ROOM</span>
+              ${isReadOnly ? `<span class="badge-demo-readonly" title="Navegação e visualização liberadas. Alterações e coletas sob demanda bloqueadas.">DEMO · SOMENTE LEITURA</span>` : ""}
+            </h1>
             <span class="brand-sub" id="brand-sub">&nbsp;</span>
           </div>
         </div>
@@ -1601,6 +1620,16 @@ export async function executarColetaRemota(tipo = "todas", btnElemento = null) {
     btnElemento.disabled = true;
     icone = btnElemento.querySelector("svg");
     if (icone) icone.classList.add("anim-spin");
+  }
+
+  // Intercepta disparo sob demanda para contas de demonstração / somente leitura
+  if (typeof window !== "undefined" && window.isReadOnlyUser) {
+    mostrarToast("Ação desabilitada no modo de demonstração (somente leitura).", "warning", 4500);
+    if (btnElemento) {
+      btnElemento.disabled = false;
+      if (icone) icone.classList.remove("anim-spin");
+    }
+    return { ok: false, error: "Modo somente leitura" };
   }
 
   const nomes = {

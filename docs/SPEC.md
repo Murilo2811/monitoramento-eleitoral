@@ -28,6 +28,24 @@ Isso muda menos do que parece na arquitetura e muda tudo na priorização. As no
 | 8 | **Texto de comentário nunca persiste** | § 5.1, § 10 | Fila com validade de 7 dias. O banco não guarda uma palavra escrita por eleitor. |
 | 9 | **§ 6.1.1 validado como escrito** | § 6.1.1 | Deixa de ser proposta. É a definição de sucesso adotada. |
 
+### 0.1 Correção de 15/09/2026 — frequência de coleta e preço medido
+
+Três afirmações desta spec estavam erradas, e só apareceram quando a coleta de fato ligou.
+
+| # | O que dizia | O que é verdade |
+|---|---|---|
+| 1 | M3: posts com menos de 24h coletados **a cada hora** | Custaria ~USD 29/mês, seis vezes o teto. Adotado: **3×/dia**. O § 13 já dizia "a cada 3h" — a spec se contradizia, e a implementação seguia o número mais barato dos dois sem dizer por quê. |
+| 2 | § 7: latência de **90 minutos** para post recente | Era derivada da coleta horária que o orçamento não paga. Real: **10 horas**. |
+| 3 | § 13: Instagram a **USD 0,001 por post** | Preço de loja, de um ator que não é o que usamos. Medido no ator real: **USD 0,013–0,032 por disparo**, dominado por tempo de máquina, não por número de posts. |
+
+O erro de fundo é o mesmo nos três: **frequência prometida sem a conta do custo ao lado.**
+O que estava certo e continua: a camada por idade do post, que é o que faz o teto caber —
+o que mudou foi só o número de pontos na camada mais nova.
+
+Mudança de arquitetura que veio junto (§ 2.5): quem *dispara* Instagram e TikTok passou a
+ser o `pg_cron` do Supabase, porque o agendamento da Apify guardava a lista de contas
+dentro dele e ignorava conta cadastrada depois. Quem *coleta* continua sendo a Apify.
+
 ---
 
 ## 1. Suposições — confirme ou corrija
@@ -115,6 +133,25 @@ O briefing sugere agendar a coleta por funções do Supabase. Funciona, mas as f
 **O desenho correto:** a Apify agenda e executa a coleta — é o que ela faz, já estamos pagando por isso, e o agendador dela é confiável. Quando termina, ela avisa uma função do Supabase, que só recebe o resultado e grava: trabalho de segundos.
 
 Mesmo número de peças de infraestrutura, cada uma fazendo o que faz bem. Nenhum servidor próprio, como o briefing exige.
+
+**Correção de 15/09/2026 — quem *dispara* voltou para o Supabase; quem *coleta* continua
+na Apify.** O agendamento da Apify guarda a lista de contas dentro dele, escrita à mão no
+dia em que foi criado. Com isso, cadastrar uma conta nova no painel não a colocava na
+coleta, e o defeito é silencioso: a conta simplesmente não teria série, e "sem dados" na
+tela pareceria a conta não ter movimento. Desde a migração 0021 quem agenda é o `pg_cron`
+— o mesmo que já agenda o YouTube desde a 0002 —, chamando a função `dispatch-apify`, que
+lê as contas do banco a cada execução.
+
+Isso **não** reabre a objeção acima, e a distinção é a coisa toda: a função só *dispara* o
+ator e devolve em cerca de um segundo. Quem fica os minutos raspando é a Apify, e quem
+grava o resultado continua sendo o webhook. Nenhuma função do Supabase espera scraping
+terminar, que era o problema real.
+
+Efeito colateral aceito: sem agendamentos na Apify, o desligamento por teto do M12 (que
+desligava agendamentos pelo `APIFY_SCHEDULE_IDS`) fica sem alvo. A trava não se perde —
+melhora de lugar. O `dispatch-apify` consulta `budget_stage()` **antes** de disparar,
+então o gasto deixa de acontecer, em vez de ser interrompido depois de o crédito já ter
+saído.
 
 ### 2.6 Onde eu discordo de mim mesmo (novo na 1.1)
 
@@ -384,7 +421,7 @@ Priorização: **Must** = sem isso não há produto. **Should** = entra até o d
 |---|---|
 | M1 | **Tela principal com veredito em 30 segundos.** Ver § 6.1.1 |
 | M2 | Série temporal de métricas por post, append-only, com origem declarada |
-| M3 | Coleta em camadas por idade do post: <24h a cada hora; 1–7 dias uma vez ao dia; >7 dias semanal; >30 dias congela |
+| M3 | Coleta em camadas por idade do post: <24h três vezes ao dia; 1–7 dias uma vez ao dia; >7 dias semanal; >30 dias congela. **"A cada hora" era o texto original e não cabe no teto** — ver § 13, *Frequência adotada* |
 | M4 | Dados do dia anterior consolidados e disponíveis **até as 8h de Brasília**, todo dia |
 | M5 | Ranking normalizado por taxa contra os concorrentes, com o papel de cada um visível (par / líder / mesmo eleitor) |
 | M6 | "Melhor conteúdo dos últimos 15 dias e por quê" — lista ordenada por taxa, com formato, tema e horário de publicação |
@@ -468,7 +505,7 @@ texto de comentário aparecer no PDF gerado.
 | Área | Requisito |
 |---|---|
 | **Disponibilidade** | O painel lê o banco. Se toda a coleta parar, o painel continua abrindo e mostrando o último dado válido, com o aviso de quando ele foi coletado. |
-| **Latência do dado** | Post com menos de 24h: no máximo 90 minutos de defasagem. Demais: no máximo 26 horas. |
+| **Latência do dado** | Post com menos de 24h: no máximo 10 horas de defasagem (três coletas por dia, § 13). Demais: no máximo 26 horas. **Os 90 minutos da versão 1.1 eram derivados da coleta horária que o orçamento não paga** — prometer latência que o teto não sustenta é prometer dado que não chega. |
 | **Latência da tela** | Primeira renderização em menos de 3 segundos em 4G, num celular mediano. |
 | **Operação** | Zero intervenção em terminal no dia a dia. Nenhum plantão. Nenhum passo manual recorrente. |
 | **Custo** | Teto mensal travado no código, com registro de gasto por ciclo de coleta (§ 13). |
@@ -654,16 +691,25 @@ agendamentos**. O item de USD 39 — o maior do orçamento — não existe.
 | Item | Como | Custo/mês |
 |---|---|---|
 | **YouTube** | API oficial do Google. 10.000 unidades/dia contra consumo de ~200. | **USD 0** |
-| **Instagram** | `instagram-scraper/fast-instagram-post-scraper` — USD 0,001 por post | ~2,20 |
-| **TikTok** | `novi/tiktok-user-api` — USD 0,00035 por vídeo | ~1,40 |
-| **Agendamento** | Plano gratuito da Apify, até 100 agendamentos | 0 |
+| **Instagram** | `apify/instagram-scraper` — **medido em USD 0,013–0,032 por disparo** | ~1,20 |
+| **TikTok** | `clockworks/tiktok-profile-scraper` — **medido em USD 0,024 por disparo** | ~2,00 |
+| **Agendamento** | `pg_cron` do Supabase, plano gratuito (§ 2.5) | 0 |
 | **Banco** | Supabase, plano gratuito | 0 |
 | **Hospedagem** | Cloudflare Pages, plano gratuito permite uso comercial | 0 |
 | **LLM (sentimento)** | Modelo econômico, ~300 comentários/semana | < 1 |
 | **Alerta** | E-mail | 0 |
-| **Total** | 6 contas: própria a cada 3h, concorrentes 1×/dia | **~USD 4,65** |
+| **Total** | 1 varredura/dia de todas as contas + 2 arranques/dia das próprias | **~USD 3,20** |
 
-**Cabe no crédito gratuito de USD 5/mês da Apify.** A demo custa zero.
+**Cabe no crédito gratuito de USD 5/mês da Apify**, com ~USD 1,80 de folga para os
+disparos manuais do botão do painel e para a coleta de comentários. A demo custa zero.
+
+**Os preços acima são medidos, não consultados na loja** (15/09/2026, na conta real). A
+diferença importa: a tabela da 1.1 cobrava por post — USD 0,001 no Instagram —, e com isso
+parecia que pedir 3 posts em vez de 12 baratearia quatro vezes. **Não bareteia.** O custo
+é dominado por tempo de máquina do ator, não por número de resultados: dois disparos de 12
+posts no mesmo perfil, no mesmo dia, custaram USD 0,0135 e USD 0,0324 — mais que o dobro
+um do outro, com o mesmo pedido. Quem paga a conta é a **quantidade de disparos**, e é por
+isso que a frequência, não o tamanho da coleta, é a variável de orçamento deste sistema.
 
 ### Teto e trava
 
@@ -680,15 +726,41 @@ existe cenário de conta alta — o modo de falha é ficar sem dado, nunca gasta
 
 | Alvo | Instagram / TikTok | YouTube |
 |---|---|---|
-| Conta própria, posts < 24h | a cada 3h (8 pontos/dia) | a cada 3h |
+| Conta própria, posts < 24h | **3×/dia** — 06h, 12h e 17h de Brasília | a cada 3h |
 | Concorrentes, posts < 24h | 1×/dia | a cada 3h (gratuito) |
 | Posts de 1 a 7 dias | 1×/dia | 1×/dia |
 | Posts > 7 dias | semanal | semanal |
 | Posts > 30 dias | congelado | congelado |
 
-Oito pontos por dia sustentam curva de crescimento legítima. A resolução horária da
-versão 1.0 custaria cerca de USD 12/mês e só se justifica com cliente pagante — mudar
-é alterar um número na configuração.
+Implementado na migração **0021** (`coleta-social-completa` às 09:00 UTC,
+`coleta-social-arranque-*` às 15:00 e 20:00 UTC).
+
+**Por que três e não de hora em hora.** A tabela do M3 dizia "a cada hora", e ela foi
+escrita sem a conta do custo. Com os preços medidos acima, de hora em hora são 720 ciclos
+por mês, cerca de **USD 29** — seis vezes o crédito. E USD 5 aqui é **teto físico, não
+preferência**: é o crédito gratuito mensal da Apify, e não há cartão cadastrado, então não
+existe a opção de estourar e pagar a diferença.
+
+**O que três coletas por dia compram.** Um post publicado de manhã é medido três vezes no
+mesmo dia, e duas dessas medições caem dentro da janela de 6 horas de que a
+`v_post_arranque` (migração 0010) precisa. Aquela view existia desde a Fase 2 e vinha
+**vazia** para Instagram e TikTok, porque com uma coleta por dia nenhuma medição caía na
+janela. O ganho concreto desta mudança não é "dado mais fresco" em abstrato: é a métrica
+de arranque deixando de não existir.
+
+**O que elas não compram.** Não é curva desenhada — para desenhar a curva das primeiras
+horas ainda faltariam pontos, e a 0010 já diz isso: a coluna `medicoes` declara quantas
+medições a janela de fato teve, e a tela mostra o que foi medido, nunca o rótulo.
+
+**Dia sem publicação custa zero.** Os dois disparos de arranque só acontecem se houver
+post com menos de 24h numa conta própria; sem isso, a função não chama a Apify e não
+grava nada — e não gravar aqui é decisão, não falha, então não entra na tela de saúde
+como alarme (invariante 2 pelo avesso).
+
+**Comprar mais frequência é uma linha de SQL, com preço conhecido.** Cada horário a mais
+custa ~USD 1,20/mês. Com cliente pagante, `budget_ledger.cap_usd` sobe e a cadência sobe
+junto. Sem ele, acrescentar um horário é gastar com frequência o orçamento que hoje paga
+o monitoramento dos adversários — e essa é uma escolha de negócio, não técnica.
 
 ### Projeção para um cliente real
 

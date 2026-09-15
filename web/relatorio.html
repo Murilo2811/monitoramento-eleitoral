@@ -5,25 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Relatório de Desempenho Digital</title>
   <link rel="stylesheet" href="./relatorio.css?v=1.0">
-  <script>
-    (function() {
-      // Neutraliza ruído de extensões de navegador (Chromium message channel closed)
-      window.addEventListener("unhandledrejection", function(e) {
-        var msg = (e && e.reason && (e.reason.message || e.reason)) || "";
-        if (typeof msg === "string" && (msg.indexOf("message channel closed before a response was received") !== -1 || msg.indexOf("asynchronous response") !== -1)) {
-          e.stopImmediatePropagation();
-          e.preventDefault();
-        }
-      }, true);
-      window.addEventListener("error", function(e) {
-        var msg = (e && (e.message || (e.error && e.error.message))) || "";
-        if (typeof msg === "string" && (msg.indexOf("message channel closed before a response was received") !== -1 || msg.indexOf("asynchronous response") !== -1)) {
-          e.stopImmediatePropagation();
-          e.preventDefault();
-        }
-      }, true);
-    })();
-  </script>
+  <!-- Sem interceptador de "message channel closed" — ver o porquê em index.html. -->
 </head>
 <body>
 

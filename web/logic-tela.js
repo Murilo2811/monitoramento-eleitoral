@@ -614,6 +614,17 @@ export function esc(s) {
   ));
 }
 
+// Achado M1 da auditoria: previne javascript:... em links gerados com URLs externas da Apify ou banco.
+// Aceita estritamente protocolos seguros https:// ou http://.
+export function urlSegura(url, fallback = "#") {
+  if (!url || typeof url !== "string") return fallback;
+  const limpo = url.trim();
+  if (/^https?:\/\//i.test(limpo)) {
+    return limpo;
+  }
+  return fallback;
+}
+
 // Invariante 4: UTC no banco, America/Sao_Paulo só na tela.
 export function horaSP(iso) {
   if (!iso) return null;

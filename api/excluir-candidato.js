@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isReadOnlyEmail, ERRO_READONLY_MSG } from "./_shared/auth-permissions.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -305,6 +306,11 @@ export default async function handler(req, res) {
   const auth = await verificarSessaoSupabase(req);
   if (!auth.ok) {
     return res.status(auth.status).json({ ok: false, error: auth.error });
+  }
+
+  // Proteção contra mutações em modo de demonstração / somente leitura
+  if (isReadOnlyEmail(auth.user?.email)) {
+    return res.status(403).json({ ok: false, error: ERRO_READONLY_MSG });
   }
 
   const payload = req.body || {};

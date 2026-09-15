@@ -7,22 +7,7 @@
   <link rel="stylesheet" href="./style.css?v=3.7">
   <script>
     (function() {
-      // Neutraliza ruído de extensões de navegador (Chromium message channel closed)
-      window.addEventListener("unhandledrejection", function(e) {
-        var msg = (e && e.reason && (e.reason.message || e.reason)) || "";
-        if (typeof msg === "string" && (msg.indexOf("message channel closed before a response was received") !== -1 || msg.indexOf("asynchronous response") !== -1)) {
-          e.stopImmediatePropagation();
-          e.preventDefault();
-        }
-      }, true);
-      window.addEventListener("error", function(e) {
-        var msg = (e && (e.message || (e.error && e.error.message))) || "";
-        if (typeof msg === "string" && (msg.indexOf("message channel closed before a response was received") !== -1 || msg.indexOf("asynchronous response") !== -1)) {
-          e.stopImmediatePropagation();
-          e.preventDefault();
-        }
-      }, true);
-
+      // Sem interceptador de "message channel closed" — ver o porquê em index.html.
       var t = localStorage.getItem("eleitoral_theme") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
       document.documentElement.setAttribute("data-theme", t);
     })();
@@ -193,6 +178,10 @@ function agruparPorCandidato(listaContas) {
 // campanha e as contas próprias faz a vitrine agrupar por pessoa errada.
 function desenharAvisos() {
   const avisos = [];
+
+  if (typeof window !== "undefined" && window.isReadOnlyUser) {
+    avisos.push(["warning", "Modo Demonstração (Somente Leitura): Você pode navegar e inspecionar os cadastros livremente, mas alterações, adições e exclusões estão bloqueadas nesta sessão de teste."]);
+  }
 
   if (!campanha || !campanha.candidato) {
     avisos.push(["danger", "A campanha ainda não foi identificada. Preencha o bloco abaixo — sem isso o painel não sabe de quem é."]);
@@ -896,6 +885,9 @@ async function abrirModalExcluirTitular() {
 }
 
 async function executarExclusaoBackend({ candidateName, accountIds, action, resetCampaign = false }) {
+  if (typeof window !== "undefined" && window.isReadOnlyUser) {
+    throw new Error("Ação desabilitada no modo de demonstração (somente leitura).");
+  }
   const { data: { session } } = await db.auth.getSession();
   const token = session?.access_token;
 
@@ -916,6 +908,10 @@ async function executarExclusaoBackend({ candidateName, accountIds, action, rese
 }
 
 async function salvarEdicaoCandidato(chave) {
+  if (typeof window !== "undefined" && window.isReadOnlyUser) {
+    alert("Alterações de dados estão desabilitadas no modo de demonstração (somente leitura).");
+    return;
+  }
   const cand = agruparPorCandidato(concorrentes()).find(c => c.chave === chave);
   const msg = document.getElementById(`msg-edit-cand-${chave}`);
   if (!cand) return;

@@ -112,6 +112,40 @@ async function runTests() {
     }
   }
 
+  // Teste 6: Rejeição com 403 para usuário somente leitura (demonstração)
+  {
+    const fetchOriginal = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("/auth/v1/user")) {
+        return new Response(JSON.stringify({ id: "usr-demo", email: "teste.painel@eleitoral2026.com" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      return new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+
+    try {
+      const req = {
+        method: "POST",
+        headers: { authorization: "Bearer token-valido" },
+        body: { tipo: "apify" }
+      };
+      let statusEnviado = null;
+      let jsonEnviado = null;
+      const res = {
+        status(s) { statusEnviado = s; return this; },
+        json(j) { jsonEnviado = j; return this; }
+      };
+      await handler(req, res);
+      assert.equal(statusEnviado, 403, "Deve retornar 403 para conta readonly");
+      assert.equal(jsonEnviado.ok, false);
+      console.log("✓ Teste 6: Rejeição com 403 para disparo de coleta acionado por conta somente leitura.");
+    } finally {
+      globalThis.fetch = fetchOriginal;
+    }
+  }
+
   console.log("✓ Todos os testes de api/executar-coleta.js passaram com sucesso!");
 }
 
