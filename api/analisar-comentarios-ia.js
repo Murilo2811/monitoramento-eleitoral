@@ -72,6 +72,104 @@ const MODELOS_DESCONTINUADOS_NVIDIA = new Set([
   "mistralai/mixtral-8x7b-instruct-v0.1"
 ]);
 
+/**
+ * Extrai e normaliza um JSON de resposta da IA com alta resiliência:
+ * 1. Suporta blocos Markdown (```json ... ``` ou ``` ... ```).
+ * 2. Suporta textos conversacionais antes ou depois do objeto ({ ... }).
+ * 3. Repara truncamento decorrente de limite de tokens (fecha aspas, arrays e objetos pendentes).
+ */
+export function extrairJsonSeguro(raw) {
+  if (!raw || typeof raw !== "string") return null;
+  let limpo = raw.trim();
+
+  // Se veio entre aspas como string JSON escapada, tenta parsear a casca primeiro
+  try {
+    const d = JSON.parse(limpo);
+    if (d && typeof d === "object") return d;
+    if (typeof d === "string") {
+      const dentro = extrairJsonSeguro(d);
+      if (dentro && typeof dentro === "object") return dentro;
+    }
+  } catch (_) {}
+
+  // 1. Extração de bloco markdown se presente
+  if (limpo.includes("```json")) {
+    const parte = limpo.split("```json")[1];
+    limpo = parte.includes("```") ? parte.split("```")[0].trim() : parte.trim();
+  } else if (limpo.includes("```")) {
+    const parte = limpo.split("```")[1];
+    limpo = parte.includes("```") ? parte.split("```")[0].trim() : parte.trim();
+  }
+
+  // 2. Extração do primeiro { ao último }
+  const primeiro = limpo.indexOf("{");
+  const ultimo = limpo.lastIndexOf("}");
+  if (primeiro !== -1 && ultimo > primeiro) {
+    const recorte = limpo.slice(primeiro, ultimo + 1);
+    try {
+      return JSON.parse(recorte);
+    } catch (_) {}
+  }
+
+  // 3. Tentativa direta de parse
+  try {
+    return JSON.parse(limpo);
+  } catch (_) {}
+
+  // 4. Se o JSON foi cortado (ex: truncado por limite de tokens da API), balanceia delimitadores
+  if (primeiro !== -1) {
+    let sub = limpo.slice(primeiro);
+    sub = sub.replace(/,\s*$/, "").trim();
+
+    let emString = false;
+    let escape = false;
+    const pilha = [];
+
+    for (let i = 0; i < sub.length; i++) {
+      const c = sub[i];
+      if (escape) {
+        escape = false;
+        continue;
+      }
+      if (c === "\\") {
+        escape = true;
+        continue;
+      }
+      if (c === '"') {
+        emString = !emString;
+        continue;
+      }
+      if (!emString) {
+        if (c === "{" || c === "[") {
+          pilha.push(c);
+        } else if (c === "}" && pilha[pilha.length - 1] === "{") {
+          pilha.pop();
+        } else if (c === "]" && pilha[pilha.length - 1] === "[") {
+          pilha.pop();
+        }
+      }
+    }
+
+    if (emString) {
+      sub += '"';
+    }
+    sub = sub.replace(/,\s*$/, "");
+
+    while (pilha.length > 0) {
+      const aberto = pilha.pop();
+      sub = sub.replace(/,\s*$/, "");
+      if (aberto === "{") sub += "}";
+      else if (aberto === "[") sub += "]";
+    }
+
+    try {
+      return JSON.parse(sub);
+    } catch (_) {}
+  }
+
+  return null;
+}
+
 // ---------------------------------------------------------------- análise por post
 //
 // O botão "Análise tática & como agir" responde uma pergunta só: o que os
@@ -567,7 +665,7 @@ export default async function handler(req, res) {
               body: JSON.stringify({
                 model,
                 messages: [{ role: "user", content: payload.prompt }],
-                max_tokens: 1500,
+                max_tokens: 3000,
                 temperature: 0.1
               })
             });
@@ -590,7 +688,7 @@ export default async function handler(req, res) {
                 model: provider === "openrouter" && (!model || model === "auto") ? "openrouter/auto" : model,
                 messages: [{ role: "user", content: payload.prompt }],
                 temperature: 0.1,
-                max_tokens: 1500
+                max_tokens: 3000
               })
             });
             if (!resp.ok && provider === "nvidia" && resp.status === 404 && model !== defaultModel) {
@@ -609,7 +707,7 @@ export default async function handler(req, res) {
                     model,
                     messages: [{ role: "user", content: payload.prompt }],
                     temperature: 0.1,
-                    max_tokens: 1500
+                    max_tokens: 3000
                   })
                 });
               } else {
@@ -1037,7 +1135,7 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
             signal: controller.signal,
             body: JSON.stringify({
               contents: [{ role: "user", parts: [{ text: `${promptSistema}\n\n${promptUsuario}` }] }],
-              generationConfig: { temperature: 0.2, responseMimeType: "application/json" }
+              generationConfig: { temperature: 0.2, responseMimeType: "application/json", maxOutputTokens: 4096 }
             })
           });
           if (!resp.ok) {
@@ -1059,7 +1157,7 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
               model,
               system: promptSistema,
               messages: [{ role: "user", content: promptUsuario }],
-              max_tokens: 1500,
+              max_tokens: 4096,
               temperature: 0.2
             })
           });
@@ -1086,7 +1184,7 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
                 { role: "user", content: promptUsuario }
               ],
               temperature: 0.3,
-              max_tokens: 1500
+              max_tokens: 4096
             })
           });
           if (!resp.ok && provider === "nvidia" && resp.status === 404 && model !== defaultModel) {
@@ -1108,7 +1206,7 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
                     { role: "user", content: promptUsuario }
                   ],
                   temperature: 0.3,
-                  max_tokens: 1500
+                  max_tokens: 4096
                 })
               });
             } else {
@@ -1120,24 +1218,42 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
             throw new Error(`${providerName} HTTP ${resp.status}: ${errTxt.slice(0, 200)}`);
           }
           const jsonOAI = await resp.json();
-          rawContent = jsonOAI.choices?.[0]?.message?.content || jsonOAI.choices?.[0]?.message?.reasoning_content || "";
+          const choice0 = jsonOAI.choices?.[0];
+          if (choice0?.finish_reason === "length") {
+            console.warn(`[IA-WAR-ROOM] Aviso: modelo '${model}' atingiu limite de tokens (finish_reason=length). Tentando recuperação estrutural...`);
+          }
+          rawContent = choice0?.message?.content || choice0?.message?.reasoning_content || "";
         }
       } finally {
         clearTimeout(timeoutId);
       }
 
-      let limpo = rawContent.trim();
-      if (limpo.includes("```json")) {
-        limpo = limpo.split("```json")[1].split("```")[0].trim();
-      } else if (limpo.includes("```")) {
-        limpo = limpo.split("```")[1].split("```")[0].trim();
+      let analiseObj = extrairJsonSeguro(rawContent);
+      if (!analiseObj || typeof analiseObj !== "object") {
+        throw new Error(`Resposta da IA não veio em JSON válido: ${rawContent.slice(0, 150)}`);
       }
 
-      let analiseObj;
-      try {
-        analiseObj = JSON.parse(limpo);
-      } catch (eParse) {
-        throw new Error(`Resposta da IA não veio em JSON válido: ${limpo.slice(0, 150)}`);
+      // Normalização defensiva: garante presença de chaves vitais sem quebrar a interface
+      analiseObj.termometro = {
+        apoio: Number(analiseObj.termometro?.apoio) || 0,
+        criticas: Number(analiseObj.termometro?.criticas) || 0,
+        duvidas: Number(analiseObj.termometro?.duvidas) || 0,
+        tom_geral: analiseObj.termometro?.tom_geral || "Tom misto identificado nos comentários",
+        indice_ironia: analiseObj.termometro?.indice_ironia || "Baixo",
+        ...(typeof analiseObj.termometro === "object" ? analiseObj.termometro : {})
+      };
+      // Assegurar tipos numéricos para contagens
+      analiseObj.termometro.apoio = Number(analiseObj.termometro.apoio) || 0;
+      analiseObj.termometro.criticas = Number(analiseObj.termometro.criticas) || 0;
+      analiseObj.termometro.duvidas = Number(analiseObj.termometro.duvidas) || 0;
+      if (!Array.isArray(analiseObj.temas_em_alta)) analiseObj.temas_em_alta = [];
+      if (!Array.isArray(analiseObj.alertas_vulnerabilidade)) analiseObj.alertas_vulnerabilidade = [];
+      if (!analiseObj.como_agir || typeof analiseObj.como_agir !== "object") {
+        analiseObj.como_agir = {
+          respostas_recomendadas: [],
+          pautas_proximos_posts: [],
+          orientacao_geral: "Acompanhar a evolução dos comentários."
+        };
       }
 
       const agora = new Date();

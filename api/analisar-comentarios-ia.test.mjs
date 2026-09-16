@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import handler, { montarPromptAtaqueAdversario, selecionarComentarios } from "./analisar-comentarios-ia.js";
+import handler, { montarPromptAtaqueAdversario, selecionarComentarios, extrairJsonSeguro } from "./analisar-comentarios-ia.js";
 
 const SAL_TESTE = "sal-de-teste-com-mais-de-16";
 
@@ -515,6 +515,40 @@ async function runTests() {
       }
     } finally {
       globalThis.fetch = fetchReal2;
+    }
+  }
+
+  // Teste 10: Resiliência contra JSON truncado ou delimitado por texto/markdown
+  {
+    // 10.1: Parse de JSON com markdown incompleto e texto antes/depois
+    const mdTexto = 'Aqui está a análise detalhada:\n```json\n{"leitura":"Crítica moderada","termometro":{"apoio":10,"criticas":5,"duvidas":2}}\n```\nEspero ter ajudado!';
+    const extraido1 = extrairJsonSeguro(mdTexto);
+    assert.ok(extraido1, "extrairJsonSeguro deve extrair JSON envolto em texto e markdown");
+    assert.equal(extraido1.leitura, "Crítica moderada");
+    assert.equal(extraido1.termometro.apoio, 10);
+
+    // 10.2: Recuperação de JSON truncado por limite de tokens (caso real do erro reportado)
+    const jsonTruncado = '{ "leitura": "Os comentários refletem forte crítica, humor e confusão sobre o tema do impedimento de ministros.", "termometro": { "apoio": 2, ';
+    const extraido2 = extrairJsonSeguro(jsonTruncado);
+    assert.ok(extraido2, "extrairJsonSeguro deve recuperar JSON truncado fechando aspas e chaves");
+    assert.equal(extraido2.leitura, "Os comentários refletem forte crítica, humor e confusão sobre o tema do impedimento de ministros.");
+    assert.equal(extraido2.termometro.apoio, 2);
+
+    // 10.3: Handler completo processando retorno truncado da IA com status 200 e normalização defensiva
+    {
+      const rede = simularRede([
+        ...rotasPostAdversario(["Comentário sobre ministros"]),
+        iaResponde(jsonTruncado)
+      ]);
+      const res = createMockRes();
+      await handler(pedidoDePost("post-recuperado-truncamento"), res);
+      assert.equal(res.statusCode, 200, "handler deve retornar 200 recuperando JSON truncado");
+      assert.equal(res.body.ok, true);
+      assert.equal(res.body.analise.leitura, "Os comentários refletem forte crítica, humor e confusão sobre o tema do impedimento de ministros.");
+      assert.equal(res.body.analise.termometro.apoio, 2);
+      assert.equal(res.body.analise.termometro.criticas, 0);
+      assert.ok(Array.isArray(res.body.analise.temas_em_alta));
+      assert.ok(typeof res.body.analise.como_agir === "object");
     }
   }
 
