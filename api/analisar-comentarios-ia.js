@@ -867,7 +867,7 @@ export default async function handler(req, res) {
           }
 
           // Busca posts mais recentes da conta
-          const respPosts = await fetch(`${sbUrl}/rest/v1/posts?account_id=eq.${accountId}&order=published_at.desc&limit=8&select=id,caption,url,network,format,published_at`, { headers: headersSb });
+          const respPosts = await fetch(`${sbUrl}/rest/v1/posts?account_id=eq.${accountId}&order=published_at.desc&limit=8&select=id,external_id,caption,url,network,format,published_at`, { headers: headersSb });
           if (respPosts.ok) {
             postsInfo = await respPosts.json();
           }
@@ -880,6 +880,18 @@ export default async function handler(req, res) {
             if (respComm.ok) {
               const dataComm = await respComm.json();
               comentariosAmostra = (dataComm || []).map((c) => c.text).filter(Boolean);
+            }
+          }
+
+          // Fila vazia (comum em adversário: a coleta de rotina não traz texto de
+          // comentário): busca na hora os do post mais recente, pelo mesmo caminho pago e
+          // travado por orçamento do botão de post. Um post só, para caber nos 300s.
+          if (!comentariosAmostra.length && postsInfo?.[0]) {
+            try {
+              const coleta = await coletarComentariosDoPost(postsInfo[0], sbUrl, headersSb);
+              comentariosAmostra = coleta.comentarios.map((c) => c.texto).filter(Boolean);
+            } catch (eColeta) {
+              return res.status(200).json({ ok: false, chave: chaveCache, error: eColeta.message });
             }
           }
 
