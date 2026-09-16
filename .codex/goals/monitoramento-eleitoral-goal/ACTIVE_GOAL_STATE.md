@@ -2,7 +2,7 @@
 status: active
 owner_mode: goal
 objective: "grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0"
-updated_at: 2026-09-16T11:52:22-03:00
+updated_at: 2026-09-16T16:02:04-03:00
 adapter_id: monitoramento-eleitoral-goal
 ---
 
@@ -172,6 +172,8 @@ grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0
   <!-- loopx:todo todo_id=todo_6c4f83f08e81 status=open task_class=advancement_task action_kind=implement claimed_by=fase0-fundacao target_key=api%2Fanalisar-comentarios-ia.js updated_at=2026-09-16T11:37:00-03:00 -->
 - [x] [P0] Inv. 12: remover fatia consolidada entre portes (41dc7c0), conta unica com 'sem dado' em vez de 0, restaurar mensagem de falta de par, teste inverso; publicar junto com 4c01b3e
   <!-- loopx:todo todo_id=todo_acca4af44779 status=done task_class=advancement_task action_kind=implement claimed_by=fase0-fundacao completion_continuation=active_goal target_key=web%2Flogic-tela.js evidence=commit%20987023a%20publicado%20em%20main%20junto%20com%204c01b3e%3B%20fatia%20consolidada%20removida%3B%20conta%20unica%20sem%20porcentagem%3B%20sem%20dado%20em%20vez%20de%200%3B%20teste%20inverso%3B%2020%20arquivos%20de%20teste%20passam completed_at=2026-09-16T11:52:22-03:00 updated_at=2026-09-16T11:52:22-03:00 completion_turn_key=local_completion_030f8ce6a4de29c6ff0fdaf242196bad -->
+- [x] [P0] Relatorio so com candidatos do painel (arquivado_em is null): posts, rendimento por formato (migracao SQL), inicio da serie, ranking e fatia; nunca conta arquivada
+  <!-- loopx:todo todo_id=todo_4db110ae70fc status=done task_class=advancement_task action_kind=implement claimed_by=fase0-fundacao completion_continuation=active_goal target_key=web%2Frelatorio.html evidence=relatorio.html%20filtra%20posts%2Franking%2Ffatia%2Fformato%20por%20arquivado_em%20nulo%3B%20serie%20so%20do%20painel%20verificada%20no%20banco%20%2814%2F09%20vs%2009%2F09%29%3B%20testes%20do%20relatorio%20passam%3B%20commit%20local completed_at=2026-09-16T16:02:04-03:00 updated_at=2026-09-16T16:02:04-03:00 completion_turn_key=local_completion_71d884975dcaa2003a010d5761f67b0b -->
 
 ## Next Action
 

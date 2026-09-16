@@ -178,7 +178,7 @@ exigirLogin(async (alvo) => {
   configurarSecaoRegional(alvo, dadosRegionais);
   configurarDemonstracaoIA();
   configurarAbasEMapa(alvo);
-  configurarBriefingIA(alvo);
+  configurarBriefingIA(alvo, contas);
 });
 
 // -------------------------------------------------------- Fatia da Conversa (0015)
@@ -1473,9 +1473,16 @@ function obterLabelMotorIA(cfg, analise) {
   return `${nomeProv} (${modelo})`;
 }
 
-function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = false, engineLabel = "") {
+function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = false, engineLabel = "", visao = "proprio", contaPrincipal = null) {
   const nomeRede = NOMES_REDE[rede] || rede.toUpperCase();
   const labelMotor = engineLabel || (analise && analise.engine) || obterLabelMotorIA();
+  const ehProprio = visao !== "adversario";
+  const nomeCandidato = analise?.candidato || contaPrincipal?.display_name || contaPrincipal?.handle || (ehProprio ? "Nossa Campanha" : "Concorrentes");
+  const handleCandidato = analise?.candidato_handle || contaPrincipal?.handle || "";
+
+  const badgeCandidatoHtml = ehProprio
+    ? `<span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.55rem; background: rgba(16,185,129,0.12); color:#059669; border:1px solid rgba(16,185,129,0.3); font-weight:600;" title="Análise estrita da candidatura titular">${ICONS.check || '✓'} Nossa Campanha: ${esc(nomeCandidato)}${handleCandidato ? ` (@${esc(handleCandidato)})` : ""}</span>`
+    : `<span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.55rem; background: rgba(239,68,68,0.12); color:#dc2626; border:1px solid rgba(239,68,68,0.3); font-weight:600;" title="Inteligência de flancos e contra-ataque sobre concorrentes">⚔️ Concorrentes Consolidados</span>`;
 
   if (carregando) {
     return `
@@ -1483,6 +1490,8 @@ function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = fal
         <div class="briefing-ia-topo">
           <div class="briefing-ia-selo-grupo">
             <span class="briefing-ia-badge">${ICONS.sparkles || '✨'} SALA DE GUERRA · IA ESTRATÉGICA</span>
+            <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem;">${esc(nomeRede)}</span>
+            ${badgeCandidatoHtml}
             <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem; background: rgba(99,102,241,0.12); color:var(--accent-violeta); border-color: rgba(99,102,241,0.25);">${esc(labelMotor)}</span>
             <span class="briefing-ia-timestamp">Processando inteligência de ${esc(nomeRede)} via ${esc(labelMotor)}…</span>
           </div>
@@ -1492,7 +1501,7 @@ function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = fal
         </div>
         <div style="padding: 2.5rem 1rem; text-align: center; color: var(--text-secondary); font-size: 0.85rem; display: flex; flex-direction: column; align-items: center; gap: 0.75rem;">
           <div style="display: inline-block; width: 32px; height: 32px; border: 3px solid rgba(99, 102, 241, 0.25); border-top-color:var(--brand-blue); border-radius: 50%; animation: spin 0.8s linear infinite;"></div>
-          <span>Consultando motor de inteligência política (${esc(labelMotor)}) e sintetizando reações dos eleitores na Quádrupla Dimensão…</span>
+          <span>Consultando motor de inteligência política (${esc(labelMotor)}) e sintetizando reações dos eleitores ${ehProprio ? `exclusivamente do candidato titular (${esc(nomeCandidato)})` : "dos concorrentes"}…</span>
         </div>
       </div>
     `;
@@ -1505,15 +1514,18 @@ function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = fal
           <div class="briefing-ia-selo-grupo">
             <span class="briefing-ia-badge">${ICONS.sparkles || '✨'} SALA DE GUERRA · IA ESTRATÉGICA</span>
             <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem;">${esc(nomeRede)}</span>
+            ${badgeCandidatoHtml}
             <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem; background: rgba(99,102,241,0.12); color:var(--accent-violeta); border-color: rgba(99,102,241,0.25);">${esc(labelMotor)}</span>
-            <span class="briefing-ia-timestamp">Nenhuma análise sintetizada para esta rede ainda.</span>
+            <span class="briefing-ia-timestamp">Nenhuma análise sintetizada para ${ehProprio ? "a nossa campanha" : "os concorrentes"} nesta rede ainda.</span>
           </div>
-          <button id="btn-atualizar-briefing-ia" class="btn-atualizar-ia" data-rede="${esc(rede)}">
+          <button id="btn-atualizar-briefing-ia" class="btn-atualizar-ia" data-rede="${esc(rede)}" data-visao="${esc(visao)}">
             ${ICONS.sparkles || '✨'} Gerar Análise (${esc(labelMotor)})
           </button>
         </div>
         <p style="font-size: 0.82rem; color: var(--text-secondary); margin: 0; line-height: 1.4;">
-          Clique em <strong>Gerar Análise</strong> para que o motor ativo (<strong>${esc(labelMotor)}</strong>) avalie os comentários dos eleitores, meça o termômetro de apoio, detecte crises coordenadas e proponha diretrizes de <em>Como Agir</em> para a campanha.
+          ${ehProprio 
+            ? `Clique em <strong>Gerar Análise</strong> para que o motor ativo (<strong>${esc(labelMotor)}</strong>) analise os comentários e o engajamento <strong>exclusivamente da candidatura titular (${esc(nomeCandidato)})</strong>, meça o apoio real e gere diretrizes táticas de War Room.` 
+            : `Clique em <strong>Gerar Análise</strong> para que o motor ativo (<strong>${esc(labelMotor)}</strong>) analise as reações da audiência dos <strong>concorrentes</strong>, mapeando fraquezas, queixas dos eleitores e oportunidades de contra-ataque.`}
         </p>
       </div>
     `;
@@ -1536,10 +1548,11 @@ function renderizarBriefingIAWarRoom(analise, rede = "youtube", carregando = fal
         <div class="briefing-ia-selo-grupo">
           <span class="briefing-ia-badge">${ICONS.sparkles || '✨'} SALA DE GUERRA · IA ESTRATÉGICA</span>
           <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem;">${esc(nomeRede)}</span>
+          ${badgeCandidatoHtml}
           <span class="badge-partido" style="font-size: 0.7rem; padding: 0.15rem 0.5rem; background: rgba(99,102,241,0.12); color:var(--accent-violeta); border-color: rgba(99,102,241,0.25);" title="Motor configurado no Painel de Chaves">${esc(motorAtivo)}</span>
           <span class="briefing-ia-timestamp">Última atualização: ${esc(analise.gerado_em || 'recentemente')}</span>
         </div>
-        <button id="btn-atualizar-briefing-ia" class="btn-atualizar-ia" data-rede="${esc(rede)}">
+        <button id="btn-atualizar-briefing-ia" class="btn-atualizar-ia" data-rede="${esc(rede)}" data-visao="${esc(visao)}">
           ${ICONS.refresh} Atualizar Análise (${esc(labelMotor)})
         </button>
       </div>
@@ -1790,10 +1803,49 @@ function renderizarConteudoDrawerPost(analisePost, carregando = false, engineLab
 
 let cacheAnaliseIAGlobal = {};
 let redeAtivaBriefing = "youtube";
+let visaoAtivaBriefing = "proprio";
+let contasBriefingGlobal = [];
 
-async function configurarBriefingIA(alvo) {
+function obterChaveBriefing(rede, visao) {
+  return `rede:${rede}:visao:${visao}`;
+}
+
+function obterContaPrincipalRede(rede) {
+  return (contasBriefingGlobal || []).find((c) => c.network === rede && c.role === "proprio")
+    || (contasBriefingGlobal || []).find((c) => c.role === "proprio")
+    || null;
+}
+
+function obterAnaliseDoCache(rede, visao) {
+  const chave = obterChaveBriefing(rede, visao);
+  if (cacheAnaliseIAGlobal[chave]?.analise) {
+    return cacheAnaliseIAGlobal[chave].analise;
+  }
+  // Retrocompatibilidade se for visão própria e existir cache no formato `rede:${rede}`
+  if (visao === "proprio" && cacheAnaliseIAGlobal[`rede:${rede}`]?.analise) {
+    return cacheAnaliseIAGlobal[`rede:${rede}`].analise;
+  }
+  return null;
+}
+
+function atualizarVisaoBriefingIA(novaVisao) {
+  visaoAtivaBriefing = (novaVisao === "adversario" || novaVisao === "concorrentes") ? "adversario" : "proprio";
   const container = document.getElementById("briefing-ia-war-room-container");
   if (!container) return;
+  const analise = obterAnaliseDoCache(redeAtivaBriefing, visaoAtivaBriefing);
+  const cfg = carregarConfigIA();
+  const labelMotor = obterLabelMotorIA(cfg, analise);
+  const contaPrincipal = obterContaPrincipalRede(redeAtivaBriefing);
+  container.innerHTML = renderizarBriefingIAWarRoom(analise, redeAtivaBriefing, false, labelMotor, visaoAtivaBriefing, contaPrincipal);
+}
+
+async function configurarBriefingIA(alvo, listaContas = []) {
+  const container = document.getElementById("briefing-ia-war-room-container");
+  if (!container) return;
+
+  if (Array.isArray(listaContas) && listaContas.length > 0) {
+    contasBriefingGlobal = listaContas;
+  }
 
   // 1. Descobre a rede em foco (pega a primeira rede com posts medidos ou youtube)
   const primeiraSecaoRede = alvo.querySelector(".rede-faixa[data-rede]");
@@ -1814,9 +1866,9 @@ async function configurarBriefingIA(alvo) {
   }
 
   // 3. Renderiza o briefing com base no cache existente
-  const chaveRede = `rede:${redeAtivaBriefing}`;
-  const analiseInicial = cacheAnaliseIAGlobal[chaveRede]?.analise;
-  container.innerHTML = renderizarBriefingIAWarRoom(analiseInicial, redeAtivaBriefing, false);
+  const analiseInicial = obterAnaliseDoCache(redeAtivaBriefing, visaoAtivaBriefing);
+  const contaPrincipal = obterContaPrincipalRede(redeAtivaBriefing);
+  container.innerHTML = renderizarBriefingIAWarRoom(analiseInicial, redeAtivaBriefing, false, "", visaoAtivaBriefing, contaPrincipal);
 
   // 4. Delegação de eventos no container do briefing
   container.addEventListener("click", async (ev) => {
@@ -1827,10 +1879,12 @@ async function configurarBriefingIA(alvo) {
         return;
       }
       const rede = btnAtualizar.dataset.rede || redeAtivaBriefing;
+      const visao = btnAtualizar.dataset.visao || visaoAtivaBriefing;
       const cfg = carregarConfigIA();
       const userKey = cfg.userKeys?.[cfg.provider] || "";
       const labelMotor = obterLabelMotorIA(cfg);
-      container.innerHTML = renderizarBriefingIAWarRoom(null, rede, true, labelMotor);
+      const contaAlvo = obterContaPrincipalRede(rede);
+      container.innerHTML = renderizarBriefingIAWarRoom(null, rede, true, labelMotor, visao, contaAlvo);
 
       try {
         const headersAuth = await obterHeadersAutenticados();
@@ -1839,6 +1893,7 @@ async function configurarBriefingIA(alvo) {
           headers: headersAuth,
           body: JSON.stringify({
             rede,
+            visao,
             forcar: true,
             provider: cfg.provider,
             model: cfg.model,
@@ -1847,18 +1902,24 @@ async function configurarBriefingIA(alvo) {
         });
         const data = await res.json();
         if (data.ok && data.analise) {
-          cacheAnaliseIAGlobal[`rede:${rede}`] = {
+          const chave = obterChaveBriefing(rede, visao);
+          cacheAnaliseIAGlobal[chave] = {
             analise: data.analise,
             gerado_em: data.gerado_em,
+            candidato: data.candidato,
+            candidato_handle: data.candidato_handle,
+            visao: visao
           };
-          container.innerHTML = renderizarBriefingIAWarRoom(data.analise, rede, false, data.analise.engine || labelMotor);
-          mostrarToastFeedback(`✓ Análise de IA da Sala de Guerra atualizada via ${data.analise.engine || labelMotor} para ${NOMES_REDE[rede] || rede}!`);
+          container.innerHTML = renderizarBriefingIAWarRoom(data.analise, rede, false, data.analise.engine || labelMotor, visao, contaAlvo);
+          mostrarToastFeedback(`✓ Análise de IA atualizada com sucesso para ${data.candidato || (visao === 'proprio' ? 'Nossa Campanha' : 'Concorrentes')}!`);
         } else {
-          container.innerHTML = renderizarBriefingIAWarRoom(analiseInicial, rede, false, labelMotor);
+          const analiseAnterior = obterAnaliseDoCache(rede, visao);
+          container.innerHTML = renderizarBriefingIAWarRoom(analiseAnterior, rede, false, labelMotor, visao, contaAlvo);
           mostrarToastFeedback(`Aviso: ${data.error || "Não foi possível gerar análise."}`, true);
         }
       } catch (err) {
-        container.innerHTML = renderizarBriefingIAWarRoom(analiseInicial, rede, false, labelMotor);
+        const analiseAnterior = obterAnaliseDoCache(rede, visao);
+        container.innerHTML = renderizarBriefingIAWarRoom(analiseAnterior, rede, false, labelMotor, visao, contaAlvo);
         mostrarToastFeedback(`Erro de conexão com o servidor de IA: ${err.message}`, true);
       }
     }
@@ -2011,9 +2072,9 @@ async function configurarBriefingIA(alvo) {
   window.addEventListener("ai-config-changed", (evt) => {
     const novaCfg = evt?.detail || carregarConfigIA();
     const novaLabel = obterLabelMotorIA(novaCfg);
-    const chaveRede = `rede:${redeAtivaBriefing}`;
-    const analiseAtual = cacheAnaliseIAGlobal[chaveRede]?.analise;
-    container.innerHTML = renderizarBriefingIAWarRoom(analiseAtual, redeAtivaBriefing, false, novaLabel);
+    const analiseAtual = obterAnaliseDoCache(redeAtivaBriefing, visaoAtivaBriefing);
+    const contaPrincipal = obterContaPrincipalRede(redeAtivaBriefing);
+    container.innerHTML = renderizarBriefingIAWarRoom(analiseAtual, redeAtivaBriefing, false, novaLabel, visaoAtivaBriefing, contaPrincipal);
     mostrarToastFeedback(`ℹ️ Motor da Sala de Guerra alternado para: ${novaLabel}`);
   });
 }
@@ -2075,6 +2136,9 @@ function configurarInteracoes(alvo, ranking, contas, posts, legendas, sentimento
       v.classList.add("active");
       visaoAtiva = v.dataset.visao || "todos";
       atualizarFaixasRede();
+      if (typeof atualizarVisaoBriefingIA === "function") {
+        atualizarVisaoBriefingIA(visaoAtiva);
+      }
     });
   });
 
