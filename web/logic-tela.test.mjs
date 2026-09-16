@@ -415,6 +415,27 @@ import {
   // Blocos comparaveis primeiro: a tela abre no que da para comparar.
   assert.equal(blocos[0].comparavel, true);
 
+  // Teste de fallbackRede: quando nenhuma faixa atinge minContas, mas a rede tem >= 2 contas
+  const linhasCasoReal = [
+    linha({ handle: "pequeno", network: "instagram", faixa: 3, posts_medidos: 4, posts: 8, interacoes: 300, motivo_sem_share: "sozinho na faixa comparavel" }),
+    linha({ handle: "medio",   network: "instagram", faixa: 4, posts_medidos: 10, posts: 10, interacoes: 2700, motivo_sem_share: "sozinho na faixa comparavel" }),
+    linha({ handle: "gigante", network: "instagram", faixa: 6, posts_medidos: 7, posts: 14, interacoes: 47000, motivo_sem_share: "sozinho na faixa comparavel" }),
+    linha({ handle: "tiktoker", network: "tiktok", faixa: 4, posts_medidos: 5, posts: 5, interacoes: 50, motivo_sem_share: "sozinho na faixa comparavel" }),
+  ];
+
+  const blocosFallback = montarShareOfVoice(linhasCasoReal, { fallbackRede: true });
+  const igConsolidado = blocosFallback.find((b) => b.rede === "instagram");
+  assert.ok(igConsolidado, "deve gerar bloco para o instagram");
+  assert.equal(igConsolidado.modo, "consolidado");
+  assert.equal(igConsolidado.comparavel, true, "deve se tornar comparavel no modo consolidado");
+  assert.equal(igConsolidado.linhas.length, 3, "deve incluir os 3 candidatos");
+  assert.equal(igConsolidado.linhas[0].handle, "gigante", "maior volume de interacao fica em primeiro");
+  assert.ok(Number(igConsolidado.linhas[0].share_of_voice) > 0.9, "gigante deve ter mais de 90% da fatia");
+
+  const tkUnico = blocosFallback.find((b) => b.rede === "tiktok");
+  assert.ok(tkUnico, "deve manter bloco do tiktok");
+  assert.equal(tkUnico.modo, "conta_unica", "tiktok com apenas 1 conta vira modo conta_unica");
+
   // --- denominador da disputa
   assert.match(fraseDoDenominador(igFaixa4), /de 800 candidatos na disputa/);
   assert.equal(fraseDoDenominador({ ...igFaixa4, total_candidatos_disputa: null }), null,

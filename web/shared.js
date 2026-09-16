@@ -1794,7 +1794,7 @@ export async function carregarShareOfVoice() {
     console.error("v_share_of_voice:", error.message);
     return [];
   }
-  return montarShareOfVoice(data ?? []);
+  return montarShareOfVoice(data ?? [], { fallbackRede: true });
 }
 
 export async function carregarRendimentoPorFormato(accountId = null) {

@@ -481,7 +481,7 @@ export const MIN_CONTAS_PARA_FATIA = 2;
  * lugar da porcentagem. "O Instagram não foi coletado esta semana" é informação
  * que a campanha precisa; uma seção que some da tela não é.
  */
-export function montarShareOfVoice(linhas, { minContas = MIN_CONTAS_PARA_FATIA } = {}) {
+export function montarShareOfVoice(linhas, { minContas = MIN_CONTAS_PARA_FATIA, fallbackRede = false } = {}) {
   const blocos = new Map();
   for (const l of linhas ?? []) {
     const chave = `${l.network}|${l.faixa ?? "sem_porte"}`;
@@ -499,7 +499,7 @@ export function montarShareOfVoice(linhas, { minContas = MIN_CONTAS_PARA_FATIA }
 
   const temFatia = (l) => l.share_of_voice !== null && l.share_of_voice !== undefined;
 
-  return [...blocos.values()]
+  let listaBlocos = [...blocos.values()]
     .map((b) => {
       const comFatia = b.linhas.filter(temFatia);
       return {
@@ -512,8 +512,77 @@ export function montarShareOfVoice(linhas, { minContas = MIN_CONTAS_PARA_FATIA }
           (x, y) => Number(y.share_of_voice ?? -1) - Number(x.share_of_voice ?? -1),
         ),
       };
-    })
-    .sort((a, b) => Number(b.comparavel) - Number(a.comparavel) || b.linhas.length - a.linhas.length);
+    });
+
+  // Se fallbackRede estiver ativado:
+  // Para redes onde NENHUM bloco por faixa foi comparável:
+  // 1. Se houver >= 2 contas monitoradas com medição na rede: gera bloco consolidado da rede inteira
+  // 2. Se houver exatamente 1 conta na rede inteira: marca o bloco como modo 'conta_unica'
+  if (fallbackRede) {
+    const redes = [...new Set((linhas ?? []).map((l) => l.network).filter(Boolean))];
+    const blocosFinais = [];
+
+    for (const rede of redes) {
+      const blocosDaRede = listaBlocos.filter((b) => b.rede === rede);
+      const temComparavel = blocosDaRede.some((b) => b.comparavel);
+
+      if (temComparavel) {
+        blocosFinais.push(...blocosDaRede);
+        continue;
+      }
+
+      // Nenhuma faixa da rede tem >= 2 contas comparáveis
+      const linhasDaRede = (linhas ?? []).filter((l) => l.network === rede);
+      const contasComMedicao = linhasDaRede.filter((l) =>
+        (Number(l.posts_medidos) > 0 || Number(l.interacoes) > 0) &&
+        l.motivo_sem_share !== "sem medicao de seguidores" &&
+        l.motivo_sem_share !== "sem medicao de post na janela"
+      );
+
+      if (contasComMedicao.length >= minContas) {
+        // Fallback de Rede Consolidada: calcula a distribuição proporcional de interações da rede inteira
+        const totalInteracoesRede = contasComMedicao.reduce((acc, c) => acc + (Number(c.interacoes) || 0), 0);
+
+        const linhasConsolidadas = contasComMedicao.map((c) => {
+          const inter = Number(c.interacoes) || 0;
+          const share = totalInteracoesRede > 0 ? inter / totalInteracoesRede : 0;
+          return {
+            ...c,
+            share_of_voice: share,
+            motivo_sem_share: null,
+          };
+        }).sort((a, b) => Number(b.share_of_voice) - Number(a.share_of_voice));
+
+        blocosFinais.push({
+          rede,
+          faixa: null,
+          modo: "consolidado",
+          comparavel: true,
+          contas_com_fatia: linhasConsolidadas.length,
+          motivo: null,
+          aviso_consolidado: `Fatia geral calculada sobre ${linhasConsolidadas.length} contas monitoradas de portes diferentes.`,
+          linhas: linhasConsolidadas,
+          contas_fora_do_calculo: linhasDaRede.length - contasComMedicao.length,
+          total_candidatos_disputa: linhasDaRede[0]?.total_candidatos_disputa ?? null,
+        });
+      } else if (linhasDaRede.length === 1) {
+        // Rede com apenas 1 conta monitorada: vira bloco de conta única para exibição de card de volume
+        const bUnico = blocosDaRede[0] || { rede, faixa: null, linhas: linhasDaRede };
+        blocosFinais.push({
+          ...bUnico,
+          modo: "conta_unica",
+          conta_unica: true,
+          comparavel: false,
+        });
+      } else {
+        blocosFinais.push(...blocosDaRede);
+      }
+    }
+
+    listaBlocos = blocosFinais;
+  }
+
+  return listaBlocos.sort((a, b) => Number(b.comparavel) - Number(a.comparavel) || b.linhas.length - a.linhas.length);
 }
 
 /**
