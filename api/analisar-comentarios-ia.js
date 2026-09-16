@@ -1160,10 +1160,10 @@ ${comentariosAmostra.slice(0, 25).map((c) => `<comentario>${String(c ?? "").repl
 Gere o diagnóstico político e tático em formato JSON estrito.`;
 
       controller = new AbortController();
-      // O limite de execução na Vercel (plano Hobby/Fluid) é de 60s.
-      // Mantemos uma margem de segurança para abortar antes de 50s totais de requisição,
-      // garantindo que o servidor responda um erro JSON amigável e NUNCA tome 504 Gateway Timeout da Vercel.
-      const tempoRestanteVercel = Math.max(5_000, 50_000 - (Date.now() - inicioReq));
+      // A função tem 300s (vercel.json: fluid + maxDuration 300; a Vercel recusa o deploy se
+      // o plano não permitir). Não é 60s: com 50s o NVIDIA NIM nunca terminava. Aborta 15s
+      // antes do fim para responder JSON explicado em vez de tomar 504 mudo.
+      const tempoRestanteVercel = Math.max(5_000, 285_000 - (Date.now() - inicioReq));
       const timeoutId = setTimeout(() => controller.abort(), tempoRestanteVercel);
 
       try {
@@ -1389,7 +1389,7 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
 
       const foiAbortadoTimeout = err?.name === "AbortError" || Boolean(controller?.signal?.aborted);
       const msgErroTratada = foiAbortadoTimeout
-        ? "o tempo limite de resposta do modelo de IA expirou (50s)"
+        ? `o modelo ${String(req.body?.model || "")} não respondeu em ${Math.round((Date.now() - inicioReq) / 1000)}s — tente de novo ou escolha um modelo mais rápido`
         : (err?.message || "erro interno");
 
       // Falha do modelo é AUSÊNCIA. O antigo "diagnóstico de contingência" era um
