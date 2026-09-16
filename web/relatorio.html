@@ -112,7 +112,7 @@ async function carregar() {
     }
   };
 
-  const [ranking, posts, saude, fatia, formato, campanhaRes, primeiraMedicao] =
+  const [rankingTodos, postsTodos, saude, fatiaTodas, formatoTodos, campanhaRes, primeiraMedicao, ativas] =
     await Promise.all([
       tentar("ranking", db.rpc("f_normalized_ranking", { inicio: dtInicio, fim: dtFim })),
       tentar("posts", db.rpc("f_post_latest", { ate: dtFim })
@@ -122,9 +122,27 @@ async function carregar() {
       tentar("rendimento por formato",
         db.rpc("f_rendimento_por_formato", { inicio: dtInicio, fim: dtFim })),
       db.from("campanha").select("*").maybeSingle(),
-      tentar("série", db.from("post_metrics").select("collected_at")
+      // Início da série só entre contas do painel: medição antiga de conta arquivada
+      // faria o relatório dizer que tem mais histórico do que tem.
+      tentar("série", db.from("post_metrics")
+        .select("collected_at, posts!inner(monitored_accounts!inner(arquivado_em))")
+        .is("posts.monitored_accounts.arquivado_em", null)
         .order("collected_at", { ascending: true }).limit(1)),
+      tentar("contas", db.from("monitored_accounts").select("id").is("arquivado_em", null)),
     ]);
+
+  // O relatório fala só de quem aparece no painel (arquivado_em nulo, a mesma regra de
+  // index.html). f_post_latest e f_rendimento_por_formato não olham arquivamento: sem
+  // isto, post de conta arquivada — que a coleta parou de medir — entrava em "Melhores"
+  // com medição de dias atrás. Ranking e fatia já filtram `active` no SQL; o filtro
+  // aqui garante a mesma regra do painel. Se a lista de contas falhar, tudo fica vazio
+  // e os blocos saem declarados ausentes — nunca com conta arquivada.
+  const idsAtivos = new Set(ativas.map((c) => c.id));
+  const doPainel = (linhas) => linhas.filter((l) => idsAtivos.has(l.account_id));
+  const posts = doPainel(postsTodos);
+  const ranking = doPainel(rankingTodos);
+  const fatia = doPainel(fatiaTodas);
+  const formato = doPainel(formatoTodos);
 
   // Sentimento é consultado só pelos posts do período: pedir a view inteira traria
   // análise de post que não está neste relatório.
