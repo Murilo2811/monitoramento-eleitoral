@@ -198,30 +198,23 @@ function renderizarShareOfVoice(blocos) {
       .filter((l) => l.share_of_voice !== null && l.share_of_voice !== undefined)
       .map((l) => ({
         rotulo: l.handle,
-        subtitulo: `${fmtInteiro(l.followers) ?? "sem base"} seguidores · ${l.posts_medidos} de ${l.posts} posts · ${fmtInteiro(l.interacoes) || '0'} interações`,
+        subtitulo: `${fmtInteiro(l.followers) ?? "sem base"} seguidores · ${l.posts_medidos ?? "sem dado"} de ${l.posts ?? "sem dado"} posts · ${fmtInteiro(l.interacoes) ?? "sem dado"} interações`,
         valor: Number(l.share_of_voice) * 100,
         destaque: l.role === "proprio",
       }));
 
     const nota = fraseDoDenominador(b);
     const fora = Number(b.contas_fora_do_calculo || 0);
-    const ehConsolidado = b.modo === "consolidado";
 
     return `
       <div class="account-card" style="margin-bottom:1rem;">
         <div class="section-head" style="margin-bottom:0.5rem; display:flex; justify-content:space-between; align-items:center;">
           <h4 class="section-title" style="font-size:0.95rem; margin:0;">
-            ${networkIcon(b.rede)} ${esc(NOME_DA_REDE[b.rede] || b.rede)}${ehConsolidado ? " · Fatia Geral da Rede" : ""}
+            ${networkIcon(b.rede)} ${esc(NOME_DA_REDE[b.rede] || b.rede)}
           </h4>
-          ${ehConsolidado ? `<span style="font-size:0.68rem; color:var(--tinta-azul, #3b82f6); background:rgba(59,130,246,0.12); padding:0.2rem 0.5rem; border-radius:4px; font-weight:600; border:1px solid rgba(59,130,246,0.25);">Todos os Portes</span>` : ""}
         </div>
         ${graficoBarras({ itens, formatar: (v) => `${v.toFixed(1)}%` })}
-        ${ehConsolidado
-          ? `<p style="color:var(--text-muted); font-size:0.75rem; margin-top:0.6rem; line-height:1.4;">
-              ℹ️ <em>Fatia proporcional calculada sobre o total de interações medidas no ${esc(NOME_DA_REDE[b.rede] || b.rede)} entre candidatos monitorados de portes diferentes.</em>
-            </p>`
-          : (nota ? `<p style="color:var(--text-muted); font-size:0.78rem; margin-top:0.6rem;">${esc(nota)}</p>` : "")
-        }
+        ${nota ? `<p style="color:var(--text-muted); font-size:0.78rem; margin-top:0.6rem;">${esc(nota)}</p>` : ""}
         ${fora > 0 ? `<p style="color:var(--status-warning); font-size:0.78rem; margin-top:0.25rem;">
             ${fora} conta sem medicao ficou fora do calculo — a fatia acima divide so quem foi medido.
           </p>` : ""}
@@ -247,15 +240,15 @@ function renderizarShareOfVoice(blocos) {
           </div>
           <div>
             <span style="font-size:0.7rem; color:var(--text-muted); display:block;">Interações (7 dias)</span>
-            <strong style="font-size:0.88rem; color:var(--tinta-azul, #3b82f6);">${fmtInteiro(l.interacoes) || "0"}</strong>
+            <strong style="font-size:0.88rem; color:var(--tinta-azul, #3b82f6);">${fmtInteiro(l.interacoes) ?? "sem dado"}</strong>
           </div>
           <div>
             <span style="font-size:0.7rem; color:var(--text-muted); display:block;">Posts medidos</span>
-            <strong style="font-size:0.88rem; color:var(--text-primary);">${l.posts_medidos || 0} de ${l.posts || 0}</strong>
+            <strong style="font-size:0.88rem; color:var(--text-primary);">${l.posts_medidos ?? "sem dado"} de ${l.posts ?? "sem dado"}</strong>
           </div>
           <div>
             <span style="font-size:0.7rem; color:var(--text-muted); display:block;">Seguidores</span>
-            <strong style="font-size:0.88rem; color:var(--text-primary);">${fmtInteiro(l.followers) || "sem dado"}</strong>
+            <strong style="font-size:0.88rem; color:var(--text-primary);">${fmtInteiro(l.followers) ?? "sem dado"}</strong>
           </div>
         </div>
         <p style="margin:0.65rem 0 0; font-size:0.75rem; color:var(--text-muted); line-height:1.4;">
@@ -269,8 +262,6 @@ function renderizarShareOfVoice(blocos) {
       <strong>${esc(NOME_DA_REDE[b.rede] || b.rede)}</strong>: sem fatia — ${esc(b.motivo || "sem dado")}
     </li>`).join("");
 
-  const temConteudo = corpo || cardsContaUnica;
-
   return `
     <section>
       <div class="section-head">
@@ -278,8 +269,8 @@ function renderizarShareOfVoice(blocos) {
       </div>
       ${corpo}
       ${cardsContaUnica}
-      ${!temConteudo ? `<p style="color:var(--text-muted); font-size:0.85rem;">
-          Nenhum dado de interação disponível nas redes monitoradas nos últimos 7 dias.
+      ${!corpo ? `<p style="color:var(--text-muted); font-size:0.85rem;">
+          Nenhuma rede tem duas contas medidas no mesmo porte — sem isso nao existe fatia para calcular.
         </p>` : ""}
       ${listaAusencias ? `<ul style="margin:0.75rem 0 0 1.1rem; padding:0;">${listaAusencias}</ul>` : ""}
     </section>`;
