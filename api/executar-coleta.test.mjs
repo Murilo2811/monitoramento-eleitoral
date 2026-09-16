@@ -146,6 +146,34 @@ async function runTests() {
     }
   }
 
+  // Teste 7: Disparo de YouTube e Histórico TSE não retornam 501
+  {
+    const fetchOriginal = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes("collect-youtube")) {
+        return new Response(JSON.stringify({
+          collected_at: new Date().toISOString(),
+          results: [{ handle: "canal_teste", ok: true, items: 10 }]
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+
+    try {
+      const resYt = await processarColeta("youtube");
+      assert.equal(resYt.ok, true, "YouTube deve processar com sucesso");
+      assert.match(resYt.mensagem, /youtube/i);
+
+      const resHist = await processarColeta("historico_tse");
+      assert.equal(resHist.ok, true, "Histórico TSE deve processar com sucesso");
+      assert.match(resHist.mensagem, /historico_tse/i);
+      console.log("✓ Teste 7: Disparo nativo de YouTube e Histórico TSE sem erro 501.");
+    } finally {
+      globalThis.fetch = fetchOriginal;
+    }
+  }
+
   console.log("✓ Todos os testes de api/executar-coleta.js passaram com sucesso!");
 }
 
