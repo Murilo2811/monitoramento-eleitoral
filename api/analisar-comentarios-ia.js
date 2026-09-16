@@ -413,7 +413,9 @@ async function buscarComentariosApify(rede, post, sbUrl, headersSb) {
     if (!r.ok) throw new Error(`o Apify recusou a busca (HTTP ${r.status})`);
     run = (await r.json()).data;
 
-    const limite = Date.now() + 150_000;
+    // Pior caso ~3 min (60s + 90s + 30s): o resto dos 300s da função fica para o modelo.
+    // Se a Vercel matar a função antes, o catch abaixo não roda e o gasto some do ledger.
+    const limite = Date.now() + 90_000;
     while (run && (run.status === "READY" || run.status === "RUNNING")) {
       if (Date.now() > limite) throw new Error("a busca passou de 3 minutos");
       const c = await fetch(`${api}/actor-runs/${run.id}?token=${token}&waitForFinish=30`);
@@ -536,6 +538,7 @@ export async function verificarSessaoSupabase(req) {
 }
 
 export default async function handler(req, res) {
+  const inicioReq = Date.now();
   if (req.method === "OPTIONS") {
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
@@ -1123,7 +1126,11 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
       // Chamada despachada conforme o provedor selecionado na sessão geral
       let rawContent = "";
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 120000); // 120s timeout para modelos de raciocínio profundo como moonshotai/kimi-k3
+      // O modelo usa o que sobrar dos 300s da função (maxDuration no vercel.json), com 15s
+      // de folga para responder. Abortar aqui devolve erro explicado; ser morto pela Vercel
+      // devolve um 504 mudo.
+      const restanteMs = Math.max(10_000, 285_000 - (Date.now() - inicioReq));
+      const timeoutId = setTimeout(() => controller.abort(), restanteMs);
 
       try {
         if (provider === "gemini") {

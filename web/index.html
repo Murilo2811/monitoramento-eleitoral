@@ -1913,7 +1913,12 @@ async function configurarBriefingIA(alvo) {
             userKey: userKey
           }),
         });
-        const data = await res.json();
+        // 504 da Vercel vem em HTML, não JSON: vira erro explicado em vez de "erro de conexão".
+        const data = await res.json().catch(() => ({
+          error: res.status === 504
+            ? "A análise passou do tempo máximo do servidor e nenhuma análise foi gerada. Tente de novo em alguns minutos."
+            : `O servidor respondeu com erro (HTTP ${res.status}).`
+        }));
         if (data.ok && data.analise) {
           cacheAnaliseIAGlobal[chavePost] = { analise: data.analise };
           drawer.innerHTML = renderizarConteudoDrawerPost(data.analise, false, data.analise.engine || labelMotor, redePost, data.aviso);
