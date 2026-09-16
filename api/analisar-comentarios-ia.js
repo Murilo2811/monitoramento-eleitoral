@@ -57,6 +57,21 @@ const PROV_NAMES = {
   kimi: "Moonshot Kimi"
 };
 
+// Modelos da NVIDIA NIM que foram descontinuados ou cujas functions retornam HTTP 404 (ex: Function not found for account)
+const MODELOS_DESCONTINUADOS_NVIDIA = new Set([
+  "moonshotai/kimi-k2.6",
+  "nvidia/llama-3.1-nemotron-70b-instruct",
+  "nvidia/llama-3.1-nemotron-51b-instruct",
+  "mistralai/mistral-large-2-instruct",
+  "mistralai/mixtral-8x22b-v0.1",
+  "ai21labs/jamba-1.5-large-instruct",
+  "ibm/granite-3.0-8b-instruct",
+  "deepseek-ai/deepseek-coder-6.7b-instruct",
+  "meta/llama-3.1-70b-instruct",
+  "meta/llama-3.1-8b-instruct",
+  "mistralai/mixtral-8x7b-instruct-v0.1"
+]);
+
 // ---------------------------------------------------------------- análise por post
 //
 // O botão "Análise tática & como agir" responde uma pergunta só: o que os
@@ -490,7 +505,11 @@ export default async function handler(req, res) {
         }
         const provider = (payload.provider || process.env.LLM_PROVIDER || "nvidia").toLowerCase();
         const defaultModel = PROV_DEFAULT_MODELS[provider] || "moonshotai/kimi-k3";
-        const model = payload.model || process.env.LLM_MODEL || defaultModel;
+        let model = payload.model || process.env.LLM_MODEL || defaultModel;
+        if (provider === "nvidia" && MODELOS_DESCONTINUADOS_NVIDIA.has(model)) {
+          console.warn(`[IA-WAR-ROOM] Modelo descontinuado '${model}' substituído pelo padrão '${defaultModel}'`);
+          model = defaultModel;
+        }
         const providerName = PROV_NAMES[provider] || provider.toUpperCase();
 
         let key = payload.userKey || process.env.LLM_API_KEY;
@@ -560,7 +579,7 @@ export default async function handler(req, res) {
             rawContent = jsonA.content?.map((c) => c.text || "").join("") || "";
           } else {
             const targetEndpoint = OPENAI_COMPAT_ENDPOINTS[provider] || OPENAI_COMPAT_ENDPOINTS.nvidia;
-            const resp = await fetch(targetEndpoint, {
+            let resp = await fetch(targetEndpoint, {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
@@ -574,6 +593,29 @@ export default async function handler(req, res) {
                 max_tokens: 1500
               })
             });
+            if (!resp.ok && provider === "nvidia" && resp.status === 404 && model !== defaultModel) {
+              const errTxtPrev = await resp.text();
+              if (errTxtPrev.includes("Not found") || errTxtPrev.includes("Function")) {
+                console.warn(`[IA-WAR-ROOM] NVIDIA NIM 404 para ${model}. Fallback automático para ${defaultModel}...`);
+                model = defaultModel;
+                resp = await fetch(targetEndpoint, {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${key}`
+                  },
+                  signal: controller.signal,
+                  body: JSON.stringify({
+                    model,
+                    messages: [{ role: "user", content: payload.prompt }],
+                    temperature: 0.1,
+                    max_tokens: 1500
+                  })
+                });
+              } else {
+                throw new Error(`${providerName} HTTP ${resp.status}: ${errTxtPrev.slice(0, 200)}`);
+              }
+            }
             if (!resp.ok) {
               const errTxt = await resp.text();
               throw new Error(`${providerName} HTTP ${resp.status}: ${errTxt.slice(0, 200)}`);
@@ -611,7 +653,11 @@ export default async function handler(req, res) {
       // Motor de IA vindo da sessão geral (ou fallback das variáveis de ambiente)
       const provider = (payload.provider || process.env.LLM_PROVIDER || "gemini").toLowerCase();
       const defaultModel = PROV_DEFAULT_MODELS[provider] || "gemini-2.5-flash";
-      const model = payload.model || process.env.LLM_MODEL || defaultModel;
+      let model = payload.model || process.env.LLM_MODEL || defaultModel;
+      if (provider === "nvidia" && MODELOS_DESCONTINUADOS_NVIDIA.has(model)) {
+        console.warn(`[IA-WAR-ROOM] Modelo descontinuado '${model}' substituído pelo padrão '${defaultModel}'`);
+        model = defaultModel;
+      }
       const providerName = PROV_NAMES[provider] || provider.toUpperCase();
 
       // Resolução da chave de API
@@ -1026,7 +1072,7 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
         } else {
           // OpenAI e compatíveis (NVIDIA, OpenRouter, Groq, DeepSeek, Kimi)
           const targetEndpoint = OPENAI_COMPAT_ENDPOINTS[provider] || OPENAI_COMPAT_ENDPOINTS.nvidia;
-          const resp = await fetch(targetEndpoint, {
+          let resp = await fetch(targetEndpoint, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
@@ -1043,6 +1089,32 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
               max_tokens: 1500
             })
           });
+          if (!resp.ok && provider === "nvidia" && resp.status === 404 && model !== defaultModel) {
+            const errTxtPrev = await resp.text();
+            if (errTxtPrev.includes("Not found") || errTxtPrev.includes("Function")) {
+              console.warn(`[IA-WAR-ROOM] NVIDIA NIM 404 para ${model}. Fallback automático para ${defaultModel}...`);
+              model = defaultModel;
+              resp = await fetch(targetEndpoint, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${key}`
+                },
+                signal: controller.signal,
+                body: JSON.stringify({
+                  model,
+                  messages: [
+                    { role: "system", content: promptSistema },
+                    { role: "user", content: promptUsuario }
+                  ],
+                  temperature: 0.3,
+                  max_tokens: 1500
+                })
+              });
+            } else {
+              throw new Error(`${providerName} HTTP ${resp.status}: ${errTxtPrev.slice(0, 200)}`);
+            }
+          }
           if (!resp.ok) {
             const errTxt = await resp.text();
             throw new Error(`${providerName} HTTP ${resp.status}: ${errTxt.slice(0, 200)}`);

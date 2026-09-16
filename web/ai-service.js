@@ -103,18 +103,9 @@ export const AI_PROVIDERS = {
     defaultModel: "moonshotai/kimi-k3",
     models: [
       { id: "moonshotai/kimi-k3", name: "Kimi k3 (Moonshot AI - Recomendado para Análise Política)" },
-      { id: "moonshotai/kimi-k2.6", name: "Kimi k2.6 (Moonshot AI)" },
-      { id: "meta/llama-3.2-11b-vision-instruct", name: "Llama 3.2 11B Vision Instruct" },
-      { id: "meta/llama-3.2-90b-vision-instruct", name: "Llama 3.2 90B Vision Instruct" },
-      { id: "nvidia/llama-3.1-nemotron-70b-instruct", name: "Llama 3.1 Nemotron 70B Instruct" },
-      { id: "nvidia/llama-3.1-nemotron-51b-instruct", name: "Llama 3.1 Nemotron 51B Instruct" },
-      { id: "mistralai/mistral-large-2-instruct", name: "Mistral Large 2 Instruct" },
-      { id: "mistralai/mixtral-8x22b-v0.1", name: "Mixtral 8x22B Instruct" },
       { id: "deepseek-ai/deepseek-v4-flash-0731", name: "DeepSeek V4 Flash" },
-      { id: "z-ai/glm-5.3-flash", name: "GLM 5.3 Flash" },
-      { id: "openai/gpt-oss-20b", name: "GPT OSS 20B" },
-      { id: "ai21labs/jamba-1.5-large-instruct", name: "Jamba 1.5 Large Instruct" },
-      { id: "ibm/granite-3.0-8b-instruct", name: "Granite 3.0 8B Instruct" }
+      { id: "meta/llama-3.2-11b-vision-instruct", name: "Llama 3.2 11B Vision Instruct" },
+      { id: "openai/gpt-oss-20b", name: "GPT OSS 20B" }
     ],
     fetchModels: async (key) => {
       // 1. No navegador, consulta via backend para evitar bloqueio de CORS da API NVIDIA NIM
@@ -335,9 +326,22 @@ export function carregarConfigIA() {
         parsed.provider = "nvidia";
         parsed.model = "moonshotai/kimi-k3";
       }
-      // Se estava em modelo descontinuado da NVIDIA, atualiza para moonshotai/kimi-k3
+      // Se estava em modelo descontinuado da NVIDIA (como moonshotai/kimi-k2.6 ou modelos antigos), atualiza para moonshotai/kimi-k3
       if (parsed.provider === "nvidia") {
-        if (!parsed.model || parsed.model === "meta/llama-3.1-70b-instruct" || parsed.model === "meta/llama-3.1-8b-instruct" || parsed.model === "mistralai/mixtral-8x7b-instruct-v0.1") {
+        const descontinuadosNvidia = [
+          "moonshotai/kimi-k2.6",
+          "nvidia/llama-3.1-nemotron-70b-instruct",
+          "nvidia/llama-3.1-nemotron-51b-instruct",
+          "mistralai/mistral-large-2-instruct",
+          "mistralai/mixtral-8x22b-v0.1",
+          "ai21labs/jamba-1.5-large-instruct",
+          "ibm/granite-3.0-8b-instruct",
+          "deepseek-ai/deepseek-coder-6.7b-instruct",
+          "meta/llama-3.1-70b-instruct",
+          "meta/llama-3.1-8b-instruct",
+          "mistralai/mixtral-8x7b-instruct-v0.1"
+        ];
+        if (!parsed.model || descontinuadosNvidia.includes(parsed.model)) {
           parsed.model = "moonshotai/kimi-k3";
         }
       }
