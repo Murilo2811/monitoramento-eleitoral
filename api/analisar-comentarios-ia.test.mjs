@@ -562,6 +562,46 @@ async function runTests() {
     const extraidoEscapado = extrairJsonSeguro(jsonEscapado);
     assert.equal(extraidoEscapado.leitura, "Análise limpa e rápida");
     assert.equal(extraidoEscapado.termometro.apoio, 15);
+
+    // 10.6: Modelo esgotou tokens raciocinando (content vazio com finish_reason length)
+    {
+      const rede = simularRede([
+        ...rotasPostAdversario(["Comentário sobre ministros"]),
+        ["api.openai.com", {
+          body: {
+            choices: [{
+              finish_reason: "length",
+              message: { content: "", reasoning_content: "Thought for too long..." }
+            }]
+          }
+        }]
+      ]);
+      const res = createMockRes();
+      await handler(pedidoDePost("post-esgotou-raciocinio"), res);
+      assert.equal(res.statusCode, 502);
+      assert.equal(res.body.ok, false);
+      assert.match(res.body.error, /esgotou o limite de tokens raciocinando/i);
+    }
+
+    // 10.7: Modelo devolveu resposta vazia
+    {
+      const rede = simularRede([
+        ...rotasPostAdversario(["Comentário sobre ministros"]),
+        ["api.openai.com", {
+          body: {
+            choices: [{
+              finish_reason: "stop",
+              message: { content: "", reasoning_content: "" }
+            }]
+          }
+        }]
+      ]);
+      const res = createMockRes();
+      await handler(pedidoDePost("post-resposta-vazia"), res);
+      assert.equal(res.statusCode, 502);
+      assert.equal(res.body.ok, false);
+      assert.match(res.body.error, /devolveu resposta vazia/i);
+    }
   }
 
   console.log("✓ Todos os testes de api/analisar-comentarios-ia.js passaram com sucesso!");

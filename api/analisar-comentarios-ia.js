@@ -1169,6 +1169,20 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
         } else {
           // OpenAI e compatíveis (NVIDIA, OpenRouter, Groq, DeepSeek, Kimi)
           const targetEndpoint = OPENAI_COMPAT_ENDPOINTS[provider] || OPENAI_COMPAT_ENDPOINTS.nvidia;
+          // Modelos de raciocínio gastam max_tokens pensando antes de escrever a resposta:
+          // com 4096 o JSON nunca chega. ponytail: detecção pelo nome, ampliar a lista se surgir outro.
+          const ehRaciocinio = /reason|r1\b|think|v4|kimi/i.test(model);
+          const corpo = () => JSON.stringify({
+            model,
+            messages: [
+              { role: "system", content: promptSistema },
+              { role: "user", content: promptUsuario }
+            ],
+            temperature: 0.3,
+            max_tokens: ehRaciocinio ? 32768 : 4096,
+            // JSON mode nativo onde a API documenta suporte
+            ...(provider === "deepseek" || provider === "openai" ? { response_format: { type: "json_object" } } : {})
+          });
           let resp = await fetch(targetEndpoint, {
             method: "POST",
             headers: {
@@ -1176,15 +1190,7 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
               Authorization: `Bearer ${key}`
             },
             signal: controller.signal,
-            body: JSON.stringify({
-              model,
-              messages: [
-                { role: "system", content: promptSistema },
-                { role: "user", content: promptUsuario }
-              ],
-              temperature: 0.3,
-              max_tokens: 4096
-            })
+            body: corpo()
           });
           if (!resp.ok && provider === "nvidia" && resp.status === 404 && model !== defaultModel) {
             const errTxtPrev = await resp.text();
@@ -1198,15 +1204,7 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
                   Authorization: `Bearer ${key}`
                 },
                 signal: controller.signal,
-                body: JSON.stringify({
-                  model,
-                  messages: [
-                    { role: "system", content: promptSistema },
-                    { role: "user", content: promptUsuario }
-                  ],
-                  temperature: 0.3,
-                  max_tokens: 4096
-                })
+                body: corpo()
               });
             } else {
               throw new Error(`${providerName} HTTP ${resp.status}: ${errTxtPrev.slice(0, 200)}`);
@@ -1221,7 +1219,13 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
           if (choice0?.finish_reason === "length") {
             console.warn(`[IA-WAR-ROOM] Aviso: modelo '${model}' atingiu limite de tokens (finish_reason=length). Tentando recuperação estrutural...`);
           }
-          rawContent = choice0?.message?.content || choice0?.message?.reasoning_content || "";
+          // reasoning_content é o rascunho do modelo, não a resposta: nunca usar no lugar dela.
+          rawContent = choice0?.message?.content || "";
+          if (!rawContent.trim()) {
+            throw new Error(choice0?.finish_reason === "length"
+              ? `o modelo '${model}' esgotou o limite de tokens raciocinando e não escreveu a resposta`
+              : `o modelo '${model}' devolveu resposta vazia`);
+          }
         }
       } finally {
         clearTimeout(timeoutId);
