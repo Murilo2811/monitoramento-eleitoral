@@ -1922,6 +1922,19 @@ async function configurarBriefingIA(alvo) {
         if (data.ok && data.analise) {
           cacheAnaliseIAGlobal[chavePost] = { analise: data.analise };
           drawer.innerHTML = renderizarConteudoDrawerPost(data.analise, false, data.analise.engine || labelMotor, redePost, data.aviso);
+        } else if (data.emAndamento) {
+          drawer.innerHTML = `
+            <div style="font-size:0.75rem; color:var(--text-muted); padding:0.85rem; background:rgba(59,130,246,0.08); border-radius:6px; border:1px solid rgba(59,130,246,0.25); line-height:1.4;">
+              <strong style="color:var(--tinta-azul, #3b82f6); display:flex; align-items:center; gap:0.4rem; margin-bottom:0.35rem;">
+                <span>⏳</span> Coleta em andamento nos servidores externos
+              </strong>
+              ${esc(data.error || "A raspagem de comentários foi iniciada externamente. Aguarde alguns instantes e tente novamente.")}
+              <div style="margin-top:0.75rem;">
+                <button type="button" class="btn-tentar-novamente-post" data-pid="${esc(pid)}" style="background:var(--bg-elevated, #1e293b); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:4px; padding:0.35rem 0.65rem; font-size:0.72rem; cursor:pointer; font-weight:600;">
+                  🔄 Tentar gerar análise agora
+                </button>
+              </div>
+            </div>`;
         } else {
           drawer.innerHTML = `
             <div style="font-size:0.75rem; color:var(--text-muted); padding:0.85rem; background:rgba(148,163,184,0.06); border-radius:6px; border:1px solid var(--border-subtle); line-height:1.4;">
@@ -1932,6 +1945,13 @@ async function configurarBriefingIA(alvo) {
       } catch (ePost) {
         drawer.innerHTML = `<div style="font-size:0.75rem; color:var(--status-danger); padding:0.5rem;">Erro de conexão ao analisar post.</div>`;
       }
+    }
+
+    const btnRetentar = ev.target.closest(".btn-tentar-novamente-post");
+    if (btnRetentar) {
+      const pidTarget = btnRetentar.dataset.pid;
+      const btnOrig = container.querySelector(`.btn-post-ia[data-pid="${pidTarget}"]`);
+      if (btnOrig) btnOrig.click();
     }
 
     const btnCopiarPost = ev.target.closest(".painel-ia-post-drawer .btn-copiar-resposta");

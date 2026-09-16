@@ -405,7 +405,8 @@ async function buscarComentariosApify(rede, post, sbUrl, headersSb) {
   const api = "https://api.apify.com/v2";
   let run = null;
   try {
-    const r = await fetch(`${api}/acts/${cfg.ator}/runs?token=${token}&waitForFinish=60&maxItems=${N_APIFY}&maxTotalChargeUsd=${teto}`, {
+    // Espera inicial de até 20s para dar tempo de raspar e ainda sobrar margem para a LLM
+    const r = await fetch(`${api}/acts/${cfg.ator}/runs?token=${token}&waitForFinish=20&maxItems=${N_APIFY}&maxTotalChargeUsd=${teto}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(cfg.entrada(post.url)),
@@ -413,15 +414,20 @@ async function buscarComentariosApify(rede, post, sbUrl, headersSb) {
     if (!r.ok) throw new Error(`o Apify recusou a busca (HTTP ${r.status})`);
     run = (await r.json()).data;
 
-    // Pior caso ~3 min (60s + 90s + 30s): o resto dos 300s da função fica para o modelo.
-    // Se a Vercel matar a função antes, o catch abaixo não roda e o gasto some do ledger.
-    const limite = Date.now() + 90_000;
-    while (run && (run.status === "READY" || run.status === "RUNNING")) {
-      if (Date.now() > limite) throw new Error("a busca passou de 3 minutos");
-      const c = await fetch(`${api}/actor-runs/${run.id}?token=${token}&waitForFinish=30`);
+    // Limite rígido de 25s totais de espera síncrona pelo coletor externo
+    const limiteApify = Date.now() + 25_000;
+    while (run && (run.status === "READY" || run.status === "RUNNING") && Date.now() < limiteApify) {
+      const c = await fetch(`${api}/actor-runs/${run.id}?token=${token}&waitForFinish=5`);
       if (c.ok) run = (await c.json()).data;
-      else await new Promise((ok) => setTimeout(ok, 5000));
+      else await new Promise((ok) => setTimeout(ok, 2000));
     }
+
+    if (run && (run.status === "READY" || run.status === "RUNNING")) {
+      const erroProgresso = new Error(`A coleta de comentários no ${NOMES_REDE[rede] || rede} foi iniciada e está em processamento externo (run ${run.id}). Aguarde cerca de 30 segundos para o coletor finalizar e clique novamente para gerar a análise.`);
+      erroProgresso.emAndamento = true;
+      throw erroProgresso;
+    }
+
     if (run?.status !== "SUCCEEDED") throw new Error(`a busca terminou com status ${run?.status ?? "desconhecido"}`);
 
     const d = await fetch(`${api}/datasets/${run.defaultDatasetId}/items?token=${token}&limit=${N_APIFY}`);
@@ -566,6 +572,8 @@ export default async function handler(req, res) {
     let modo = null;
     let analiseAnterior = null;
     let origem = null;
+    let controller = null;
+    let rawContent = "";
 
     try {
       const payload = req.body || {};
@@ -635,7 +643,7 @@ export default async function handler(req, res) {
         }
 
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 60000); // 60s timeout
+        const timeoutId = setTimeout(() => controller.abort(), 45000); // 45s timeout de segurança para Vercel
         let rawContent = "";
 
         try {
@@ -943,11 +951,22 @@ export default async function handler(req, res) {
             });
           }
 
-          // 2. Comentários DESTE post buscados há menos de 6h — por exemplo, o modelo
-          // falhou no clique anterior. Reaproveitar evita pagar o Apify de novo.
+          // 2. Comentários DESTE post buscados no banco:
+          // Se forcar=false e houver comentários anteriores deste post no banco, reaproveita
+          // imediatamente para responder em < 3 segundos sem custos de scraping nem risco de timeout.
           const desde = new Date(Date.now() - REUSO_HORAS * 3_600_000).toISOString();
           const respComm = await fetch(`${sbUrl}/rest/v1/comment_queue?select=text,comments!inner(post_id,url,collected_at)&comments.post_id=eq.${postId}&comments.collected_at=gte.${desde}&limit=${N_APIFY}`, { headers: headersSb });
-          const naFila = respComm.ok ? (await respComm.json()) ?? [] : [];
+          let naFila = respComm.ok ? (await respComm.json()) ?? [] : [];
+
+          // Se não encontrou comentários com menos de 6h e a requisição NÃO foi forçada,
+          // reaproveita comentários já gravados anteriormente para este post:
+          if (!naFila.length && !forcar) {
+            const respHist = await fetch(`${sbUrl}/rest/v1/comment_queue?select=text,comments!inner(post_id,url,collected_at)&comments.post_id=eq.${postId}&limit=${N_APIFY}`, { headers: headersSb });
+            if (respHist.ok) {
+              const arrHist = await respHist.json();
+              if (arrHist?.length) naFila = arrHist;
+            }
+          }
 
           if (naFila.length) {
             comentariosAmostra = naFila.map((c) => c.text).filter(Boolean);
@@ -963,7 +982,12 @@ export default async function handler(req, res) {
             try {
               coleta = await coletarComentariosDoPost(post, sbUrl, headersSb);
             } catch (eColeta) {
-              return res.status(200).json({ ok: false, chave: chaveCache, error: eColeta.message });
+              return res.status(200).json({
+                ok: false,
+                chave: chaveCache,
+                emAndamento: Boolean(eColeta.emAndamento),
+                error: eColeta.message
+              });
             }
             comentariosAmostra = coleta.comentarios.map((c) => c.texto);
             origem = {
@@ -1123,14 +1147,12 @@ ${comentariosAmostra.slice(0, 25).map((c) => `<comentario>${String(c ?? "").repl
 
 Gere o diagnóstico político e tático em formato JSON estrito.`;
 
-      // Chamada despachada conforme o provedor selecionado na sessão geral
-      let rawContent = "";
-      const controller = new AbortController();
-      // O modelo usa o que sobrar dos 300s da função (maxDuration no vercel.json), com 15s
-      // de folga para responder. Abortar aqui devolve erro explicado; ser morto pela Vercel
-      // devolve um 504 mudo.
-      const restanteMs = Math.max(10_000, 285_000 - (Date.now() - inicioReq));
-      const timeoutId = setTimeout(() => controller.abort(), restanteMs);
+      controller = new AbortController();
+      // O limite de execução na Vercel (plano Hobby/Fluid) é de 60s.
+      // Mantemos uma margem de segurança para abortar antes de 50s totais de requisição,
+      // garantindo que o servidor responda um erro JSON amigável e NUNCA tome 504 Gateway Timeout da Vercel.
+      const tempoRestanteVercel = Math.max(5_000, 50_000 - (Date.now() - inicioReq));
+      const timeoutId = setTimeout(() => controller.abort(), tempoRestanteVercel);
 
       try {
         if (provider === "gemini") {
@@ -1353,6 +1375,11 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
       const provider = (payload.provider || process.env.LLM_PROVIDER || "gemini").toLowerCase();
       const providerName = PROV_NAMES[provider] || provider.toUpperCase();
 
+      const foiAbortadoTimeout = err?.name === "AbortError" || Boolean(controller?.signal?.aborted);
+      const msgErroTratada = foiAbortadoTimeout
+        ? "o tempo limite de resposta do modelo de IA expirou (50s)"
+        : (err?.message || "erro interno");
+
       // Falha do modelo é AUSÊNCIA. O antigo "diagnóstico de contingência" era um
       // termômetro com percentuais fixos ("68% de apoio") entregue como análise — num
       // post sob ataque, seria dizer que a base está tranquila justo quando pode não
@@ -1365,7 +1392,7 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
           analise: anterior,
           chave: chaveCache,
           cached: true,
-          aviso: `Não foi possível consultar o modelo ${providerName} agora (${err.message}). `
+          aviso: `Não foi possível consultar o modelo ${providerName} agora (${msgErroTratada}). `
             + `Exibindo a última análise real, gerada em ${anterior.gerado_em}.`,
           engine: anterior.engine,
           gerado_em: anterior.gerado_em,
@@ -1374,7 +1401,8 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
       return res.status(502).json({
         ok: false,
         chave: chaveCache,
-        error: `Análise indisponível: o modelo ${providerName} não respondeu (${err.message}). `
+        timeout: foiAbortadoTimeout,
+        error: `Análise indisponível: o modelo ${providerName} não respondeu (${msgErroTratada}). `
           + "Nenhuma análise foi estimada no lugar.",
       });
     }
