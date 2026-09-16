@@ -550,6 +550,18 @@ async function runTests() {
       assert.ok(Array.isArray(res.body.analise.temas_em_alta));
       assert.ok(typeof res.body.analise.como_agir === "object");
     }
+
+    // 10.4: Fast-path direto (0ms) para JSON limpo
+    const jsonLimpo = '{"leitura":"Análise limpa e rápida","termometro":{"apoio":15,"criticas":2,"duvidas":1}}';
+    const extraidoFast = extrairJsonSeguro(jsonLimpo);
+    assert.equal(extraidoFast.leitura, "Análise limpa e rápida");
+    assert.equal(extraidoFast.termometro.apoio, 15);
+
+    // 10.5: Desempacotamento de string JSON com aspas externas
+    const jsonEscapado = JSON.stringify(jsonLimpo);
+    const extraidoEscapado = extrairJsonSeguro(jsonEscapado);
+    assert.equal(extraidoEscapado.leitura, "Análise limpa e rápida");
+    assert.equal(extraidoEscapado.termometro.apoio, 15);
   }
 
   console.log("✓ Todos os testes de api/analisar-comentarios-ia.js passaram com sucesso!");

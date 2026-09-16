@@ -73,37 +73,41 @@ const MODELOS_DESCONTINUADOS_NVIDIA = new Set([
 ]);
 
 /**
- * Extrai e normaliza um JSON de resposta da IA com alta resiliência:
- * 1. Suporta blocos Markdown (```json ... ``` ou ``` ... ```).
- * 2. Suporta textos conversacionais antes ou depois do objeto ({ ... }).
- * 3. Repara truncamento decorrente de limite de tokens (fecha aspas, arrays e objetos pendentes).
+ * Extrai e normaliza um JSON de resposta da IA com alto desempenho e resiliência:
+ * 1. Fast-path direto O(1) via JSON.parse (0ms) se a string já estiver delimitada por chaves.
+ * 2. Suporta desempacotamento de strings JSON escapadas (ex: quotes externas).
+ * 3. Localização rápida do primeiro '{' e último '}' sem splits redundantes.
+ * 4. Scanner linear O(N) de passagem única para fechamento e reparo de JSON truncado.
  */
 export function extrairJsonSeguro(raw) {
   if (!raw || typeof raw !== "string") return null;
-  let limpo = raw.trim();
+  const limpo = raw.trim();
+  const len = limpo.length;
+  if (len < 2) return null;
 
-  // Se veio entre aspas como string JSON escapada, tenta parsear a casca primeiro
-  try {
-    const d = JSON.parse(limpo);
-    if (d && typeof d === "object") return d;
-    if (typeof d === "string") {
-      const dentro = extrairJsonSeguro(d);
-      if (dentro && typeof dentro === "object") return dentro;
-    }
-  } catch (_) {}
-
-  // 1. Extração de bloco markdown se presente
-  if (limpo.includes("```json")) {
-    const parte = limpo.split("```json")[1];
-    limpo = parte.includes("```") ? parte.split("```")[0].trim() : parte.trim();
-  } else if (limpo.includes("```")) {
-    const parte = limpo.split("```")[1];
-    limpo = parte.includes("```") ? parte.split("```")[0].trim() : parte.trim();
+  // 1. Fast-path (0ms): string já começa e termina com chaves de objeto
+  if (limpo.charCodeAt(0) === 123 && limpo.charCodeAt(len - 1) === 125) {
+    try {
+      return JSON.parse(limpo);
+    } catch (_) {}
   }
 
-  // 2. Extração do primeiro { ao último }
+  // 2. Se a IA devolveu string JSON escapada ("{ ... }")
+  if (limpo.charCodeAt(0) === 34 && limpo.charCodeAt(len - 1) === 34) {
+    try {
+      const desempacotado = JSON.parse(limpo);
+      if (desempacotado && typeof desempacotado === "object") return desempacotado;
+      if (typeof desempacotado === "string") {
+        const dentro = extrairJsonSeguro(desempacotado);
+        if (dentro && typeof dentro === "object") return dentro;
+      }
+    } catch (_) {}
+  }
+
+  // 3. Localização rápida de bloco JSON entre '{' e '}'
   const primeiro = limpo.indexOf("{");
   const ultimo = limpo.lastIndexOf("}");
+
   if (primeiro !== -1 && ultimo > primeiro) {
     const recorte = limpo.slice(primeiro, ultimo + 1);
     try {
@@ -111,15 +115,9 @@ export function extrairJsonSeguro(raw) {
     } catch (_) {}
   }
 
-  // 3. Tentativa direta de parse
-  try {
-    return JSON.parse(limpo);
-  } catch (_) {}
-
-  // 4. Se o JSON foi cortado (ex: truncado por limite de tokens da API), balanceia delimitadores
+  // 4. Scanner linear O(N) de passagem única para reparo de truncamento
   if (primeiro !== -1) {
-    let sub = limpo.slice(primeiro);
-    sub = sub.replace(/,\s*$/, "").trim();
+    let sub = limpo.slice(primeiro).replace(/,\s*$/, "").trim();
 
     let emString = false;
     let escape = false;
@@ -182,32 +180,34 @@ export function extrairJsonSeguro(raw) {
 // aguenta (inv. 7).
 const FORMATO_ANALISE_POST = `A sua resposta DEVE ser estritamente um único objeto JSON (sem texto fora do JSON), com a estrutura:
 {
-  "leitura": "<o que estes comentários dizem, em uma frase>",
+  "leitura": "<o que estes comentários dizem, em uma frase concisa de até 20 palavras>",
   "termometro": {
     "apoio": <quantos comentários apoiam>,
     "criticas": <quantos criticam, cobram com hostilidade ou atacam>,
     "duvidas": <quantos perguntam ou são neutros>,
-    "tom_geral": "<tom predominante, em uma frase>",
+    "tom_geral": "<tom predominante em poucas palavras>",
     "indice_ironia": "<Baixo, Moderado ou Alto>"
   },
   "temas_em_alta": [
-    {"tema": "<tema>", "descricao": "<o que os comentários dizem sobre ele>", "volume": "<Alto, Médio ou Baixo>"}
+    {"tema": "<tema>", "descricao": "<resumo telegráfico de 1 frase>", "volume": "<Alto, Médio ou Baixo>"}
   ],
   "alertas_vulnerabilidade": [
-    {"titulo": "<alerta>", "gravidade": "<baixa, media ou alta>", "descricao": "<o sinal nos comentários>", "risco_eleitoral": "<impacto para a nossa candidatura>"}
+    {"titulo": "<alerta>", "gravidade": "<baixa, media ou alta>", "descricao": "<sinal curto>", "risco_eleitoral": "<impacto em 1 frase>"}
   ],
   "como_agir": {
     "respostas_recomendadas": [
-      {"contexto": "<quando usar>", "resposta_sugerida": "<texto curto>"}
+      {"contexto": "<quando usar>", "resposta_sugerida": "<resposta curta e direta de até 2 frases>"}
     ],
-    "pautas_proximos_posts": ["<pauta para publicação própria>"],
-    "orientacao_geral": "<diretriz em uma frase para o comitê de comunicação>"
+    "pautas_proximos_posts": ["<pauta direta em 1 frase>"],
+    "orientacao_geral": "<diretriz em 1 frase para o comitê de comunicação>"
   }
 }
 Regras:
+- Seja extremamente conciso e objetivo: máximo 1 a 2 frases por campo. Responda estritamente com o JSON completo sem introduções ou conclusões.
 - Cada comentário conta uma vez: "apoio" + "criticas" + "duvidas" = número de comentários recebidos.
-- No máximo 3 temas.
-- "alertas_vulnerabilidade" fica vazia se os comentários não mostram ataque coordenado, desinformação ou crise.
+- No máximo 2 temas em "temas_em_alta".
+- "alertas_vulnerabilidade" deve ser lista vazia [] se os comentários não mostram ataque coordenado, desinformação ou crise.
+- No máximo 2 itens em "pautas_proximos_posts".
 - Use só o post e os comentários recebidos. Nada de conhecimento externo sobre o candidato.
 - Nunca copie trechos literais dos comentários nem cite nome ou @ de quem comentou: resuma com as suas palavras.
 - Se os comentários não sustentam uma conclusão, diga que não sustentam.`;
@@ -1032,31 +1032,31 @@ O objetivo é identificar:
 3. Sinais regionais / bairros / cidades citadas.
 4. DIRETRIZ TÁTICA DE CONTRA-ATAQUE: Onde explorar flancos abertos, incoerências, promessas frágeis ou temas em que ele perde tração para a nossa candidatura contrapor.
 
+Regra essencial: Seja estritamente conciso e objetivo (máximo 1 a 2 frases por campo). Responda estritamente em JSON completo sem enrolação.
 A sua resposta DEVE ser estritamente um único objeto JSON (sem marcações fora do JSON), com a seguinte estrutura:
 {
   "termometro": {
     "apoio_pct": 55,
     "criticas_pct": 30,
     "duvidas_pct": 15,
-    "tom_geral": "Polarizado com alta taxa de questionamentos sobre alianças e coerência",
+    "tom_geral": "Polarizado com alta taxa de questionamentos sobre alianças",
     "indice_ironia": "Moderado"
   },
   "temas_em_alta": [
-    {"tema": "Nome do Tema 1", "descricao": "Resumo do que comentam", "volume": "Alto"},
-    {"tema": "Nome do Tema 2", "descricao": "Resumo", "volume": "Médio"}
+    {"tema": "Nome do Tema 1", "descricao": "Resumo telegráfico em 1 frase", "volume": "Alto"},
+    {"tema": "Nome do Tema 2", "descricao": "Resumo telegráfico em 1 frase", "volume": "Médio"}
   ],
   "sinais_regionais": ["Bairro/Cidade 1", "Bairro/Cidade 2"],
   "diretriz_tatica": {
-    "foco_principal": "Diretriz clara sobre como desarmar a narrativa do concorrente",
+    "foco_principal": "Diretriz clara em 1 frase",
     "recomendacoes": [
       "Ponto tático 1: tema em que a audiência dele reclama e nós podemos nos posicionar",
-      "Ponto tático 2: contraponto de proposta viável vs promessa populista",
-      "Ponto tático 3: ocupação de território onde ele está vulnerável"
+      "Ponto tático 2: contraponto de proposta viável vs promessa populista"
     ],
-    "contra_ataque_ou_oportunidade": "Identificação precisa de vulnerabilidade retórica ou territorial do rival para pautar o debate."
+    "contra_ataque_ou_oportunidade": "Vulnerabilidade retórica ou territorial do rival em 1 frase."
   },
   "alertas_vulnerabilidade": [
-    {"titulo": "Flanco Aberto do Adversário", "gravidade": "media", "descricao": "Detalhamento da vulnerabilidade", "risco_eleitoral": "Oportunidade de captura de eleitores indecisos"}
+    {"titulo": "Flanco Aberto do Adversário", "gravidade": "media", "descricao": "Detalhamento curto", "risco_eleitoral": "Oportunidade em 1 frase"}
   ],
   "como_agir": {
     "respostas_recomendadas": [],
@@ -1066,36 +1066,35 @@ A sua resposta DEVE ser estritamente um único objeto JSON (sem marcações fora
     ],
     "orientacao_geral": "Diretriz sintética para o comitê de comunicação."
   }
-}` : `Você é o Diretor Sênior de Estratégia Digital e Inteligência Política da campanha eleitoral.
+} ` : `Você é o Diretor Sênior de Estratégia Digital e Inteligência Política da campanha eleitoral.
 Sua missão é realizar uma análise semântica e política rigorosa dos conteúdos e comentários eleitorais da candidatura TITULAR (${nomeCandidato}).
 Você DEVE fornecer insights práticos para a Sala de Guerra (War Room) da campanha, indicando exatamente 'O Que Fazer' e diretrizes táticas de conteúdo.
 
+Regra essencial: Seja estritamente conciso e objetivo (máximo 1 a 2 frases por campo). Responda estritamente em JSON completo sem enrolação.
 A sua resposta DEVE ser estritamente um único objeto JSON (sem textos adicionais fora do JSON), com a seguinte estrutura:
 {
   "termometro": {
     "apoio_pct": 65,
     "criticas_pct": 20,
     "duvidas_pct": 15,
-    "tom_geral": "Favorável com polarização em tópicos de alianças e cobrança por cronograma",
+    "tom_geral": "Favorável com polarização em tópicos de alianças e cronograma",
     "indice_ironia": "Moderado"
   },
   "temas_em_alta": [
-    {"tema": "Nome do Tema 1", "descricao": "Breve resumo do que os eleitores comentam", "volume": "Alto"},
-    {"tema": "Nome do Tema 2", "descricao": "Breve resumo", "volume": "Médio"},
-    {"tema": "Nome do Tema 3", "descricao": "Breve resumo", "volume": "Médio"}
+    {"tema": "Nome do Tema 1", "descricao": "Breve resumo telegráfico em 1 frase", "volume": "Alto"},
+    {"tema": "Nome do Tema 2", "descricao": "Breve resumo telegráfico em 1 frase", "volume": "Médio"}
   ],
   "sinais_regionais": ["Zona Sul", "Zona Leste", "Centro"],
   "diretriz_tatica": {
     "foco_principal": "Diretriz tática clara de conteúdo e mobilização para o titular",
     "recomendacoes": [
       "Recomendação 1: como sanar as dúvidas mais frequentes da base",
-      "Recomendação 2: qual formato e tom priorizar nos próximos dias",
-      "Recomendação 3: como converter apoio digital em votos e voluntariado"
+      "Recomendação 2: qual formato e tom priorizar nos próximos dias"
     ],
-    "contra_ataque_ou_oportunidade": "Como se antecipar a narrativas da oposição detectadas nos comentários."
+    "contra_ataque_ou_oportunidade": "Como se antecipar a narrativas da oposição em 1 frase."
   },
   "alertas_vulnerabilidade": [
-    {"titulo": "Alerta de Dúvida Recorrente ou Ataque", "gravidade": "baixa", "descricao": "Explicação do risco", "risco_eleitoral": "Impacto na imagem da candidatura"}
+    {"titulo": "Alerta de Dúvida Recorrente ou Ataque", "gravidade": "baixa", "descricao": "Explicação do risco", "risco_eleitoral": "Impacto em 1 frase"}
   ],
   "como_agir": {
     "respostas_recomendadas": [
