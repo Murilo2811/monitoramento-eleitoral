@@ -2694,7 +2694,12 @@ function configurarAbasEMapa(alvo) {
           })
         });
 
-        const data = await res.json();
+        // 504 da Vercel vem em texto ("An error occurred..."), não JSON.
+        const data = await res.json().catch(() => ({
+          error: res.status === 504
+            ? "o modelo de IA passou do tempo máximo do servidor e nenhuma análise foi gerada. Tente de novo ou escolha um modelo sem raciocínio."
+            : `o servidor respondeu com erro (HTTP ${res.status}).`
+        }));
         if (data.ok && data.analise) {
           const analiseSalva = {
             ...data.analise,

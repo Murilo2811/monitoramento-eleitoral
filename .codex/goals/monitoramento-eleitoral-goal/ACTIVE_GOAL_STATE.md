@@ -2,7 +2,7 @@
 status: active
 owner_mode: goal
 objective: "grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0"
-updated_at: 2026-09-15T16:02:28-03:00
+updated_at: 2026-09-16T10:12:55-03:00
 adapter_id: monitoramento-eleitoral-goal
 ---
 
@@ -166,6 +166,8 @@ grave as nove mudanças no docs/SPEC.md e no CLAUDE.md e comece pela Fase 0
   <!-- loopx:todo todo_id=todo_a8737ce896d4 status=open task_class=advancement_task action_kind=write_code claimed_by=fase0-fundacao updated_at=2026-09-15T15:55:17-03:00 -->
 - [ ] [P1] Delimitar comentario de eleitor no prompt da IA e validar a saida contra o formato esperado (achado A3)
   <!-- loopx:todo todo_id=todo_d86ddf869f7f status=open task_class=advancement_task unblocks_todo_id=todo_6f8489e143f4 updated_at=2026-09-15T16:02:28-03:00 -->
+- [x] [P0] Analise por conta com IA: resposta 504/502 nao-JSON quebra o painel (index.html:2719 SyntaxError) e ai-service.js aborta em 12s; tratar tempo e resposta nao-JSON sem inventar numero (inv. 13)
+  <!-- loopx:todo todo_id=todo_56a63c2ebf6d status=done task_class=advancement_task action_kind=implement claimed_by=fase0-fundacao completion_continuation=active_goal target_key=api%2Fanalisar-comentarios-ia.js evidence=vercel.json%20fluid:true%20%2B%20maxDuration%20300%3B%20deepseek-reasoner%20vira%20deepseek-chat%20no%20endpoint%3B%20index.html%20trata%20resposta%20nao-JSON%20%28504%29%3B%20testes%20api%20passam completed_at=2026-09-16T10:12:55-03:00 updated_at=2026-09-16T10:12:55-03:00 completion_turn_key=local_completion_092392494f4c10f187a51f7387067831 -->
 
 ## Next Action
 

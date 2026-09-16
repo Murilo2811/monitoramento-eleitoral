@@ -1178,6 +1178,9 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
           const targetEndpoint = OPENAI_COMPAT_ENDPOINTS[provider] || OPENAI_COMPAT_ENDPOINTS.nvidia;
           // Modelos de raciocínio gastam max_tokens pensando antes de escrever a resposta:
           // com 4096 o JSON nunca chega. ponytail: detecção pelo nome, ampliar a lista se surgir outro.
+          // deepseek-reasoner é o mesmo modelo do deepseek-chat com raciocínio ligado: para
+          // resumir comentários o raciocínio não melhora nada e estoura os 300s da função.
+          if (provider === "deepseek" && model === "deepseek-reasoner") model = "deepseek-chat";
           const ehRaciocinio = /reason|r1\b|think|v4|kimi/i.test(model);
           const corpo = () => JSON.stringify({
             model,
