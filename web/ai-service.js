@@ -861,7 +861,10 @@ export function classificarTop5Heuristico(comentarios) {
     sentimento: item.sentimento,
     resumo: item.resumo,
     acao_recomendada: item.acao,
-    url: item.c.url || "#",
+    url: item.c.url || item.c.comments?.url || "#",
+    texto_original: item.c.text || "",
+    post_titulo: item.c.post_caption || item.c.comments?.posts?.caption || item.c.comments?.posts?.title || "Publicação Oficial",
+    data_comentario: item.c.enqueued_at || item.c.comments?.published_at || item.c.published_at || new Date().toISOString(),
   }));
 }
 
@@ -870,7 +873,9 @@ export async function analisarTop5Comentarios(comentarios, config) {
     throw new Error("nenhum comentário na fila para análise");
   }
 
-  const mapUrls = new Map(comentarios.map((c) => [String(c.comment_id || c.id), c.url || "#"]));
+  const mapComentarios = new Map(
+    comentarios.map((c) => [String(c.comment_id || c.id), c])
+  );
   const provider = config?.provider || "nvidia";
   const prov = AI_PROVIDERS[provider] || AI_PROVIDERS.nvidia;
   const model = config?.providerModels?.[provider] || config?.model || prov.defaultModel;
@@ -890,11 +895,17 @@ export async function analisarTop5Comentarios(comentarios, config) {
     const bruto = await Promise.race([chamadaPromise, timeoutPromise]);
     const ranking = interpretarRespostaTop5(bruto);
 
-    // Enriquece com links originais
-    const itensCompletos = ranking.map((item) => ({
-      ...item,
-      url: mapUrls.get(item.comment_id) || item.url || "#"
-    }));
+    // Enriquece com links e textos originais
+    const itensCompletos = ranking.map((item) => {
+      const orig = mapComentarios.get(String(item.comment_id)) || {};
+      return {
+        ...item,
+        url: orig.url || orig.comments?.url || item.url || "#",
+        texto_original: orig.text || "",
+        post_titulo: orig.post_caption || orig.comments?.posts?.caption || orig.comments?.posts?.title || "Publicação Oficial",
+        data_comentario: orig.enqueued_at || orig.comments?.published_at || orig.published_at || new Date().toISOString(),
+      };
+    });
 
     return {
       engine: `${prov.name} (${model})`,

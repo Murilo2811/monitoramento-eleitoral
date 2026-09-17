@@ -22,6 +22,7 @@ import {
   montarPromptRubrica,
   RUBRICA_VERSAO,
 } from "../_shared/rubrica.ts";
+import { verificarServiceRole } from "../_shared/auth.ts";
 
 // Teto por execução. Existe para o custo do modelo ser previsível e para a função
 // não estourar o tempo dela: o que sobrar é analisado no ciclo seguinte, e o que
@@ -100,7 +101,11 @@ async function analisarLinha(
   }
 }
 
-Deno.serve(async () => {
+Deno.serve(async (req) => {
+  if (!verificarServiceRole(req)) {
+    return Response.json({ error: "não autorizado" }, { status: 401 });
+  }
+
   const db = createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,

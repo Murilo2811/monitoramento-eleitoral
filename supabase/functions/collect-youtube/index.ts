@@ -28,6 +28,7 @@ import {
   type DbPost,
 } from "./logic.ts";
 import { estratificarPosts, hashAutor } from "../_shared/amostragem.ts";
+import { verificarServiceRole } from "../_shared/auth.ts";
 
 const SOURCE = "youtube_api";
 const API = "https://www.googleapis.com/youtube/v3";
@@ -337,7 +338,11 @@ async function coletarComentarios(
 
 // ---------------------------------------------------------------- entrada
 
-Deno.serve(async () => {
+Deno.serve(async (req) => {
+  if (!verificarServiceRole(req)) {
+    return Response.json({ error: "não autorizado" }, { status: 401 });
+  }
+
   const db = createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,

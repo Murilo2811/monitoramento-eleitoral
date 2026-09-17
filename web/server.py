@@ -146,40 +146,17 @@ process.stdin.on('data', (d) => {{ entrada += d; }}).on('end', async () => {{
             self._send_json(500, {"ok": False, "error": f"Falha na requisição de exclusão: {e}"})
 
     def _handle_validar_perfil_rede(self):
-        import subprocess
         try:
             content_length = int(self.headers.get('Content-Length', 0))
             raw_body = self.rfile.read(content_length) if content_length > 0 else b'{}'
-            payload = json.loads(raw_body.decode('utf-8')) if raw_body else {}
-
-            root_dir = os.path.dirname(DIRECTORY)
-            code = f"""
-import {{ validarPerfilRede }} from './api/validar-perfil-rede.js';
-const payload = {json.dumps(payload)};
-validarPerfilRede(payload).then(res => {{
-  console.log(JSON.stringify(res));
-  process.exit(res.ok ? 0 : 1);
-}}).catch(err => {{
-  console.log(JSON.stringify({{ ok: false, error: err.message }}));
-  process.exit(1);
-}});
-"""
-            proc = subprocess.run(['node', '--input-type=module', '-e', code], cwd=root_dir, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=65)
-            output_json = None
-            if proc.stdout:
-                try:
-                    output_json = json.loads(proc.stdout.strip().split('\n')[-1])
-                except Exception:
-                    pass
-            if not output_json:
-                output_json = {"ok": False, "error": proc.stderr or proc.stdout or "Falha na validação"}
-
-            status_code = 200 if output_json.get("ok") else 400
-            self._send_json(status_code, output_json)
-        except subprocess.TimeoutExpired:
-            self._send_json(504, {"ok": False, "error": "A validação do perfil excedeu o tempo limite de 65 segundos."})
+            req = {
+                "method": "POST",
+                "headers": {"authorization": self.headers.get('Authorization', '')},
+                "body": json.loads(raw_body.decode('utf-8') or '{}'),
+            }
+            self._exec_node_handler('./api/validar-perfil-rede.js', req, timeout=65, err_label="validação")
         except Exception as e:
-            self._send_json(500, {"ok": False, "error": str(e)})
+            self._send_json(500, {"ok": False, "error": f"Falha na requisição de validação: {e}"})
 
     # O servidor local nao reimplementa a analise: roda a MESMA rota do Vercel
     # (api/analisar-comentarios-ia.js). A copia em Python que existia aqui divergiu na

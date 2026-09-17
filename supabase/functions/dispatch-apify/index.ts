@@ -36,6 +36,7 @@ import {
   type Modo,
   type Rede,
 } from "./logica.ts";
+import { verificarServiceRole } from "../_shared/auth.ts";
 
 const APIFY = "https://api.apify.com/v2";
 
@@ -65,6 +66,10 @@ async function comPostRecente(db: SupabaseClient): Promise<Set<string>> {
 }
 
 Deno.serve(async (req) => {
+  if (!verificarServiceRole(req)) {
+    return Response.json({ error: "não autorizado" }, { status: 401 });
+  }
+
   const db = createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,

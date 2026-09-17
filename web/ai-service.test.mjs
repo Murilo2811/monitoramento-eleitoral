@@ -113,7 +113,7 @@ await assert.rejects(
 );
 
 // 12. Catálogo homologado de modelos e resiliência de fetchModels (CORS/rede)
-import { AI_PROVIDERS, carregarConfigIA, buscarModelosDoProvedor } from "./ai-service.js";
+import { AI_PROVIDERS, carregarConfigIA, buscarModelosDoProvedor, classificarTop5Heuristico } from "./ai-service.js";
 assert.ok(Array.isArray(AI_PROVIDERS.nvidia.models) && AI_PROVIDERS.nvidia.models.length > 0, "NVIDIA deve conter modelos recomendados");
 assert.equal(AI_PROVIDERS.nvidia.defaultModel, "moonshotai/kimi-k3", "NVIDIA deve ter moonshotai/kimi-k3 como defaultModel");
 assert.ok(AI_PROVIDERS.nvidia.models.some(m => m.id === "moonshotai/kimi-k3"), "NVIDIA deve conter moonshotai/kimi-k3 no catálogo");
@@ -134,4 +134,18 @@ assert.equal(configPadrao.model, "moonshotai/kimi-k3", "modelo padrão deve ser 
 const modelosComChaveServidor = await buscarModelosDoProvedor("nvidia");
 assert.ok(modelosComChaveServidor.length > 0, "deve retornar modelos mesmo sem passar chave explicita quando ha chave no servidor");
 
-console.log("ai-service: 12 verificações ok");
+// 13. Verificação do Top 5: preservação de comentário original, post de origem e link
+const filaMock = [
+  { id: "c1", comment_id: "c1", text: "Você é mentiroso e corrupto!", url: "https://youtube.com/watch?v=123&lc=c1", post_caption: "Vídeo Debate SP" },
+  { id: "c2", comment_id: "c2", text: "Qual seu projeto de lei para a saúde pública em SP?", url: "https://youtube.com/watch?v=123&lc=c2", post_caption: "Vídeo Saúde" },
+  { id: "c3", comment_id: "c3", text: "Aqui na zona leste de São Paulo estamos precisando de asfalto", url: "https://youtube.com/watch?v=123&lc=c3", post_caption: "Vídeo Bairros" },
+];
+const resultadoTop5 = classificarTop5Heuristico(filaMock);
+assert.equal(resultadoTop5.length, 3);
+assert.equal(resultadoTop5[0].texto_original, "Você é mentiroso e corrupto!");
+assert.equal(resultadoTop5[0].post_titulo, "Vídeo Debate SP");
+assert.equal(resultadoTop5[0].url, "https://youtube.com/watch?v=123&lc=c1");
+assert.equal(resultadoTop5[1].texto_original, "Qual seu projeto de lei para a saúde pública em SP?");
+
+console.log("ai-service: 13 verificações ok");
+

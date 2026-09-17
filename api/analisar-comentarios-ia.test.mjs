@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import handler, { montarPromptAtaqueAdversario, selecionarComentarios, extrairJsonSeguro } from "./analisar-comentarios-ia.js";
+import handler, { montarPromptAtaqueAdversario, selecionarComentarios, extrairJsonSeguro, sanitizarAnaliseObj } from "./analisar-comentarios-ia.js";
 
 const SAL_TESTE = "sal-de-teste-com-mais-de-16";
 
@@ -605,6 +605,74 @@ async function runTests() {
       assert.equal(res.statusCode, 502);
       assert.equal(res.body.ok, false);
       assert.match(res.body.error, /devolveu resposta vazia/i);
+    }
+
+    // 11. Auditoria 17/09 - A3: Sanitização estrita do output do modelo
+    {
+      const sujo = {
+        campo_malicioso: "deve_ser_ignorado",
+        termometro: {
+          apoio: 15,
+          criticas: 5,
+          duvidas: 2,
+          tom_geral: "Crítico " + "a".repeat(500),
+          campo_injetado: "drop database"
+        },
+        temas_em_alta: [
+          { tema: "Saúde", descricao: "Falta médico", volume: "Alto", extra_injection: true }
+        ],
+        como_agir: {
+          respostas_recomendadas: [
+            { contexto: "Cobrança", resposta_sugerida: "Estamos ampliando os postos." }
+          ],
+          pautas_proximos_posts: ["Nova UBS"],
+          orientacao_geral: "Focar em propostas."
+        }
+      };
+
+      // Caso 11.1: Post próprio - sanitiza, descarta campos desconhecidos e inclui aviso
+      const limpoProprio = sanitizarAnaliseObj(sujo, { ehAdversario: false });
+      assert.equal(limpoProprio.campo_malicioso, undefined);
+      assert.equal(limpoProprio.termometro.campo_injetado, undefined);
+      assert.ok(limpoProprio.termometro.tom_geral.length <= 300);
+      assert.equal(limpoProprio.como_agir.respostas_recomendadas[0].aviso, "Gerada a partir de comentários públicos — revise antes de publicar.");
+
+      // Caso 11.2: Post de adversário - esvazia respostas_recomendadas
+      const limpoAdversario = sanitizarAnaliseObj(sujo, { ehAdversario: true });
+      assert.deepEqual(limpoAdversario.como_agir.respostas_recomendadas, []);
+    }
+
+    // 12. Auditoria 17/09 - B2: Provedor e modelo seguros
+    {
+      // Provedor que é propriedade herdada de Object (ex: 'toString') cai com segurança para nvidia sem exceção
+      const rede = simularRede([
+        ...rotasPostAdversario(["Comentário teste"]),
+        ["integrate.api.nvidia.com", {
+          body: { choices: [{ message: { content: JSON.stringify(ANALISE_VALIDA) } }] }
+        }]
+      ]);
+      const res = createMockRes();
+      await handler({
+        method: "POST",
+        headers: { authorization: "Bearer token-teste" },
+        body: { postId: "post-rival-1", forcar: true, provider: "toString", userKey: "nvapi-teste" }
+      }, res);
+      assert.equal(res.statusCode, 200);
+
+      // Gemini com caracteres especiais no modelo é devidamente codificado (encodeURIComponent)
+      const redeGemini = simularRede([
+        ...rotasPostAdversario(["Comentário teste"]),
+        ["models/gemini%2Fcustom%3Atest:generateContent", {
+          body: { candidates: [{ content: { parts: [{ text: JSON.stringify(ANALISE_VALIDA) }] } }] }
+        }]
+      ]);
+      const resGemini = createMockRes();
+      await handler({
+        method: "POST",
+        headers: { authorization: "Bearer token-teste" },
+        body: { postId: "post-rival-1", forcar: true, provider: "gemini", model: "gemini/custom:test", userKey: "gemini-key" }
+      }, resGemini);
+      assert.equal(resGemini.statusCode, 200);
     }
   }
 

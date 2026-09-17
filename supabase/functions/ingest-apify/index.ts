@@ -30,6 +30,7 @@
 
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { detectRemovals, deveRemedir, hourBucket, type DbPost } from "../_shared/coleta.ts";
+import { timingSafeEqual } from "../_shared/auth.ts";
 import {
   custoDoRun,
   normalizarDataset,
@@ -214,7 +215,8 @@ Deno.serve(async (req) => {
   );
 
   const segredo = Deno.env.get("APIFY_WEBHOOK_SECRET");
-  if (!segredo || req.headers.get("x-ingest-secret") !== segredo) {
+  const provided = req.headers.get("x-ingest-secret") ?? "";
+  if (!segredo || !timingSafeEqual(provided, segredo)) {
     // Endpoint público por necessidade (webhook não faz login). O segredo é o
     // que impede qualquer um de injetar medição forjada no banco.
     return Response.json({ error: "não autorizado" }, { status: 401 });

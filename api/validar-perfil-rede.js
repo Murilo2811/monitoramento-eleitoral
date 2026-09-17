@@ -119,6 +119,16 @@ export async function validarPerfilRede({ network, handle, accountId = null }) {
     };
   }
 
+  const UUID_SAFE_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (accountId && !UUID_SAFE_REGEX.test(String(accountId).trim())) {
+    return {
+      ok: false,
+      error: "Identificador de conta (accountId) inválido.",
+      network: rede,
+      handle: handleLimpo
+    };
+  }
+
   let followers = null;
   let postsCount = null;
   let avatarUrl = null;
@@ -179,6 +189,19 @@ export async function validarPerfilRede({ network, handle, accountId = null }) {
         };
       }
 
+      // M12: Checagem preventiva de teto de orçamento antes de acionar ator pago
+      try {
+        const respBudget = await sbRest("rpc/budget_stage", { method: "POST" });
+        if (respBudget && respBudget !== "ok") {
+          return {
+            ok: false,
+            error: "Orçamento mensal atingiu o teto de segurança. Validação externa pausada.",
+            network: rede,
+            handle: handleLimpo
+          };
+        }
+      } catch (_) {}
+
       // Executa Apify instagram-scraper em modo details para o handle específico
       const runRes = await fetch(`https://api.apify.com/v2/acts/apify~instagram-scraper/runs?token=${APIFY_TOKEN}`, {
         method: "POST",
@@ -192,7 +215,8 @@ export async function validarPerfilRede({ network, handle, accountId = null }) {
 
       if (!runRes.ok) {
         const errTxt = await runRes.text();
-        return { ok: false, error: `Falha ao consultar Instagram via Apify: ${errTxt}` };
+        console.error(`[VALIDACAO] Falha ao consultar Instagram via Apify: ${errTxt}`);
+        return { ok: false, error: "Falha na comunicação com o serviço de validação do Instagram." };
       }
 
       const runData = (await runRes.json()).data;
@@ -228,6 +252,12 @@ export async function validarPerfilRede({ network, handle, accountId = null }) {
       avatarUrl = item.profilePicUrlHD ?? item.profilePicUrl ?? autor.profilePicUrl ?? null;
       displayName = item.fullName ?? item.name ?? autor.name ?? handleLimpo;
 
+      // Registra gasto no controle financeiro
+      try {
+        const custo = Number(runData?.usageTotalUsd) || 0.005;
+        await sbRest("rpc/registrar_gasto", { method: "POST", body: { p_valor: custo } });
+      } catch (_) {}
+
     } else if (rede === "tiktok") {
       if (!APIFY_TOKEN || APIFY_TOKEN.includes("seu_apify_token")) {
         return {
@@ -237,6 +267,19 @@ export async function validarPerfilRede({ network, handle, accountId = null }) {
           handle: handleLimpo
         };
       }
+
+      // M12: Checagem preventiva de teto de orçamento
+      try {
+        const respBudget = await sbRest("rpc/budget_stage", { method: "POST" });
+        if (respBudget && respBudget !== "ok") {
+          return {
+            ok: false,
+            error: "Orçamento mensal atingiu o teto de segurança. Validação externa pausada.",
+            network: rede,
+            handle: handleLimpo
+          };
+        }
+      } catch (_) {}
 
       const runRes = await fetch(`https://api.apify.com/v2/acts/clockworks~tiktok-scraper/runs?token=${APIFY_TOKEN}`, {
         method: "POST",
@@ -248,7 +291,9 @@ export async function validarPerfilRede({ network, handle, accountId = null }) {
       });
 
       if (!runRes.ok) {
-        return { ok: false, error: `Falha ao consultar TikTok via Apify: ${await runRes.text()}` };
+        const errTxt = await runRes.text();
+        console.error(`[VALIDACAO] Falha ao consultar TikTok via Apify: ${errTxt}`);
+        return { ok: false, error: "Falha na comunicação com o serviço de validação do TikTok." };
       }
 
       const runData = (await runRes.json()).data;
@@ -280,6 +325,12 @@ export async function validarPerfilRede({ network, handle, accountId = null }) {
       avatarUrl = autor.avatarMedium ?? autor.avatar ?? null;
       displayName = autor.nickName ?? autor.name ?? handleLimpo;
 
+      // Registra gasto no controle financeiro
+      try {
+        const custo = Number(runData?.usageTotalUsd) || 0.005;
+        await sbRest("rpc/registrar_gasto", { method: "POST", body: { p_valor: custo } });
+      } catch (_) {}
+
     } else if (rede === "x") {
       if (!APIFY_TOKEN || APIFY_TOKEN.includes("seu_apify_token")) {
         return {
@@ -289,6 +340,19 @@ export async function validarPerfilRede({ network, handle, accountId = null }) {
           handle: handleLimpo
         };
       }
+
+      // M12: Checagem preventiva de teto de orçamento
+      try {
+        const respBudget = await sbRest("rpc/budget_stage", { method: "POST" });
+        if (respBudget && respBudget !== "ok") {
+          return {
+            ok: false,
+            error: "Orçamento mensal atingiu o teto de segurança. Validação externa pausada.",
+            network: rede,
+            handle: handleLimpo
+          };
+        }
+      } catch (_) {}
 
       const runRes = await fetch(`https://api.apify.com/v2/acts/apidojo~tweet-scraper/runs?token=${APIFY_TOKEN}`, {
         method: "POST",
@@ -301,7 +365,9 @@ export async function validarPerfilRede({ network, handle, accountId = null }) {
       });
 
       if (!runRes.ok) {
-        return { ok: false, error: `Falha ao consultar X via Apify: ${await runRes.text()}` };
+        const errTxt = await runRes.text();
+        console.error(`[VALIDACAO] Falha ao consultar X via Apify: ${errTxt}`);
+        return { ok: false, error: "Falha na comunicação com o serviço de validação do X." };
       }
 
       const runData = (await runRes.json()).data;
@@ -324,7 +390,7 @@ export async function validarPerfilRede({ network, handle, accountId = null }) {
       const item = items?.[0];
 
       if (!item) {
-        return { ok: false, error: `Perfil X/Twitter '@${handleLimpo}' não encontrado.` };
+        return { ok: false, error: `Perfil no X '@${handleLimpo}' não encontrado.` };
       }
 
       const autor = item.author ?? item.user ?? {};
@@ -332,6 +398,12 @@ export async function validarPerfilRede({ network, handle, accountId = null }) {
       postsCount = Number(autor.statusesCount ?? autor.statuses_count) || 0;
       avatarUrl = autor.profilePicture ?? autor.profile_image_url_https ?? null;
       displayName = autor.name ?? autor.userName ?? handleLimpo;
+
+      // Registra gasto no controle financeiro
+      try {
+        const custo = Number(runData?.usageTotalUsd) || 0.005;
+        await sbRest("rpc/registrar_gasto", { method: "POST", body: { p_valor: custo } });
+      } catch (_) {}
     } else {
       return { ok: false, error: `Rede '${rede}' não suportada para validação em tempo real.`, network: rede, handle: handleLimpo };
     }
@@ -339,7 +411,7 @@ export async function validarPerfilRede({ network, handle, accountId = null }) {
     // Atualiza foto se encontrada e vinculada à conta existente (sem gravar em account_metrics)
     if (accountId && avatarUrl) {
       try {
-        await sbRest(`monitored_accounts?id=eq.${accountId}`, {
+        await sbRest(`monitored_accounts?id=eq.${encodeURIComponent(accountId)}`, {
           method: "PATCH",
           body: { avatar_url: avatarUrl },
         });
@@ -389,8 +461,8 @@ export default async function handler(req, res) {
 
   const payload = req.body || {};
 
-  // Contas de demonstração / somente leitura não podem gravar ou alterar contas existentes
-  if (isReadOnlyEmail(auth.user?.email) && payload.accountId) {
+  // Contas de demonstração / somente leitura não podem validar perfil nem disparar scraping (N2)
+  if (isReadOnlyEmail(auth.user?.email)) {
     return res.status(403).json({ ok: false, error: ERRO_READONLY_MSG });
   }
   const resultado = await validarPerfilRede(payload);

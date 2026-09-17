@@ -19,6 +19,13 @@ async function runTests() {
   // Teste 3: Normalização de handle
   const rHandle = await validarPerfilRede({ network: "invalida", handle: "  @MeuHandle_Teste  " });
   assert.equal(rHandle.handle, "meuhandle_teste");
+
+  // Teste 3.1 (N5): Rejeição de accountId inválido (tentativa de injeção)
+  const rIdInvalido = await validarPerfilRede({ network: "youtube", handle: "teste", accountId: "id-invalido-com-injecao);--" });
+  assert.equal(rIdInvalido.ok, false);
+  assert.match(rIdInvalido.error, /inválido/i);
+  console.log("✓ Teste 3.1: Rejeição correta de accountId malformado (N5).");
+
   // Teste 4: Rejeição de requisição sem token Bearer no handler
   let statusRetornado = null;
   let jsonRetornado = null;

@@ -15,6 +15,7 @@
 // alerta nenhum, porque cria confiança falsa em quem opera.
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { verificarServiceRole } from "../_shared/auth.ts";
 
 interface Alerta {
   id: string;
@@ -45,7 +46,11 @@ async function enviar(assunto: string, corpo: string): Promise<void> {
   if (!res.ok) throw new Error(`resend ${res.status}: ${(await res.text()).slice(0, 300)}`);
 }
 
-Deno.serve(async () => {
+Deno.serve(async (req) => {
+  if (!verificarServiceRole(req)) {
+    return Response.json({ error: "não autorizado" }, { status: 401 });
+  }
+
   const db = createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,

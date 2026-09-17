@@ -1145,6 +1145,10 @@ function ligarEventos() {
   });
 
   document.getElementById("btn-excluir-titular")?.addEventListener("click", () => {
+    if (typeof window !== "undefined" && window.isReadOnlyUser) {
+      alert("Exclusão ou alteração do titular bloqueada no modo demonstração (somente leitura).");
+      return;
+    }
     abrirModalExcluirTitular();
   });
 
@@ -1191,6 +1195,11 @@ function ligarEventos() {
   document.getElementById("form-campanha")?.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const msg = document.getElementById("msg-campanha");
+    if (typeof window !== "undefined" && window.isReadOnlyUser) {
+      msg.className = "form-msg erro";
+      msg.textContent = "Alterações nos dados da campanha estão bloqueadas no modo demonstração (somente leitura).";
+      return;
+    }
     const f = Object.fromEntries(new FormData(ev.target));
 
     const nome = f.candidato.trim();
@@ -1246,6 +1255,10 @@ function ligarEventos() {
 
   for (const b of document.querySelectorAll("button[data-id]")) {
     b.addEventListener("click", async () => {
+      if (typeof window !== "undefined" && window.isReadOnlyUser) {
+        alert("Modificação de status bloqueada no modo demonstração (somente leitura).");
+        return;
+      }
       await db.from("monitored_accounts")
         .update({ active: b.dataset.ativo !== "true" }).eq("id", b.dataset.id);
       await recarregar();
@@ -1321,12 +1334,20 @@ function ligarEventos() {
   }
   for (const b of document.querySelectorAll("button[data-desarquivar]")) {
     b.addEventListener("click", async () => {
+      if (typeof window !== "undefined" && window.isReadOnlyUser) {
+        alert("Desarquivamento bloqueado no modo demonstração (somente leitura).");
+        return;
+      }
       await db.from("monitored_accounts").update({ arquivado_em: null, active: true }).eq("id", b.dataset.desarquivar);
       await recarregar();
     });
   }
   for (const b of document.querySelectorAll("button[data-desarquivar-candidato]")) {
     b.addEventListener("click", async () => {
+      if (typeof window !== "undefined" && window.isReadOnlyUser) {
+        alert("Desarquivamento bloqueado no modo demonstração (somente leitura).");
+        return;
+      }
       const chave = b.dataset.desarquivarCandidato;
       const cand = agruparPorCandidato(arquivadas()).find(c => c.chave === chave);
       if (!cand) return;
@@ -1354,6 +1375,10 @@ function redesenharListas() {
 
 // ---------------------------------------------------------------- editar conta
 async function salvarEdicao(id) {
+  if (typeof window !== "undefined" && window.isReadOnlyUser) {
+    alert("Edição bloqueada no modo demonstração (somente leitura).");
+    return;
+  }
   const conta = contas.find((c) => c.id === id);
   const msg = document.getElementById(`msg-edicao-${id}`);
   if (!conta) return;
@@ -1415,6 +1440,10 @@ async function salvarEdicao(id) {
 // coleta é história e arquiva (inv. 1 e 9). A tela decide pelo volume; o banco
 // garante pela policy de delete, que recusa qualquer conta com medição.
 async function removerConta(id) {
+  if (typeof window !== "undefined" && window.isReadOnlyUser) {
+    alert("Remoção ou arquivamento bloqueado no modo demonstração (somente leitura).");
+    return;
+  }
   const conta = contas.find((c) => c.id === id);
   if (!conta) return;
   const quem = conta.display_name || conta.handle;
@@ -1451,6 +1480,10 @@ async function removerConta(id) {
 // recusa: sem isso a mesma pergunta voltaria a cada sincronização, e pergunta
 // repetida ensina o operador a clicar sem ler.
 async function resolverDivergencia(id, campo, aceitar) {
+  if (typeof window !== "undefined" && window.isReadOnlyUser) {
+    alert("Decisão de divergência bloqueada no modo demonstração (somente leitura).");
+    return;
+  }
   const conta = contas.find((c) => c.id === id);
   if (!conta) return;
   const snap = conta.tse_snapshot ?? {};
@@ -1477,6 +1510,13 @@ async function resolverDivergencia(id, campo, aceitar) {
 async function cadastrarConta(ev, idMsg, fixos) {
   ev.preventDefault();
   const msg = document.getElementById(idMsg);
+  if (typeof window !== "undefined" && window.isReadOnlyUser) {
+    if (msg) {
+      msg.className = "form-msg erro";
+      msg.textContent = "Cadastro de novas contas bloqueado no modo demonstração (somente leitura).";
+    }
+    return;
+  }
   const f = Object.fromEntries(new FormData(ev.target));
 
   const linha = {

@@ -168,6 +168,101 @@ export function extrairJsonSeguro(raw) {
   return null;
 }
 
+/**
+ * Sanitiza rigorosamente a saída do modelo de IA garantindo que apenas campos
+ * permitidos pela especificação FORMATO_ANALISE_POST sejam preservados,
+ * com corte de tamanho de strings e proteção contra poluição de propriedades
+ * ou persistência de prompt injections em post_analise_ia e account_tactical_guidance.
+ */
+export function sanitizarAnaliseObj(raw, { ehAdversario = false } = {}) {
+  if (!raw || typeof raw !== "object") return null;
+
+  const str = (val, maxLen) => (typeof val === "string" ? val.slice(0, maxLen).trim() : "");
+  const num = (val) => {
+    const n = Number(val);
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  const termometroIn = (raw.termometro && typeof raw.termometro === "object") ? raw.termometro : {};
+  const termometro = {
+    apoio_pct: num(termometroIn.apoio_pct ?? termometroIn.apoio),
+    criticas_pct: num(termometroIn.criticas_pct ?? termometroIn.criticas),
+    duvidas_pct: num(termometroIn.duvidas_pct ?? termometroIn.duvidas),
+    apoio: num(termometroIn.apoio),
+    criticas: num(termometroIn.criticas),
+    duvidas: num(termometroIn.duvidas),
+    tom_geral: str(termometroIn.tom_geral, 300) || "Tom misto identificado nos comentários",
+    indice_ironia: str(termometroIn.indice_ironia, 100) || "Baixo"
+  };
+
+  const temas_em_alta = Array.isArray(raw.temas_em_alta)
+    ? raw.temas_em_alta.slice(0, 10).map((t) => ({
+        tema: str(t?.tema, 100),
+        descricao: str(t?.descricao, 300),
+        volume: str(t?.volume, 50) || "Médio"
+      })).filter((t) => t.tema)
+    : [];
+
+  const sinais_regionais = Array.isArray(raw.sinais_regionais)
+    ? raw.sinais_regionais.slice(0, 10).map((s) => str(s, 100)).filter(Boolean)
+    : [];
+
+  const dirIn = (raw.diretriz_tatica && typeof raw.diretriz_tatica === "object") ? raw.diretriz_tatica : {};
+  const diretriz_tatica = {
+    foco_principal: str(dirIn.foco_principal, 500),
+    recomendacoes: Array.isArray(dirIn.recomendacoes)
+      ? dirIn.recomendacoes.slice(0, 10).map((r) => str(r, 300)).filter(Boolean)
+      : [],
+    contra_ataque_ou_oportunidade: str(dirIn.contra_ataque_ou_oportunidade, 500)
+  };
+
+  const alertas_vulnerabilidade = Array.isArray(raw.alertas_vulnerabilidade)
+    ? raw.alertas_vulnerabilidade.slice(0, 10).map((a) => ({
+        titulo: str(a?.titulo, 150),
+        gravidade: str(a?.gravidade, 50) || "baixa",
+        descricao: str(a?.descricao, 500),
+        risco_eleitoral: str(a?.risco_eleitoral, 300)
+      })).filter((a) => a.titulo)
+    : [];
+
+  const agirIn = (raw.como_agir && typeof raw.como_agir === "object") ? raw.como_agir : {};
+  const AVISO_RESPOSTA = "Gerada a partir de comentários públicos — revise antes de publicar.";
+
+  let respostas_recomendadas = [];
+  if (!ehAdversario && Array.isArray(agirIn.respostas_recomendadas)) {
+    respostas_recomendadas = agirIn.respostas_recomendadas.slice(0, 5).map((r) => ({
+      contexto: str(r?.contexto, 200),
+      resposta_sugerida: str(r?.resposta_sugerida, 600),
+      aviso: AVISO_RESPOSTA
+    })).filter((r) => r.resposta_sugerida);
+  }
+
+  const pautas_proximos_posts = Array.isArray(agirIn.pautas_proximos_posts)
+    ? agirIn.pautas_proximos_posts.slice(0, 10).map((p) => str(p, 300)).filter(Boolean)
+    : [];
+
+  const orientacao_geral = str(agirIn.orientacao_geral, 500) || "Acompanhar a evolução dos comentários.";
+
+  const limpo = {
+    termometro,
+    temas_em_alta,
+    sinais_regionais,
+    diretriz_tatica,
+    alertas_vulnerabilidade,
+    como_agir: {
+      respostas_recomendadas,
+      pautas_proximos_posts,
+      orientacao_geral
+    }
+  };
+
+  if (raw.leitura) {
+    limpo.leitura = str(raw.leitura, 500);
+  }
+
+  return limpo;
+}
+
 // ---------------------------------------------------------------- análise por post
 //
 // O botão "Análise tática & como agir" responde uma pergunta só: o que os
@@ -648,7 +743,7 @@ export default async function handler(req, res) {
 
         try {
           if (provider === "gemini") {
-            const urlGemini = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+            const urlGemini = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
             const resp = await fetch(urlGemini, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -687,7 +782,9 @@ export default async function handler(req, res) {
             const jsonA = await resp.json();
             rawContent = jsonA.content?.map((c) => c.text || "").join("") || "";
           } else {
-            const targetEndpoint = OPENAI_COMPAT_ENDPOINTS[provider] || OPENAI_COMPAT_ENDPOINTS.nvidia;
+            const targetEndpoint = Object.hasOwn(OPENAI_COMPAT_ENDPOINTS, provider)
+              ? OPENAI_COMPAT_ENDPOINTS[provider]
+              : OPENAI_COMPAT_ENDPOINTS.nvidia;
             let resp = await fetch(targetEndpoint, {
               method: "POST",
               headers: {
@@ -1239,7 +1336,7 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
 
       try {
         if (provider === "gemini") {
-          const urlGemini = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+          const urlGemini = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
           const resp = await fetch(urlGemini, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1280,7 +1377,9 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
           rawContent = jsonA.content?.map((c) => c.text || "").join("") || "";
         } else {
           // OpenAI e compatíveis (NVIDIA, OpenRouter, Groq, DeepSeek, Kimi)
-          const targetEndpoint = OPENAI_COMPAT_ENDPOINTS[provider] || OPENAI_COMPAT_ENDPOINTS.nvidia;
+          const targetEndpoint = Object.hasOwn(OPENAI_COMPAT_ENDPOINTS, provider)
+            ? OPENAI_COMPAT_ENDPOINTS[provider]
+            : OPENAI_COMPAT_ENDPOINTS.nvidia;
           // Modelos de raciocínio gastam max_tokens pensando antes de escrever a resposta:
           // com 4096 o JSON nunca chega. ponytail: detecção pelo nome, ampliar a lista se surgir outro.
           // deepseek-reasoner é o mesmo modelo do deepseek-chat com raciocínio ligado: para
@@ -1351,28 +1450,8 @@ Gere o diagnóstico político e tático em formato JSON estrito.`;
         throw new Error(`Resposta da IA não veio em JSON válido: ${rawContent.slice(0, 150)}`);
       }
 
-      // Normalização defensiva: garante presença de chaves vitais sem quebrar a interface
-      analiseObj.termometro = {
-        apoio: Number(analiseObj.termometro?.apoio) || 0,
-        criticas: Number(analiseObj.termometro?.criticas) || 0,
-        duvidas: Number(analiseObj.termometro?.duvidas) || 0,
-        tom_geral: analiseObj.termometro?.tom_geral || "Tom misto identificado nos comentários",
-        indice_ironia: analiseObj.termometro?.indice_ironia || "Baixo",
-        ...(typeof analiseObj.termometro === "object" ? analiseObj.termometro : {})
-      };
-      // Assegurar tipos numéricos para contagens
-      analiseObj.termometro.apoio = Number(analiseObj.termometro.apoio) || 0;
-      analiseObj.termometro.criticas = Number(analiseObj.termometro.criticas) || 0;
-      analiseObj.termometro.duvidas = Number(analiseObj.termometro.duvidas) || 0;
-      if (!Array.isArray(analiseObj.temas_em_alta)) analiseObj.temas_em_alta = [];
-      if (!Array.isArray(analiseObj.alertas_vulnerabilidade)) analiseObj.alertas_vulnerabilidade = [];
-      if (!analiseObj.como_agir || typeof analiseObj.como_agir !== "object") {
-        analiseObj.como_agir = {
-          respostas_recomendadas: [],
-          pautas_proximos_posts: [],
-          orientacao_geral: "Acompanhar a evolução dos comentários."
-        };
-      }
+      // Sanitização estrita: descarta chaves desconhecidas do modelo, corta strings e aplica aviso em respostas
+      analiseObj = sanitizarAnaliseObj(analiseObj, { ehAdversario });
 
       const agora = new Date();
       const horaFormatada = agora.toLocaleDateString("pt-BR") + " às " + agora.toLocaleTimeString("pt-BR");

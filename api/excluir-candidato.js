@@ -166,6 +166,12 @@ export async function processarExclusaoCandidato({ candidateName, accountIds, ac
     return { ok: false, status: 400, error: "Nenhuma conta encontrada para o candidato especificado." };
   }
 
+  const ID_SAFE_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
+  idsParaProcessar = idsParaProcessar.filter(id => typeof id === "string" && ID_SAFE_REGEX.test(id.trim()));
+  if (idsParaProcessar.length === 0) {
+    return { ok: false, status: 400, error: "Nenhum identificador válido de conta fornecido para processamento." };
+  }
+
   const inAccountsFilter = idsParaProcessar.join(",");
 
   if (action === "archive") {
@@ -193,7 +199,9 @@ export async function processarExclusaoCandidato({ candidateName, accountIds, ac
       // Exclusão definitiva em cascata:
       // 1. Identificar todos os posts pertencentes a essas contas
       const posts = await sbRest(`posts?account_id=in.(${inAccountsFilter})&select=id`) || [];
-      const postIds = Array.isArray(posts) ? posts.map(p => p.id) : [];
+      const postIds = Array.isArray(posts)
+        ? posts.map(p => p.id).filter(id => typeof id === "string" && ID_SAFE_REGEX.test(id.trim()))
+        : [];
 
       if (postIds.length > 0) {
         const inPostsFilter = postIds.join(",");
