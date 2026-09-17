@@ -258,7 +258,22 @@ body {
   font-weight: 500;
 }
 
-body.mode-readonly .btn-readonly-restrito {
+/* Conta de demonstração: os botões que GASTAM (Apify, YouTube, TSE) aparecem
+   visivelmente indisponíveis. Quem recusa de verdade é o servidor —
+   isReadOnlyEmail() em api/_shared/auth-permissions.js devolve 403 antes de
+   qualquer chamada à Apify. Isto aqui não é a trava, é o aviso. A regra já
+   existia e não mirava botão nenhum: na demo tudo parecia clicável, e o
+   cliente em potencial descobria a restrição por uma tarja de erro vermelha
+   no meio da apresentação.
+
+   De propósito NÃO usa pointer-events:none. O clique precisa continuar
+   acontecendo para executarColetaRemota() exibir o aviso que explica por quê;
+   bloquear o clique aqui trocaria uma explicação por um botão morto. */
+body.mode-readonly .btn-readonly-restrito,
+body.mode-readonly [data-sync-tipo],
+body.mode-readonly #btn-sync-todas,
+body.mode-readonly #btn-sync-tse-vitrine,
+body.mode-readonly #btn-coletar-comentarios-top5 {
   opacity: 0.55 !important;
   cursor: not-allowed !important;
   filter: grayscale(0.3);
