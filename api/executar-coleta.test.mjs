@@ -115,7 +115,9 @@ async function runTests() {
   // Teste 6: Rejeição com 403 para usuário somente leitura (demonstração)
   {
     const fetchOriginal = globalThis.fetch;
+    const urlsChamadas = [];
     globalThis.fetch = async (url) => {
+      urlsChamadas.push(String(url));
       if (String(url).includes("/auth/v1/user")) {
         return new Response(JSON.stringify({ id: "usr-demo", email: "teste.painel@eleitoral2026.com" }), {
           status: 200,
@@ -140,7 +142,15 @@ async function runTests() {
       await handler(req, res);
       assert.equal(statusEnviado, 403, "Deve retornar 403 para conta readonly");
       assert.equal(jsonEnviado.ok, false);
-      console.log("✓ Teste 6: Rejeição com 403 para disparo de coleta acionado por conta somente leitura.");
+
+      // O 403 sozinho não prova o que interessa. O que a conta de demonstração
+      // não pode fazer é GASTAR: se a recusa acontecesse depois do disparo, o
+      // crédito da Apify já teria ido embora e a resposta 403 seria consolo.
+      assert.ok(
+        !urlsChamadas.some((u) => u.includes("api.apify.com")),
+        "conta de demonstração não pode alcançar a API da Apify em nenhuma hipótese",
+      );
+      console.log("✓ Teste 6: Conta somente leitura recebe 403 e não chega a tocar a Apify.");
     } finally {
       globalThis.fetch = fetchOriginal;
     }
