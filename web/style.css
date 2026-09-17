@@ -675,6 +675,10 @@ main.war-room-container {
   gap: 1.1rem;
 }
 
+/* O selo "NOSSA CAMPANHA" sai 10px para fora do card: sem este respiro ele
+   cobre a última linha da nota que vem logo acima. */
+.grupo-rede .confronto-grid { margin-top: 1.6rem; }
+
 .account-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -751,16 +755,20 @@ main.war-room-container {
 .account-handle-row {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.5rem;
   font-size: 0.78rem;
   color: var(--text-muted);
+  margin-top: 0.15rem;
 }
 
 .role-tag {
   font-family: var(--font-mono);
   font-size: 0.65rem;
+  line-height: 1.3;
   text-transform: uppercase;
   padding: 0.1rem 0.4rem;
+  border: 1px solid var(--border-subtle);
   border-radius: 3px;
   background: rgba(255, 255, 255, 0.05);
   color: var(--text-secondary);
