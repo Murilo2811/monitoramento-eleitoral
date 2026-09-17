@@ -241,14 +241,22 @@ async function coletarComentarios(
   db: SupabaseClient,
   key: string,
   sal: string,
+  idsProprios: string[],
 ): Promise<{ enfileirados: number; posts: number }> {
   // Só posts recentes: comentário de post de mês passado não muda decisão de campanha.
   const desde = new Date(Date.now() - 14 * 86_400_000).toISOString();
+
+  // Só posts da própria candidatura. Comentário em vídeo de adversário é texto de
+  // eleitor retido sem finalidade declarada (inv. 10 / LGPD), queima cota da API e,
+  // quando a chave de LLM entrar, gastaria orçamento analisando eleitor alheio. A
+  // comparação com concorrente se faz por métrica, não por comentário.
+  if (idsProprios.length === 0) return { enfileirados: 0, posts: 0 };
 
   const { data: medidos } = await db
     .from("v_post_latest")
     .select("post_id, likes, comments")
     .eq("network", "youtube")
+    .in("account_id", idsProprios)
     .is("removed_at", null)
     .gt("published_at", desde);
 
@@ -415,7 +423,10 @@ Deno.serve(async (req) => {
     comentarios = { enfileirados: 0, motivo: "COMMENT_HASH_SALT não configurado" };
   } else {
     try {
-      comentarios = await coletarComentarios(db, key, sal);
+      const idsProprios = ((accounts ?? []) as Account[])
+        .filter((a) => a.role === "proprio")
+        .map((a) => a.id);
+      comentarios = await coletarComentarios(db, key, sal, idsProprios);
     } catch (e) {
       comentarios = { enfileirados: 0, motivo: String(e instanceof Error ? e.message : e) };
     }

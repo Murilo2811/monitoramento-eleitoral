@@ -777,97 +777,6 @@ export function interpretarRespostaTop5(bruto) {
   }));
 }
 
-export function classificarTop5Heuristico(comentarios) {
-  const lista = [...comentarios];
-
-  // Regras semânticas por eixo político (LGPD: sem dados pessoais, foco na pauta)
-  function pontuar(c) {
-    const t = String(c.text || "").toLowerCase();
-    let score = 0;
-    let categoria = "cobranca_duvida";
-    let sentimento = "neutro";
-    let resumo = "Questionamento ou manifestação de eleitor sobre o posicionamento da candidatura.";
-    let acao = "Acompanhar volume de engajamento do comentário e avaliar necessidade de resposta pública.";
-
-    // 1. Crise / Ataque / Fake News
-    if (/mentiros|vendid|covard|bets|corrup|traidor|vergonh|lixo|golpe|farsa|fake|crime|roub/i.test(t)) {
-      score += 100;
-      categoria = "crise_ataque";
-      sentimento = "negativo";
-      resumo = "Crítica incisiva e questionamento agressivo sobre coerência política e acusações levantadas por adversários.";
-      acao = "Monitorar se o ataque se prolifera em outras redes; avaliar resposta jurídica caso configure desinformação explícita.";
-    }
-    // 2. Cobrança / Dúvida Conceitual
-    else if (/voto|projet|propost|direito|lei|feminin|democrac|por que|cad[eê]|quem|comissão/i.test(t)) {
-      score += 85;
-      categoria = "cobranca_duvida";
-      sentimento = /não|n |mas/i.test(t) ? "negativo" : "neutro";
-      resumo = "Cobrança sobre propostas legislativas, atuação em pautas institucionais e esclarecimento de votos anteriores.";
-      acao = "Inserir pauta de esclarecimento nos próximos stories ou produzir vídeo de síntese temática para a base.";
-    }
-    // 3. Demanda Territorial / Regional
-    else if (/zona leste|zona sul|graja[uú]|santos|campinas|osasco|periferia|bairro|são paulo|sp|guarulhos/i.test(t)) {
-      score += 75;
-      categoria = "regional";
-      sentimento = "neutro";
-      resumo = "Registro espontâneo com citação territorial de demandas de comunidades e colégios eleitorais de SP.";
-      acao = "Alimentar núcleo de inteligência regional da campanha e sinalizar para a coordenação de agendas presenciais.";
-    }
-    // 4. Apoio Forte / Engajamento da Base
-    else if (/jaqueta|parab[eé]ns|melhor|orgulho|corajos|firme|força|sucesso|arrasou|coerent/i.test(t)) {
-      score += 65;
-      categoria = "apoio_forte";
-      sentimento = "positivo";
-      resumo = "Manifestação expressiva de apoio popular destacando combatividade, preparo e firmeza no debate político.";
-      acao = "Destacar argumento em cortes positivos para mobilizar a base militante e ampliar alcance de algoritmo.";
-    }
-    // 5. Sugestão / Ideia
-    else if (/deveria|sugir|podia|fala sobre|faz um v[ií]deo|ideia/i.test(t)) {
-      score += 55;
-      categoria = "sugestao";
-      sentimento = "neutro";
-      resumo = "Sugestão propositiva de eleitor sobre novas pautas, formatos de vídeo e posicionamentos públicos.";
-      acao = "Repassar sugestão à equipe de criação de conteúdo para eventual desdobramento em novos roteiros.";
-    } else {
-      score += Math.min(t.length, 40);
-    }
-
-    return { score, categoria, sentimento, resumo, acao };
-  }
-
-  // Ordena por impacto político decrescente e seleciona diversidade de categorias
-  const avaliados = lista.map((c) => ({ c, ...pontuar(c) })).sort((a, b) => b.score - a.score);
-  const selecionados = [];
-  const categoriasVistas = new Set();
-
-  // Primeiro passo: 1 de cada categoria relevante para máxima cobertura tática
-  for (const item of avaliados) {
-    if (!categoriasVistas.has(item.categoria) && selecionados.length < 5) {
-      categoriasVistas.add(item.categoria);
-      selecionados.push(item);
-    }
-  }
-
-  // Segundo passo: preenche até 5 com os mais urgentes restantes
-  for (const item of avaliados) {
-    if (selecionados.length >= 5) break;
-    if (!selecionados.includes(item)) selecionados.push(item);
-  }
-
-  return selecionados.slice(0, 5).map((item, idx) => ({
-    comment_id: String(item.c.comment_id || item.c.id),
-    ranking: idx + 1,
-    categoria: item.categoria,
-    sentimento: item.sentimento,
-    resumo: item.resumo,
-    acao_recomendada: item.acao,
-    url: item.c.url || item.c.comments?.url || "#",
-    texto_original: item.c.text || "",
-    post_titulo: item.c.post_caption || item.c.comments?.posts?.caption || item.c.comments?.posts?.title || "Publicação Oficial",
-    data_comentario: item.c.enqueued_at || item.c.comments?.published_at || item.c.published_at || new Date().toISOString(),
-  }));
-}
-
 export async function analisarTop5Comentarios(comentarios, config) {
   if (!comentarios || !comentarios.length) {
     throw new Error("nenhum comentário na fila para análise");
@@ -913,15 +822,17 @@ export async function analisarTop5Comentarios(comentarios, config) {
       processadoEm: new Date().toISOString()
     };
   } catch (err) {
-    console.warn("API de IA externa demorou ou falhou, acionando Classificador Heurístico de Campanha:", err.message);
+    // Invariante 13: falha de I.A. vira AUSÊNCIA na tela, nunca conteúdo.
+    //
+    // Aqui existia um fallback que classificava os comentários por regex e
+    // preenchia `resumo` e `acao_recomendada` com frases fixas do arquivo. Ele se
+    // defendia dizendo que estava "rotulado honestamente" — não estava, e o
+    // rótulo não salvaria de qualquer forma. Um resumo inventado é pior que um
+    // número inventado: afirma o que um eleitor disse quando nenhum eleitor
+    // disse aquilo, e entrega uma ação tática executável em cima da invenção.
+    // Quando quatro comentários batiam na mesma regra, os quatro cards saíam com
+    // texto idêntico — foi assim que o problema apareceu na tela.
+    throw new Error(`análise indisponível: ${err.message}`);
   }
-
-  // Fallback de resiliência e continuidade (Invariante 13: rotulado honestamente como Classificador Heurístico)
-  const itensHeuristicos = classificarTop5Heuristico(comentarios);
-  return {
-    engine: "Classificador Heurístico de Campanha (Rubrica Semântica v3.4)",
-    itens: itensHeuristicos,
-    processadoEm: new Date().toISOString()
-  };
 }
 

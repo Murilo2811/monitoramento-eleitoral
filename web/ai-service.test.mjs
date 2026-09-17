@@ -113,7 +113,7 @@ await assert.rejects(
 );
 
 // 12. Catálogo homologado de modelos e resiliência de fetchModels (CORS/rede)
-import { AI_PROVIDERS, carregarConfigIA, buscarModelosDoProvedor, classificarTop5Heuristico } from "./ai-service.js";
+import { AI_PROVIDERS, carregarConfigIA, buscarModelosDoProvedor } from "./ai-service.js";
 assert.ok(Array.isArray(AI_PROVIDERS.nvidia.models) && AI_PROVIDERS.nvidia.models.length > 0, "NVIDIA deve conter modelos recomendados");
 assert.equal(AI_PROVIDERS.nvidia.defaultModel, "moonshotai/kimi-k3", "NVIDIA deve ter moonshotai/kimi-k3 como defaultModel");
 assert.ok(AI_PROVIDERS.nvidia.models.some(m => m.id === "moonshotai/kimi-k3"), "NVIDIA deve conter moonshotai/kimi-k3 no catálogo");
@@ -134,18 +134,43 @@ assert.equal(configPadrao.model, "moonshotai/kimi-k3", "modelo padrão deve ser 
 const modelosComChaveServidor = await buscarModelosDoProvedor("nvidia");
 assert.ok(modelosComChaveServidor.length > 0, "deve retornar modelos mesmo sem passar chave explicita quando ha chave no servidor");
 
-// 13. Verificação do Top 5: preservação de comentário original, post de origem e link
-const filaMock = [
-  { id: "c1", comment_id: "c1", text: "Você é mentiroso e corrupto!", url: "https://youtube.com/watch?v=123&lc=c1", post_caption: "Vídeo Debate SP" },
-  { id: "c2", comment_id: "c2", text: "Qual seu projeto de lei para a saúde pública em SP?", url: "https://youtube.com/watch?v=123&lc=c2", post_caption: "Vídeo Saúde" },
-  { id: "c3", comment_id: "c3", text: "Aqui na zona leste de São Paulo estamos precisando de asfalto", url: "https://youtube.com/watch?v=123&lc=c3", post_caption: "Vídeo Bairros" },
-];
-const resultadoTop5 = classificarTop5Heuristico(filaMock);
-assert.equal(resultadoTop5.length, 3);
-assert.equal(resultadoTop5[0].texto_original, "Você é mentiroso e corrupto!");
-assert.equal(resultadoTop5[0].post_titulo, "Vídeo Debate SP");
-assert.equal(resultadoTop5[0].url, "https://youtube.com/watch?v=123&lc=c1");
-assert.equal(resultadoTop5[1].texto_original, "Qual seu projeto de lei para a saúde pública em SP?");
+// 13. Invariante 13 no Top 5: sem modelo não existe análise.
+//
+// Este teste era o inverso — provava que o classificador heurístico devolvia 5
+// itens. Ele passava justamente porque o sistema inventava. O que precisa ser
+// garantido é o contrário: nenhum caminho produz resumo, categoria ou ação
+// tática sem o modelo ter respondido.
+import { readFileSync } from "node:fs";
+
+// 13.1 O classificador heurístico não pode voltar a existir, com nome nenhum.
+const mod = await import("./ai-service.js");
+assert.equal(
+  mod.classificarTop5Heuristico,
+  undefined,
+  "classificarTop5Heuristico foi removido e não pode ser reintroduzido",
+);
+
+// 13.2 As frases-prontas não podem reaparecer no código. Elas são afirmações
+// sobre o que um eleitor disse; se estão no arquivo, alguém as inventou.
+const fonteAi = readFileSync(new URL("./ai-service.js", import.meta.url), "utf-8");
+for (const frase of [
+  "Cobrança sobre propostas legislativas",
+  "Crítica incisiva e questionamento agressivo",
+  "Manifestação expressiva de apoio popular",
+  "Rubrica Semântica",
+]) {
+  assert.ok(
+    !fonteAi.includes(frase),
+    `frase-pronta de fallback reintroduzida em ai-service.js: "${frase}"`,
+  );
+}
+
+// 13.3 Fila vazia lança, não devolve itens de exemplo.
+await assert.rejects(
+  () => mod.analisarTop5Comentarios([], carregarConfigIA()),
+  /nenhum comentário/i,
+  "fila vazia tem de lançar, não improvisar cards",
+);
 
 console.log("ai-service: 13 verificações ok");
 

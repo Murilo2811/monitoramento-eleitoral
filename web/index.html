@@ -705,6 +705,26 @@ function renderizarSecaoTop5Comentarios() {
   `;
 }
 
+// Invariante 13: quando a I.A. falha, isto ocupa o lugar dos cards. Visualmente
+// distinto tanto do "nunca analisado" quanto de um resultado real — e nunca traz
+// resumo, categoria ou ação tática, porque sem o modelo não existe análise.
+function renderizarFalhaTop5(motivo) {
+  return `
+    <div class="top-comments-empty" style="border:1px solid var(--tinta-ambar); border-radius:var(--radius-md); padding:1.25rem; background:rgba(245,158,11,0.06);">
+      <p style="font-size:0.9rem; font-weight:600; color:var(--tinta-ambar); margin-bottom:0.35rem;">
+        Análise indisponível
+      </p>
+      <p style="font-size:0.78rem; max-width:520px; margin:0 auto 0.6rem; color:var(--text-muted);">
+        O motor de I.A. não respondeu, então esta seção não tem o que mostrar. Nenhum
+        texto foi gerado no lugar: sem o modelo, não existe análise de comentário.
+      </p>
+      <p style="font-size:0.72rem; color:var(--text-muted); font-family:var(--font-mono);">
+        Motivo: ${esc(motivo || "desconhecido")}
+      </p>
+    </div>
+  `;
+}
+
 function renderizarGridTop5(itens) {
   if (!itens || !itens.length) {
     return `
@@ -2433,6 +2453,15 @@ function configurarSecaoTop5Comentarios(alvo) {
     } catch (err) {
       console.error("Erro na análise dos Top 5 comentários:", err);
       mostrarToast(`Falha na análise: ${err.message}`, "error", 5000);
+
+      // Invariante 13: a falha tem de ficar NA TELA. O toast some em 5s e deixaria
+      // no lugar a análise anterior, com data antiga e cara de recém-gerada — que é
+      // o risco nº 1 declarado no CLAUDE.md. O cache também sai, senão o próximo
+      // carregamento da página ressuscita o resultado velho.
+      localStorage.removeItem("warroom_top5_analise");
+      if (container) {
+        container.innerHTML = renderizarFalhaTop5(err.message);
+      }
     } finally {
       if (btnAnalisar) {
         btnAnalisar.disabled = false;
