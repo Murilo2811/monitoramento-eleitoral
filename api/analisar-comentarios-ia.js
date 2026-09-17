@@ -1027,18 +1027,20 @@ export default async function handler(req, res) {
               }
             }
 
-            // Fallback defensivo caso a conta própria não esteja explicitamente marcada nesta rede
+            // Sem conta titular nesta rede não há análise da campanha. Pegar "a primeira
+            // conta ativa" podia apresentar um adversário como se fosse a nossa candidatura.
             if (!contaInfo) {
-              const respQualquer = await fetch(`${sbUrl}/rest/v1/monitored_accounts?network=eq.${redeFiltro}&arquivado_em=is.null&order=created_at.asc&limit=1&select=id,handle,display_name,network,role`, { headers: headersSb });
-              if (respQualquer.ok) {
-                const arrQ = await respQualquer.json();
-                if (arrQ?.length) contaInfo = arrQ[0];
-              }
+              return res.status(200).json({
+                ok: false,
+                semComentarios: true,
+                chave: chaveCache,
+                error: `Nenhuma conta da nossa campanha está cadastrada no ${NOMES_REDE[redeFiltro] || redeFiltro}. Sem ela a análise não é feita — nada é estimado no lugar.`,
+              });
             }
 
             if (contaInfo?.id) {
               // Posts recentes EXCLUSIVAMENTE da candidatura titular
-              const respPosts = await fetch(`${sbUrl}/rest/v1/posts?account_id=eq.${contaInfo.id}&order=published_at.desc&limit=8&select=id,caption,url,network,format,published_at`, { headers: headersSb });
+              const respPosts = await fetch(`${sbUrl}/rest/v1/posts?account_id=eq.${contaInfo.id}&order=published_at.desc&limit=8&select=id,external_id,caption,url,network,format,published_at`, { headers: headersSb });
               if (respPosts.ok) {
                 postsInfo = await respPosts.json();
               }
@@ -1059,7 +1061,11 @@ export default async function handler(req, res) {
                 try {
                   const coleta = await coletarComentariosDoPost(postsInfo[0], sbUrl, headersSb);
                   comentariosAmostra = (coleta?.comentarios || []).map((c) => c.texto).filter(Boolean);
-                } catch (_eCol) {}
+                } catch (eColeta) {
+                  // O motivo real (Apify fora, teto de orçamento) vai para a tela; engolido,
+                  // virava "nenhum comentário real" e escondia a causa.
+                  return res.status(200).json({ ok: false, chave: chaveCache, error: eColeta.message });
+                }
               }
             }
           } else {

@@ -113,8 +113,12 @@ async function runTests() {
   // Intercepta rede para testes com autenticação ativa
   simularRede([
     ["/rest/v1/comment_queue", { body: [{ text: "Excelente projeto de lei!" }] }],
-    ["/rest/v1/posts", { body: [] }],
-    ["/rest/v1/monitored_accounts", { body: [] }]
+    // A análise por rede lê só a conta TITULAR (commit f943f1a): sem ela no banco
+    // simulado, o Teste 2 parava em "sem comentários" e nunca chegava ao modelo.
+    ["/rest/v1/posts", { body: [{ id: "post-titular-1", caption: "Post", url: "https://ig/1",
+      network: "instagram", format: "reel", published_at: "2026-09-15T12:00:00Z" }] }],
+    ["/rest/v1/monitored_accounts", { body: [{ id: "acc-titular", handle: "titular",
+      display_name: "Titular", network: "instagram", role: "proprio", arquivado_em: null }] }]
   ]);
 
   // Teste 1: GET autenticado retorna status e cache
