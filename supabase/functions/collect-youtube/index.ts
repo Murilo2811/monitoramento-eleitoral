@@ -17,6 +17,15 @@
 //   inv. 6  idempotência             -> collected_at truncado à hora + ignoreDuplicates
 //   inv. 9  post removido            -> detectRemovals + removed_at
 
+// Declaração de tipo para o runtime Deno das Edge Functions do Supabase
+declare const Deno: {
+  env: {
+    get(key: string): string | undefined;
+  };
+  serve(handler: (req: Request) => Promise<Response> | Response): void;
+};
+
+// @ts-ignore: O runtime Deno das Edge Functions do Supabase resolve imports jsr: nativamente
 import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import {
   classifyFormat,
@@ -72,7 +81,7 @@ async function yt(path: string, params: Record<string, string>, key: string) {
 }
 
 async function fetchChannel(acc: Account, key: string, now: Date): Promise<ChannelSnapshot> {
-  const idParam = acc.external_id
+  const idParam: Record<string, string> = acc.external_id
     ? { id: acc.external_id }
     : { forHandle: acc.handle.startsWith("@") ? acc.handle : `@${acc.handle}` };
 
@@ -346,7 +355,7 @@ async function coletarComentarios(
 
 // ---------------------------------------------------------------- entrada
 
-Deno.serve(async (req) => {
+Deno.serve(async (req: Request) => {
   if (!verificarServiceRole(req)) {
     return Response.json({ error: "não autorizado" }, { status: 401 });
   }
